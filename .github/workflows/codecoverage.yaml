@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   coverage:
-    uses: EpiAware/.github/.github/workflows/coverage.yml@2c7ce73459772f11dad46ac7f456e35f0d296faf
+    uses: EpiAware/.github/.github/workflows/coverage.yml@b29a7aeab5f1b5f82202e21a9e26715b304ffffb
     with:
       julia_version: '1'
       # Hard-fail the coverage check on an upload error: a repo with no
