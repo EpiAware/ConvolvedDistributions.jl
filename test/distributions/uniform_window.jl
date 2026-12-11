@@ -701,3 +701,242 @@ end
         end
     end
 end
+
+@testitem "Extended Uniform-window closed forms match quadrature" begin
+    using ConvolvedDistributions: evaluation_path, has_closed_form
+    using Distributions
+
+    families = (
+        ("Exponential", Exponential(2.0), (0.1, 1.0, 3.0, 8.0, 20.0)),
+        ("Normal", Normal(2.0, 1.2), (-2.0, 0.5, 2.5, 4.5, 8.0)),
+        ("Beta", Beta(2.0, 3.0), (0.05, 0.3, 0.7, 1.2, 2.2)),
+        ("Erlang", Erlang(3, 1.5), (0.5, 2.0, 4.5, 9.0, 15.0)),
+        ("Chisq", Chisq(4.0), (0.5, 2.0, 4.5, 9.0, 16.0)),
+        ("Uniform", Uniform(0.5, 2.5), (0.2, 0.8, 1.8, 3.0, 4.2)),
+        ("InverseGamma(alpha>1)", InverseGamma(3.0, 2.0), (0.4, 1.0, 2.0, 4.0, 8.0)),
+        ("Pareto(alpha>1)", Pareto(2.5, 1.0), (1.1, 1.5, 2.5, 4.0, 8.0)),
+    )
+
+    for (name, delay, xs) in families
+        @testset "$name + Uniform" begin
+            primary = Uniform(0.0, 2.0)
+            for (d_a, d_n) in (
+                    (convolved(delay, primary), convolved(delay, primary; method = NumericSolver())),
+                    (convolved(primary, delay), convolved(primary, delay; method = NumericSolver())),
+                )
+                @test evaluation_path(d_a, cdf) === :analytic
+                @test has_closed_form(d_a, cdf)
+                @test evaluation_path(d_a, ccdf) === :analytic
+                @test evaluation_path(d_a, logcdf) === :analytic
+                @test evaluation_path(d_a, logccdf) === :analytic
+                for x in xs
+                    @test cdf(d_a, x) ≈ cdf(d_n, x) atol = 1.0e-7 rtol = 1.0e-5
+                    @test ccdf(d_a, x) ≈ ccdf(d_n, x) atol = 1.0e-7 rtol = 1.0e-5
+                    @test logcdf(d_a, x) ≈ logcdf(d_n, x) atol = 1.0e-4
+                    @test logccdf(d_a, x) ≈ logccdf(d_n, x) atol = 1.0e-4
+                end
+                xvec = collect(xs)
+                @test cdf(d_a, xvec) ≈ [cdf(d_a, x) for x in xvec]
+            end
+        end
+    end
+end
+
+@testitem "Uniform-window edge cases: infinite means, Normal extremes, Float32" begin
+    using ConvolvedDistributions: evaluation_path, uniform_window_cdf,
+        uniform_window_ccdf
+    using Distributions
+
+    # InverseGamma with alpha <= 1 falls back cleanly to numeric without
+    # constructing negative-shape Gamma.
+    d_ig = convolved(InverseGamma(0.8, 1.0), Uniform(0.0, 2.0))
+    @test evaluation_path(d_ig, cdf) === :numeric
+    @test 0.0 < cdf(d_ig, 2.0) < 1.0
+    @test 0.0 < ccdf(d_ig, 2.0) < 1.0
+
+    # Pareto with alpha <= 1 has finite CDF/K1 closed form for all alpha > 0,
+    # and infinite upper partial expectation so ccdf must avoid Inf - Inf = NaN.
+    for alpha in (0.5, 1.0)
+        delay = Pareto(alpha, 1.0)
+        primary = Uniform(0.0, 2.0)
+        d_p = convolved(delay, primary)
+        d_n = convolved(delay, primary; method = NumericSolver())
+        @test evaluation_path(d_p, cdf) === :analytic
+        for x in (0.5, 1.5, 2.5, 5.0, 20.0)
+            @test cdf(d_p, x) ≈ cdf(d_n, x) atol = 1.0e-6
+            c = ccdf(d_p, x)
+            @test isfinite(c) && !isnan(c) && (0.0 <= c <= 1.0)
+            @test c ≈ 1.0 - cdf(d_p, x) atol = 1.0e-12
+            @test isfinite(logccdf(d_p, x)) || x < minimum(d_p)
+        end
+    end
+
+    # Normal extremes and Float32 preservation
+    d_norm = convolved(Normal(2.0f0, 1.0f0), Uniform(0.0f0, 2.0f0))
+    @test cdf(d_norm, -Inf32) == 0.0f0
+    @test cdf(d_norm, Inf32) == 1.0f0
+    @test cdf(d_norm, -50.0f0) >= 0.0f0 && !isnan(cdf(d_norm, -50.0f0))
+    @test ccdf(d_norm, 50.0f0) >= 0.0f0 && !isnan(ccdf(d_norm, 50.0f0))
+    @test cdf(d_norm, 3.0f0) isa Float32
+
+    d_exp = convolved(Exponential(2.0f0), Uniform(0.0f0, 1.0f0))
+    @test cdf(d_exp, 1.5f0) isa Float32
+    @test cdf(d_exp, 1.0e-6) ≈ cdf(
+        convolved(Exponential(2.0), Uniform(0.0, 1.0); method = NumericSolver()),
+        1.0e-6
+    ) atol = 1.0e-12
+end
+
+@testitem "exponential_moment_transform and tilted_window_* match quadrature" begin
+    using ConvolvedDistributions: exponential_moment_transform,
+        tilted_window_cdf, tilted_window_logcdf, tilted_window_pdf
+    using Distributions
+    using Integrals: QuadGKJL
+
+    pmin, pmax = 0.0, 2.0
+    xs = (-1.0, 0.5, 1.5, 3.0, 6.0, 12.0)
+
+    # Numeric reference for ExponentiallyTilted(pmin, pmax, r) + delay
+    function ref_tilted_cdf(delay, pmin, pmax, r, x)
+        w = pmax - pmin
+        denom = abs(r) < 1.0e-10 ? w : expm1(r * w) / r
+        val = ConvolvedDistributions.integrate(
+            QuadGKJL(),
+            u -> begin
+                dens = abs(r) < 1.0e-10 ? inv(w) : exp(r * (u - pmin)) / denom
+                cdf(delay, x - u) * dens
+            end, pmin, pmax
+        )
+        return clamp(val, 0.0, 1.0)
+    end
+    function ref_tilted_pdf(delay, pmin, pmax, r, x)
+        w = pmax - pmin
+        denom = abs(r) < 1.0e-10 ? w : expm1(r * w) / r
+        val = ConvolvedDistributions.integrate(
+            QuadGKJL(),
+            u -> begin
+                dens = abs(r) < 1.0e-10 ? inv(w) : exp(r * (u - pmin)) / denom
+                pdf(delay, x - u) * dens
+            end, pmin, pmax
+        )
+        return max(val, 0.0)
+    end
+
+    for r in (-0.3, 0.0, 1.0e-12, 0.25, 0.6)
+        for delay in (
+                Normal(2.0, 1.0),
+                Exponential(2.0),
+                Gamma(2.5, 1.5),
+                Erlang(3, 1.2),
+                Chisq(4.0),
+                Uniform(0.5, 2.5),
+                LogNormal(1.0, 0.5),
+            )
+            for x in xs
+                c_got = tilted_window_cdf(delay, pmin, pmax, r, x)
+                c_ref = ref_tilted_cdf(delay, pmin, pmax, r, x)
+                @test c_got ≈ c_ref atol = 1.0e-8 rtol = 1.0e-6
+                @test tilted_window_logcdf(delay, pmin, pmax, r, x) ≈
+                    (c_got <= 0 ? -Inf : log(c_got)) atol = 1.0e-12
+                p_got = tilted_window_pdf(delay, pmin, pmax, r, x)
+                p_ref = ref_tilted_pdf(delay, pmin, pmax, r, x)
+                @test p_got ≈ p_ref atol = 1.0e-7 rtol = 1.0e-5
+            end
+        end
+    end
+
+    # Gamma rate limit (-r >= 1/theta) falls back cleanly to quadrature
+    g = Gamma(2.0, 2.0) # rate = 0.5
+    @test tilted_window_cdf(g, 0.0, 2.0, -0.5, 3.0) ≈
+        ref_tilted_cdf(g, 0.0, 2.0, -0.5, 3.0) atol = 1.0e-8
+    @test tilted_window_cdf(g, 0.0, 2.0, -0.8, 3.0) ≈
+        ref_tilted_cdf(g, 0.0, 2.0, -0.8, 3.0) atol = 1.0e-8
+
+    # Large r * x stays finite (no exp(r * d) / exp(log_prefac) overflow)
+    @test isfinite(tilted_window_cdf(Normal(1000.0, 2.0), 0.0, 2.0, 1.0, 1002.0))
+    @test isfinite(tilted_window_cdf(Exponential(1.0), 0.0, 2.0, 1.0, 1000.0))
+    @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) ≈ 1.0
+    @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) == 0.0
+    @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
+    @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
+
+    # Direct exponential_moment_transform check vs QuadGK
+    for (d, xi, t) in (
+            (Normal(1.5, 0.8), 0.3, 2.0),
+            (Exponential(2.0), 0.5, 3.0),
+            (Exponential(2.0), -0.4, 3.0),
+            (Gamma(2.5, 1.5), -0.3, 4.0),
+            (Uniform(0.5, 2.5), 0.4, 2.0),
+        )
+        t_got = exponential_moment_transform(d, xi, t)
+        t_ref = ConvolvedDistributions.integrate(
+            QuadGKJL(), u -> exp(xi * u) * pdf(d, u),
+            minimum(d), min(t, maximum(d))
+        )
+        @test t_got ≈ t_ref atol = 1.0e-10
+    end
+end
+
+@testitem "tilted_window_* r = 0 AD derivatives and duck types" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_pdf
+    using Distributions
+    using ForwardDiff
+
+    pmin, pmax = 0.0, 2.0
+    eps_fd = 1.0e-6
+    for delay in (
+            Gamma(2.5, 1.5),
+            Normal(2.0, 1.0),
+            Exponential(2.0),
+            Uniform(0.5, 2.5),
+            Erlang(3, 1.2),
+            Chisq(4.0),
+            LogNormal(1.0, 0.5),
+        )
+        for x in (1.5, 3.5)
+            dc_ad = ForwardDiff.derivative(
+                r -> tilted_window_cdf(delay, pmin, pmax, r, x), 0.0
+            )
+            dc_fd = (
+                tilted_window_cdf(delay, pmin, pmax, eps_fd, x) -
+                    tilted_window_cdf(delay, pmin, pmax, -eps_fd, x)
+            ) / (2 * eps_fd)
+            @test isfinite(dc_ad)
+            @test abs(dc_ad) > 0
+            @test dc_ad ≈ dc_fd atol = 1.0e-7 rtol = 1.0e-5
+
+            dp_ad = ForwardDiff.derivative(
+                r -> tilted_window_pdf(delay, pmin, pmax, r, x), 0.0
+            )
+            dp_fd = (
+                tilted_window_pdf(delay, pmin, pmax, eps_fd, x) -
+                    tilted_window_pdf(delay, pmin, pmax, -eps_fd, x)
+            ) / (2 * eps_fd)
+            @test isfinite(dp_ad)
+            @test abs(dp_ad) > 0
+            @test dp_ad ≈ dp_fd atol = 1.0e-7 rtol = 1.0e-5
+        end
+    end
+
+    # Float32 return type and duck-typed component safety
+    @test tilted_window_cdf(Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0) isa
+        Float32
+    @test tilted_window_pdf(Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0) isa
+        Float32
+
+    struct DuckTiltedExp{T <: Real}
+        rate::T
+    end
+    Distributions.cdf(d::DuckTiltedExp, x::Real) =
+        x <= 0 ? zero(float(x)) : -expm1(-d.rate * x)
+    Distributions.pdf(d::DuckTiltedExp, x::Real) =
+        x < 0 ? zero(float(x)) : d.rate * exp(-d.rate * x)
+    Distributions.minimum(::DuckTiltedExp) = 0.0
+    Distributions.maximum(::DuckTiltedExp) = Inf
+
+    duck_d = DuckTiltedExp(0.5)
+    @test tilted_window_cdf(duck_d, 0.0, 2.0, 0.2, 2.5) ≈
+        tilted_window_cdf(Exponential(2.0), 0.0, 2.0, 0.2, 2.5) atol = 1.0e-8
+    @test tilted_window_pdf(duck_d, 0.0, 2.0, 0.2, 2.5) ≈
+        tilted_window_pdf(Exponential(2.0), 0.0, 2.0, 0.2, 2.5) atol = 1.0e-8
+end

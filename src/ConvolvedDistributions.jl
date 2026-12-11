@@ -55,11 +55,11 @@ import Base: minimum, maximum
 # Types, constructors, and helpers used without method extension.
 using Distributions: Distributions, UnivariateDistribution,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
-    DiscreteNonParametric,
-    Continuous, Discrete, BetaPrime, Cauchy, Chisq,
-    Exponential, FDist, Gamma, LogNormal, Normal, Poisson,
-    Bernoulli, Binomial, Geometric, NegativeBinomial,
-    Uniform, Weibull, succprob, scale, shape, meanlogx,
+    DiscreteNonParametric, UnivariateMixture,
+    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
+    Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy, LogNormal,
+    Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
+    TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
     stdlogx, quantile, support, probs, partype
 
 using LogExpFunctions: log1mexp, logsubexp
@@ -90,11 +90,10 @@ include("docstrings.jl")
 # multiplicative product constructor (`Product` itself is public, not
 # exported, to avoid clashing with Distributions' deprecated `Product`),
 # and the quotient ratio constructor.
-export convolved, convolve_series, Difference, difference, product,
-    Ratio, ratio
+export convolved, Difference, difference, product, Ratio, ratio
 
 # Solver methods for choosing the analytic-vs-numeric backend.
-export AnalyticalSolver, NumericSolver
+export AnalyticalSolver, NumericSolver, FourierSolver
 
 include("integration.jl")
 include("solvers.jl")
@@ -130,6 +129,8 @@ include("Ratio.jl")
 # Difference.jl, Product.jl, and Ratio.jl, whose numeric quadrature
 # helpers and structs the `NumericSolver` arms reuse.
 include("solver_dispatch.jl")
+include("fourier.jl")
+include("tilted_window.jl")
 include("uniform_window.jl")
 # Exact closed forms for finite-support discrete components
 # (`DiscreteNonParametric`): two atom sets collapse to one, and an atom
@@ -142,11 +143,6 @@ include("discrete_nonparametric.jl")
 # `DiscreteUnivariateDistribution`, and the structural `Convolved` product.
 # After Convolved.jl since the structural method dispatches on `Convolved`.
 include("pgf.jl")
-# The timeseries form `convolve_series`: a numeric series convolved with
-# a delay PMF on the unit lag grid — direct for a discrete delay, via a
-# caller-supplied PMF (e.g. from CensoredDistributions.jl) for a
-# continuous one (#6, #31, #68).
-include("convolve_with_vector.jl")
 
 # Public stub for the shared numeric quantile inversion (#112); the
 # method itself lives in the ConvolvedDistributionsOptimizationExt

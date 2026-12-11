@@ -61,11 +61,6 @@ Ratio/
                         logpdf/cdf broadcast, rand -- no mean row:
                         the numeric pair has no closed-form moment)
 
-Timeseries/
-  Gamma delay          (convolve_series(pmf, series), pmf precomputed)
-  Convolved delay
-  Poisson delay        (discrete: convolve_series(delay, series))
-
 Quantile/
   Convolved analytic/  (median, grid)
   Convolved numeric/   (median)

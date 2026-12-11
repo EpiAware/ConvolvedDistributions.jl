@@ -1,0 +1,473 @@
+# 1D Characteristic-Function Fourier Cosine (COS) Engine for continuous
+# additive trees (`Convolved` and `Difference`).
+#
+# Reference: Fang & Oosterlee (2008), SIAM J. Sci. Comput., adapted to
+# epidemiological sum/difference delay trees using pure-real (re, im)
+# characteristic functions and a primal-pinned truncation window [a, b].
+
+const _FOURIER_TAIL = 1.0e-12
+
+# ---------------------------------------------------------------------------
+# Finite-variance & Fourier applicability traits
+# ---------------------------------------------------------------------------
+
+_has_finite_variance(::Cauchy) = false
+_has_finite_variance(::Levy) = false
+_has_finite_variance(d::TDist) = primal(dof(d)) > 2
+_has_finite_variance(d::Pareto) = primal(shape(d)) > 2
+_has_finite_variance(d::InverseGamma) = primal(shape(d)) > 2
+_has_finite_variance(d::BetaPrime) = primal(params(d)[2]) > 2
+_has_finite_variance(d::FDist) = primal(params(d)[2]) > 4
+_has_finite_variance(d::Distributions.AffineDistribution) = _has_finite_variance(d.ρ)
+function _has_finite_variance(d::UnivariateMixture)
+    return all(_has_finite_variance, components(d))
+end
+_has_finite_variance(::Product) = false
+_has_finite_variance(::Ratio) = false
+_has_finite_variance(d::Convolved) = all(_has_finite_variance, d.components)
+function _has_finite_variance(d::Difference)
+    return _has_finite_variance(d.x) && _has_finite_variance(d.y)
+end
+_has_finite_variance(::DiscreteUnivariateDistribution) = false
+_has_finite_variance(::ContinuousUnivariateDistribution) = true
+_has_finite_variance(d) = _component_support(typeof(d)) === Continuous
+
+function _supports_fourier(d::Convolved)
+    return _components_support(d.components) === Continuous &&
+        all(_supports_fourier, d.components)
+end
+function _supports_fourier(d::Difference)
+    return _component_support(typeof(d.x)) === Continuous &&
+        _component_support(typeof(d.y)) === Continuous &&
+        _supports_fourier(d.x) &&
+        _supports_fourier(d.y)
+end
+_supports_fourier(d) = _has_finite_variance(d)
+
+function _check_fourier_support(d)
+    _supports_fourier(d) || throw(
+        ArgumentError(
+            "FourierSolver requires a continuous additive tree with finite " *
+                "component variances, got $(typeof(d))"
+        )
+    )
+    return nothing
+end
+
+function _collapsed_leaf_count(components::Tuple)
+    reduced = _collapse_analytic_pair(components)
+    reduced === nothing && return sum(_additive_leaf_count, components)
+    return _collapsed_leaf_count(reduced)
+end
+
+_additive_leaf_count(d::Convolved) = _collapsed_leaf_count(d.components)
+function _additive_leaf_count(d::Difference)
+    collapsed = difference_pair(d.x, d.y)
+    collapsed === nothing || return _additive_leaf_count(collapsed)
+    return _additive_leaf_count(d.x) + _additive_leaf_count(d.y)
+end
+_additive_leaf_count(::Any) = 1
+
+function _should_auto_fourier(d, method::AnalyticalSolver)
+    return method.solver isa GaussLegendre &&
+        method.solver == _default_solver_payload() &&
+        _additive_leaf_count(d) >= 3 &&
+        _supports_fourier(d)
+end
+
+# ---------------------------------------------------------------------------
+# Primal-pinned support window [a, b]
+# ---------------------------------------------------------------------------
+
+function _fourier_leaf_bounds(comp)
+    cmin = minimum(comp)
+    cmax = maximum(comp)
+    lo = isfinite(cmin) ? float(primal(cmin)) : _window_quantile(comp, _FOURIER_TAIL)
+    hi = isfinite(cmax) ? float(primal(cmax)) :
+        _window_quantile(comp, 1 - _FOURIER_TAIL)
+    return Float64(lo), Float64(hi)
+end
+
+function _fourier_bounds(d::Convolved)
+    lo = 0.0
+    hi = 0.0
+    for c in d.components
+        clo, chi = _fourier_bounds(c)
+        lo += clo
+        hi += chi
+    end
+    return lo, hi
+end
+
+function _fourier_bounds(d::Difference)
+    xlo, xhi = _fourier_bounds(d.x)
+    ylo, yhi = _fourier_bounds(d.y)
+    return xlo - yhi, xhi - ylo
+end
+
+_fourier_bounds(d) = _fourier_leaf_bounds(d)
+
+# ---------------------------------------------------------------------------
+# Pure-real characteristic functions (re, im) at frequency w
+# ---------------------------------------------------------------------------
+
+_has_analytic_cf(::Normal) = true
+_has_analytic_cf(::Gamma) = true
+_has_analytic_cf(::Exponential) = true
+_has_analytic_cf(::Erlang) = true
+_has_analytic_cf(::Chisq) = true
+_has_analytic_cf(::Uniform) = true
+_has_analytic_cf(::Dirac) = true
+_has_analytic_cf(::Laplace) = true
+_has_analytic_cf(d::Distributions.AffineDistribution) = _has_analytic_cf(d.ρ)
+_has_analytic_cf(d::UnivariateMixture) = all(_has_analytic_cf, components(d))
+_has_analytic_cf(::Any) = false
+
+@inline function _cf_re_im(d::Normal, w::Real)
+    mu, sig = mean(d), std(d)
+    amp = exp(-(sig * w)^2 / 2)
+    s, c = sincos(mu * w)
+    return amp * c, amp * s
+end
+
+@inline function _gamma_cf_re_im(a::Real, th::Real, w::Real)
+    u = th * w
+    amp = (1 + u * u)^(-(a / 2))
+    s, c = sincos(a * atan(u))
+    return amp * c, amp * s
+end
+
+@inline function _cf_re_im(d::Gamma, w::Real)
+    return _gamma_cf_re_im(shape(d), scale(d), w)
+end
+
+@inline function _cf_re_im(d::Exponential, w::Real)
+    u = scale(d) * w
+    invr2 = inv(1 + u * u)
+    return invr2, u * invr2
+end
+
+@inline function _cf_re_im(d::Erlang, w::Real)
+    return _gamma_cf_re_im(shape(d), scale(d), w)
+end
+
+@inline function _cf_re_im(d::Chisq, w::Real)
+    return _gamma_cf_re_im(dof(d) / 2, 2, w)
+end
+
+@inline function _cf_re_im(d::Uniform, w::Real)
+    lo, hi = minimum(d), maximum(d)
+    mid = (lo + hi) / 2
+    hw = ((hi - lo) / 2) * w
+    sincv = abs(primal(hw)) < 1.0e-6 ? (1 - hw^2 / 6 + hw^4 / 120) : sin(hw) / hw
+    s, c = sincos(mid * w)
+    return sincv * c, sincv * s
+end
+
+@inline function _cf_re_im(d::Dirac, w::Real)
+    s, c = sincos(d.value * w)
+    return c, s
+end
+
+@inline function _cf_re_im(d::Laplace, w::Real)
+    mu, th = location(d), scale(d)
+    u = th * w
+    amp = inv(1 + u * u)
+    s, c = sincos(mu * w)
+    return amp * c, amp * s
+end
+
+@inline function _cf_re_im(d::Distributions.AffineDistribution, w::Real)
+    re, im = _cf_re_im(d.ρ, d.σ * w)
+    s, c = sincos(d.μ * w)
+    return re * c - im * s, re * s + im * c
+end
+
+function _cf_re_im(d::UnivariateMixture, w::Real)
+    cs = components(d)
+    ps = probs(d)
+    r0, i0 = _cf_re_im(cs[1], w)
+    re = ps[1] * r0
+    im = ps[1] * i0
+    for idx in 2:length(cs)
+        ri, ii = _cf_re_im(cs[idx], w)
+        re += ps[idx] * ri
+        im += ps[idx] * ii
+    end
+    return re, im
+end
+
+# Quadrature characteristic function over quantile panels for non-CF leaves
+# (e.g. LogNormal, Weibull, Beta, custom continuous leaves). Sub-panel counts
+# depend only on primal endpoint bounds and max frequency, keeping control flow
+# strictly constant wrt AD parameters.
+function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
+    lo, hi = _fourier_leaf_bounds(d)
+    breaks = _panel_breaks(d, lo, hi)
+    nodes = _PANEL_GL.nodes
+    weights = _PANEL_GL.weights
+    wmax = isempty(ws) ? 0.0 : Float64(ws[end])
+
+    # Precompute all quadrature nodes & weights as Float64 constants.
+    ts = Float64[]
+    wts = Float64[]
+    n_pts = length(breaks) - 1
+    for i in 1:n_pts
+        plo = breaks[i]
+        phi = breaks[i + 1]
+        span = phi - plo
+        span <= 0.0 && continue
+        nsub = max(1, min(64, ceil(Int, (wmax * span) / 4.0)))
+        sub_w = span / nsub
+        half = 0.5 * sub_w
+        for sub in 0:(nsub - 1)
+            mid = plo + (sub + 0.5) * sub_w
+            for q in eachindex(nodes)
+                push!(ts, mid + half * nodes[q])
+                push!(wts, half * weights[q])
+            end
+        end
+    end
+
+    if isempty(ts)
+        Tz = promote_type(Tw, typeof(pdf_ad_safe(d, Tw(lo))))
+        return zeros(Tz, length(ws)), zeros(Tz, length(ws))
+    end
+
+    # Accumulate across nodes with element type seeded by pdf_ad_safe(d, Tw(ts[1])).
+    t1 = Tw(ts[1])
+    wpdf1 = Tw(wts[1]) * pdf_ad_safe(d, t1)
+    re_out = [
+        begin
+            s, c = sincos(w * t1)
+            wpdf1 * c
+        end for w in ws
+    ]
+    im_out = [
+        begin
+            s, c = sincos(w * t1)
+            wpdf1 * s
+        end for w in ws
+    ]
+
+    for m in 2:length(ts)
+        tm = Tw(ts[m])
+        wpdf = Tw(wts[m]) * pdf_ad_safe(d, tm)
+        for k in eachindex(ws)
+            s, c = sincos(ws[k] * tm)
+            re_out[k] += wpdf * c
+            im_out[k] += wpdf * s
+        end
+    end
+    return re_out, im_out
+end
+
+function _tree_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
+    if _has_analytic_cf(d)
+        r1, i1 = _cf_re_im(d, ws[1])
+        re_out = Vector{typeof(r1)}(undef, length(ws))
+        im_out = Vector{typeof(i1)}(undef, length(ws))
+        re_out[1] = r1
+        im_out[1] = i1
+        for k in 2:length(ws)
+            re_out[k], im_out[k] = _cf_re_im(d, ws[k])
+        end
+        return re_out, im_out
+    end
+    return _leaf_cf_grid(d, ws)
+end
+
+function _tree_cf_grid(d::Convolved, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
+    re_acc, im_acc = _tree_cf_grid(d.components[1], ws)
+    for idx in 2:length(d.components)
+        re_c, im_c = _tree_cf_grid(d.components[idx], ws)
+        re_next = map(
+            (r1, i1, r2, i2) -> r1 * r2 - i1 * i2,
+            re_acc, im_acc, re_c, im_c
+        )
+        im_next = map(
+            (r1, i1, r2, i2) -> r1 * i2 + i1 * r2,
+            re_acc, im_acc, re_c, im_c
+        )
+        re_acc, im_acc = re_next, im_next
+    end
+    return re_acc, im_acc
+end
+
+function _tree_cf_grid(d::Difference, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
+    rx, ix = _tree_cf_grid(d.x, ws)
+    ry, iy = _tree_cf_grid(d.y, ws)
+    re_out = map((r1, i1, r2, i2) -> r1 * r2 + i1 * i2, rx, ix, ry, iy)
+    im_out = map((r1, i1, r2, i2) -> i1 * r2 - r1 * i2, rx, ix, ry, iy)
+    return re_out, im_out
+end
+
+# ---------------------------------------------------------------------------
+# COS coefficients & scalar/batched evaluation
+# ---------------------------------------------------------------------------
+
+_safe_partype(d::Distributions.Distribution) = partype(d)
+_safe_partype(d::Convolved) = promote_type(map(_safe_partype, d.components)...)
+_safe_partype(d::Difference) = promote_type(_safe_partype(d.x), _safe_partype(d.y))
+@inline _safe_partype(d::Real) = typeof(d)
+@inline _safe_partype(d::AbstractArray{T}) where {T <: Real} = T
+@inline function _safe_partype(d)
+    return _fold_field_partypes(d, Val(fieldcount(typeof(d))))
+end
+
+_fold_field_partypes(::Any, ::Val{0}) = Float64
+@inline function _fold_field_partypes(d, ::Val{N}) where {N}
+    ts = ntuple(i -> _field_partype(getfield(d, i)), Val(N))
+    T = foldl(promote_type, ts; init = Union{})
+    return T === Union{} ? Float64 : T
+end
+
+_field_partype(x::Real) = typeof(x)
+_field_partype(x::AbstractArray{T}) where {T <: Real} = T
+_field_partype(x::Distributions.Distribution) = partype(x)
+_field_partype(x::AbstractConvolvedDistribution) = _safe_partype(x)
+_field_partype(::Any) = Union{}
+
+function _fourier_coeffs(d, n::Int, ::Type{Tw}) where {Tw <: AbstractFloat}
+    a, b = _fourier_bounds(d)
+    L = b - a
+    if !(L > eps(Float64))
+        return a, b, Tw[]
+    end
+    invL = inv(Tw(L))
+    a_T = Tw(a)
+    ws = Tw[k * Tw(pi) * invL for k in 1:(n - 1)]
+    re, im = _tree_cf_grid(d, ws)
+    Ak = map(ws, re, im) do w, r, imv
+        s, c = sincos(w * a_T)
+        r * c + imv * s
+    end
+    return a, b, Ak
+end
+
+function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
+    T = promote_type(float(typeof(x)), float(_safe_partype(d)), eltype(Ak))
+    isnan(x) && return convert(T, NaN)
+    (x <= minimum(d) || x >= maximum(d)) && return zero(T)
+    L = b - a
+    !(L > eps(Float64)) && return zero(T)
+    (x <= a || x >= b) && return zero(T)
+    invL = inv(T(L))
+    u = T(pi) * (T(x) - T(a)) * invL
+    su, cu = sincos(u)
+    ck = one(cu)
+    sk = zero(su)
+    acc = invL
+    two_invL = 2 * invL
+    for k in eachindex(Ak)
+        ck_next = ck * cu - sk * su
+        sk = sk * cu + ck * su
+        ck = ck_next
+        acc += two_invL * Ak[k] * ck
+    end
+    return max(acc, zero(acc))
+end
+
+function _fourier_cdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
+    T = promote_type(float(typeof(x)), float(_safe_partype(d)), eltype(Ak))
+    isnan(x) && return convert(T, NaN)
+    x <= minimum(d) && return zero(T)
+    x >= maximum(d) && return one(T)
+    L = b - a
+    if !(L > eps(Float64))
+        return x < a ? zero(T) : one(T)
+    end
+    x <= a && return zero(T)
+    x >= b && return one(T)
+    invL = inv(T(L))
+    u = T(pi) * (T(x) - T(a)) * invL
+    su, cu = sincos(u)
+    ck = one(cu)
+    sk = zero(su)
+    acc = (T(x) - T(a)) * invL
+    two_over_pi = 2 / T(pi)
+    for k in eachindex(Ak)
+        ck_next = ck * cu - sk * su
+        sk = sk * cu + ck * su
+        ck = ck_next
+        acc += (two_over_pi / k) * Ak[k] * sk
+    end
+    return clamp(acc, zero(acc), one(acc))
+end
+
+function _fourier_pdf(d, n::Int, x::Real)
+    _check_fourier_support(d)
+    Tw = promote_type(
+        typeof(primal(zero(float(_safe_partype(d))))),
+        typeof(primal(float(x)))
+    )
+    a, b, Ak = _fourier_coeffs(d, n, Tw)
+    return _fourier_pdf_from_coeffs(a, b, Ak, d, x)
+end
+
+function _fourier_pdf(d, n::Int, xs::AbstractVector{<:Real})
+    _check_fourier_support(d)
+    Tw = promote_type(
+        typeof(primal(zero(float(_safe_partype(d))))),
+        typeof(primal(float(zero(eltype(xs)))))
+    )
+    a, b, Ak = _fourier_coeffs(d, n, Tw)
+    return map(xi -> _fourier_pdf_from_coeffs(a, b, Ak, d, xi), xs)
+end
+
+function _fourier_logpdf(d, n::Int, x::Real)
+    p = _fourier_pdf(d, n, x)
+    T = typeof(p)
+    isnan(x) && return convert(T, NaN)
+    insupport(d, x) || return convert(T, -Inf)
+    return p <= 0 ? convert(T, -Inf) : log(p)
+end
+
+function _fourier_logpdf(d, n::Int, xs::AbstractVector{<:Real})
+    ps = _fourier_pdf(d, n, xs)
+    T = eltype(ps)
+    return map(zip(xs, ps)) do (xi, p)
+        isnan(xi) && return convert(T, NaN)
+        insupport(d, xi) || return convert(T, -Inf)
+        p <= 0 ? convert(T, -Inf) : log(p)
+    end
+end
+
+function _fourier_cdf(d, n::Int, x::Real)
+    _check_fourier_support(d)
+    Tw = promote_type(
+        typeof(primal(zero(float(_safe_partype(d))))),
+        typeof(primal(float(x)))
+    )
+    a, b, Ak = _fourier_coeffs(d, n, Tw)
+    return _fourier_cdf_from_coeffs(a, b, Ak, d, x)
+end
+
+function _fourier_cdf(d, n::Int, xs::AbstractVector{<:Real})
+    _check_fourier_support(d)
+    Tw = promote_type(
+        typeof(primal(zero(float(_safe_partype(d))))),
+        typeof(primal(float(zero(eltype(xs)))))
+    )
+    a, b, Ak = _fourier_coeffs(d, n, Tw)
+    return map(xi -> _fourier_cdf_from_coeffs(a, b, Ak, d, xi), xs)
+end
+
+function _fourier_logcdf(d, n::Int, x::Real)
+    c = _fourier_cdf(d, n, x)
+    T = typeof(c)
+    isnan(x) && return convert(T, NaN)
+    return c <= 0 ? convert(T, -Inf) : log(c)
+end
+
+function _fourier_ccdf(d, n::Int, x::Real)
+    c = _fourier_cdf(d, n, x)
+    return one(c) - c
+end
+
+function _fourier_logccdf(d, n::Int, x::Real)
+    q = _fourier_ccdf(d, n, x)
+    T = typeof(q)
+    isnan(x) && return convert(T, NaN)
+    return q <= 0 ? convert(T, -Inf) : log(q)
+end
