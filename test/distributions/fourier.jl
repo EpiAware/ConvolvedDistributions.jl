@@ -1,0 +1,125 @@
+@testitem "FourierSolver type contract and strict/evaluation_path behaviour" begin
+    using ConvolvedDistributions: AbstractSolverMethod, evaluation_path,
+        has_closed_form, is_exact
+    using Distributions
+
+    @test FourierSolver() isa AbstractSolverMethod
+    @test FourierSolver(; n = 512) isa AbstractSolverMethod
+    @test_throws ArgumentError FourierSolver(; n = 4)
+
+    d = convolved(Gamma(2.5, 2.0), difference(Gamma(3.0, 1.5), Gamma(3.0, 1.5)))
+    df = convolved(
+        Gamma(2.5, 2.0), difference(Gamma(3.0, 1.5), Gamma(3.0, 1.5));
+        method = FourierSolver()
+    )
+    @test evaluation_path(d) === :numeric
+    @test evaluation_path(df) === :numeric
+    @test !has_closed_form(df)
+    @test !is_exact(df)
+    @test_throws ArgumentError convolved(
+        Gamma(2.0, 1.0), Gamma(3.0, 2.0);
+        method = FourierSolver(), strict = true
+    )
+
+    # Infinite-variance families reject direct FourierSolver cleanly
+    for bad in (Cauchy(), TDist(1.5), Pareto(1.5, 1.0), InverseGamma(1.5, 1.0))
+        d_bad = convolved(bad, Gamma(2.0, 1.0); method = FourierSolver())
+        @test_throws ArgumentError pdf(d_bad, 2.0)
+        @test_throws ArgumentError cdf(d_bad, 2.0)
+    end
+end
+
+@testitem "FourierSolver and AnalyticalSolver auto-routing for 3+ term trees" begin
+    using Distributions
+
+    # 1. Exact closed-form benchmark: Normal + (Normal - Normal)
+    gt_n = Normal(4.0, 1.2)
+    ip1_n = Normal(5.0, 1.5)
+    ip2_n = Normal(5.0, 1.5)
+    si_n = convolved(gt_n, difference(ip2_n, ip1_n))
+    ref_n = Normal(4.0, sqrt(1.2^2 + 2 * 1.5^2))
+    for x in (-2.0, 0.0, 2.0, 4.0, 7.0, 10.0)
+        @test pdf(si_n, x) ≈ pdf(ref_n, x) atol = 1.0e-9
+        @test cdf(si_n, x) ≈ cdf(ref_n, x) atol = 1.0e-9
+        @test ccdf(si_n, x) ≈ ccdf(ref_n, x) atol = 1.0e-9
+        @test logpdf(si_n, x) ≈ logpdf(ref_n, x) atol = 1.0e-7
+        @test logcdf(si_n, x) ≈ logcdf(ref_n, x) atol = 1.0e-7
+        @test logccdf(si_n, x) ≈ logccdf(ref_n, x) atol = 1.0e-7
+    end
+
+    # 2. P3 epidemiological SI = GI + IP_2 - IP_1 with unequal Gamma scales
+    gt = Gamma(2.5, 2.0)
+    ip = Gamma(3.0, 1.5)
+    si_auto = convolved(gt, difference(ip, ip))
+    si_fourier = convolved(gt, difference(ip, ip); method = FourierSolver())
+    si_quad = convolved(
+        gt, difference(ip, ip);
+        method = NumericSolver(ConvolvedDistributions.GaussLegendre(; n = 96))
+    )
+    for x in (-6.0, -2.0, 0.0, 3.0, 6.0, 12.0, 18.0)
+        @test pdf(si_auto, x) ≈ pdf(si_fourier, x) atol = 1.0e-12
+        @test pdf(si_auto, x) ≈ pdf(si_quad, x) atol = 1.0e-7
+        @test cdf(si_auto, x) ≈ cdf(si_quad, x) atol = 1.0e-7
+    end
+
+    # Difference with nested Convolved
+    si_diff = difference(convolved(gt, ip), ip)
+    for x in (-4.0, 1.0, 5.0, 10.0)
+        @test pdf(si_diff, x) ≈ pdf(si_auto, x) atol = 1.0e-9
+        @test cdf(si_diff, x) ≈ cdf(si_auto, x) atol = 1.0e-9
+    end
+
+    # 3. Reducible pairs still collapse first before counting leaves
+    collapsed = convolved(Normal(1.0, 1.0), Normal(2.0, 1.5), Gamma(2.0, 1.0))
+    collapsed_ref = convolved(Normal(3.0, hypot(1.0, 1.5)), Gamma(2.0, 1.0))
+    @test pdf(collapsed, 5.0) ≈ pdf(collapsed_ref, 5.0) atol = 1.0e-12
+
+    # 4. Non-CF empirical quadrature fallback: LogNormal + Gamma - Gamma, Weibull
+    d_ln = convolved(LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5)))
+    d_ln_num = convolved(
+        LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5));
+        method = NumericSolver()
+    )
+    for x in (-2.0, 1.0, 3.5, 7.0, 12.0)
+        @test pdf(d_ln, x) ≈ pdf(d_ln_num, x) atol = 1.0e-5
+        @test cdf(d_ln, x) ≈ cdf(d_ln_num, x) atol = 1.0e-5
+    end
+
+    # 5. Exponential / Uniform multi-term sums
+    d_exp3 = convolved(Exponential(1.0), Exponential(2.0), Exponential(3.0))
+    d_exp3_num = convolved(
+        Exponential(1.0), Exponential(2.0), Exponential(3.0);
+        method = NumericSolver()
+    )
+    for x in (1.0, 3.0, 6.0, 10.0)
+        @test pdf(d_exp3, x) ≈ pdf(d_exp3_num, x) atol = 1.0e-4
+        @test cdf(d_exp3, x) ≈ cdf(d_exp3_num, x) atol = 1.0e-4
+    end
+end
+
+@testitem "FourierSolver batched evaluation, Float32, and quantile" begin
+    using Distributions
+    using Optimization, OptimizationOptimJL
+
+    d = convolved(Gamma(2.5, 2.0), difference(Gamma(3.0, 1.5), Gamma(3.0, 1.5)))
+    xs = [-3.0, 0.0, 2.5, 5.0, 9.0, 15.0]
+    @test pdf(d, xs) ≈ [pdf(d, x) for x in xs] atol = 1.0e-12
+    @test cdf(d, xs) ≈ [cdf(d, x) for x in xs] atol = 1.0e-12
+    @test logpdf(d, xs) ≈ [logpdf(d, x) for x in xs] atol = 1.0e-12
+
+    df = convolved(
+        Gamma(2.5, 2.0), difference(Gamma(3.0, 1.5), Gamma(3.0, 1.5));
+        method = FourierSolver()
+    )
+    for p in (0.1, 0.5, 0.9)
+        q = quantile(df, p)
+        @test cdf(df, q) ≈ p atol = 1.0e-5
+    end
+    @test quantile(d, 0.5) ≈ quantile(df, 0.5) atol = 1.0e-4
+
+    d32 = convolved(
+        Gamma(2.5f0, 2.0f0), difference(Gamma(3.0f0, 1.5f0), Gamma(3.0f0, 1.5f0))
+    )
+    @test pdf(d32, 3.0f0) isa Float32
+    @test cdf(d32, 3.0f0) isa Float32
+end
