@@ -21,9 +21,10 @@ module ADFixtures
 __precompile__(false)
 
 using ConvolvedDistributions
-using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver
-using Distributions: Distributions, DiscreteNonParametric, Gamma, Geometric,
-    LogNormal, NegativeBinomial, Normal, Poisson, Uniform, Weibull,
+using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
+    tilted_window_cdf
+using Distributions: Distributions, DiscreteNonParametric, Exponential, Gamma,
+    Geometric, LogNormal, NegativeBinomial, Normal, Poisson, Uniform, Weibull,
     mean, var, pdf, logpdf, cdf, logcdf
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -302,10 +303,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5], (Constant(cdf_obs),)
     )
     # The generic uniform-window density (S3.2): `convolved_pdf`/
-    # `convolved_logpdf` dispatch on any delay + `Uniform`, not just the
-    # three CDF families. Gamma+Uniform exercises the
-    # cancellation-guarded density; Normal+Uniform (no cdf closed form)
-    # exercises the density on a pair outside `_WINDOW_DELAY`.
+    # `convolved_logpdf` dispatch on any delay + `Uniform`. Gamma+Uniform
+    # exercises the cancellation-guarded density; Normal+Uniform exercises
+    # the density alongside its closed-form CDF below.
     _push!(
         "Convolved Gamma+Uniform closed-form logpdf",
         (θ, xs) -> sum(
@@ -325,6 +325,78 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             xs
         ),
         [1.0, 0.5], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved Normal+Uniform closed-form logcdf",
+        (θ, xs) -> sum(
+            x -> logcdf(
+                convolved(Normal(θ[1], θ[2]), Uniform(0.0, 2.0)), x
+            ),
+            xs
+        ),
+        [1.0, 0.5], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved Exponential+Uniform closed-form logcdf",
+        (θ, xs) -> sum(
+            x -> logcdf(
+                convolved(Exponential(θ[1]), Uniform(0.0, 2.0)), x
+            ),
+            xs
+        ),
+        [2.0], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved tilted_window_cdf Gamma closed-form",
+        (θ, xs) -> sum(
+            x -> tilted_window_cdf(
+                Gamma(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [2.0, 1.5, 0.25], (Constant(cdf_obs),)
+    )
+    si_obs = [1.5, 4.0, 7.5]
+    _push!(
+        "Convolved Gamma+Difference(Gamma,Gamma) Fourier logpdf",
+        (θ, xs) -> sum(
+            x -> logpdf(
+                convolved(
+                    Gamma(θ[1], θ[2]),
+                    difference(Gamma(θ[3], θ[4]), Gamma(θ[3], θ[4]))
+                ),
+                x
+            ),
+            xs
+        ),
+        [2.5, 2.0, 3.0, 1.5], (Constant(si_obs),)
+    )
+    _push!(
+        "Convolved Gamma+Difference(Gamma,Gamma) Fourier batched cdf",
+        (θ, xs) -> sum(
+            cdf(
+                convolved(
+                    Gamma(θ[1], θ[2]),
+                    difference(Gamma(θ[3], θ[4]), Gamma(θ[3], θ[4]))
+                ),
+                xs
+            )
+        ),
+        [2.5, 2.0, 3.0, 1.5], (Constant(si_obs),)
+    )
+    _push!(
+        "Convolved LogNormal+Difference(Gamma,Gamma) Fourier cdf",
+        (θ, xs) -> sum(
+            x -> cdf(
+                convolved(
+                    LogNormal(θ[1], θ[2]),
+                    difference(Gamma(θ[3], θ[4]), Gamma(θ[3], θ[4]))
+                ),
+                x
+            ),
+            xs
+        ),
+        [1.2, 0.4, 2.5, 1.5], (Constant(si_obs),)
     )
 
     # Difference (Z = X - Y), the dual of Convolved. The analytic Normal-Normal

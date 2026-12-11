@@ -121,6 +121,93 @@ function partial_expectation(component::Weibull)
         λ * Γs * cdf_ad_safe(unit_gamma, (t / λ)^k)
 end
 
+function partial_expectation(component::Exponential)
+    θ = scale(component)
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(θ))
+        t <= 0 && return zero(T)
+        y = t / θ
+        val = if primal(y) < 1.0e-4
+            θ * y^2 * (T(0.5) - y / 3 + y^2 / 8 - y^3 / 30 + y^4 / 144)
+        else
+            θ * (-expm1(-y) - y * exp(-y))
+        end
+        return convert(T, val)
+    end
+end
+
+function partial_expectation(component::Normal)
+    μ, σ = mean(component), std(component)
+    σ2 = σ^2
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(μ), typeof(σ))
+        t == -Inf && return zero(T)
+        t == Inf && return convert(T, μ)
+        return convert(T, μ * cdf(component, t) - σ2 * pdf(component, t))
+    end
+end
+
+function partial_expectation(component::Beta)
+    α, β = component.α, component.β
+    m = α / (α + β)
+    shifted = Beta(α + 1, β; check_args = false)
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(m))
+        t <= 0 && return zero(T)
+        t >= 1 && return convert(T, m)
+        return convert(T, m * cdf_ad_safe(shifted, t))
+    end
+end
+
+function partial_expectation(component::Erlang)
+    g = Gamma(oftype(float(scale(component)), shape(component)), scale(component); check_args = false)
+    return partial_expectation(g)
+end
+
+function partial_expectation(component::Chisq)
+    g = Gamma(dof(component) / 2, oftype(float(dof(component)), 2); check_args = false)
+    return partial_expectation(g)
+end
+
+function partial_expectation(component::Uniform)
+    c, hi = minimum(component), maximum(component)
+    w = hi - c
+    m = (c + hi) / 2
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(c), typeof(hi))
+        t <= c && return zero(T)
+        t >= hi && return convert(T, m)
+        return convert(T, (t - c) * (t + c) / (2 * w))
+    end
+end
+
+function partial_expectation(component::InverseGamma)
+    α, θ = shape(component), scale(component)
+    primal(α) > 1 || throw(
+        DomainError(α, "partial_expectation(::InverseGamma) requires shape > 1")
+    )
+    m = θ / (α - 1)
+    inv_g = Gamma(α - 1, inv(θ); check_args = false)
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(α), typeof(θ))
+        t <= 0 && return zero(T)
+        return convert(T, m * ccdf_ad_safe(inv_g, inv(t)))
+    end
+end
+
+function partial_expectation(component::Pareto)
+    α, xm = shape(component), minimum(component)
+    primal(α) > 1 || throw(
+        DomainError(α, "partial_expectation(::Pareto) requires shape > 1")
+    )
+    m = α * xm / (α - 1)
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(α), typeof(xm))
+        t <= xm && return zero(T)
+        return convert(T, m * (one(T) - (xm / t)^(α - 1)))
+    end
+end
+
 @doc "
 
     upper_partial_expectation(component)
@@ -172,20 +259,266 @@ function upper_partial_expectation(component::Weibull)
         λ * Γs * ccdf_ad_safe(unit_gamma, (t / λ)^k)
 end
 
-const _WINDOW_FAMILIES = Union{Gamma, LogNormal, Weibull}
+function upper_partial_expectation(component::Exponential)
+    θ = scale(component)
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(θ))
+        t <= 0 && return convert(T, θ)
+        return convert(T, (t + θ) * exp(-t / θ))
+    end
+end
+
+function upper_partial_expectation(component::Normal)
+    μ, σ = mean(component), std(component)
+    σ2 = σ^2
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(μ), typeof(σ))
+        t == -Inf && return convert(T, μ)
+        t == Inf && return zero(T)
+        return convert(T, μ * ccdf(component, t) + σ2 * pdf(component, t))
+    end
+end
+
+function upper_partial_expectation(component::Beta)
+    α, β = component.α, component.β
+    m = α / (α + β)
+    shifted = Beta(α + 1, β; check_args = false)
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(m))
+        t <= 0 && return convert(T, m)
+        t >= 1 && return zero(T)
+        return convert(T, m * ccdf_ad_safe(shifted, t))
+    end
+end
+
+function upper_partial_expectation(component::Erlang)
+    g = Gamma(oftype(float(scale(component)), shape(component)), scale(component); check_args = false)
+    return upper_partial_expectation(g)
+end
+
+function upper_partial_expectation(component::Chisq)
+    g = Gamma(dof(component) / 2, oftype(float(dof(component)), 2); check_args = false)
+    return upper_partial_expectation(g)
+end
+
+function upper_partial_expectation(component::Uniform)
+    c, hi = minimum(component), maximum(component)
+    w = hi - c
+    m = (c + hi) / 2
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(c), typeof(hi))
+        t <= c && return convert(T, m)
+        t >= hi && return zero(T)
+        return convert(T, (hi - t) * (hi + t) / (2 * w))
+    end
+end
+
+function upper_partial_expectation(component::InverseGamma)
+    α, θ = shape(component), scale(component)
+    primal(α) > 1 || throw(
+        DomainError(α, "upper_partial_expectation(::InverseGamma) requires shape > 1")
+    )
+    m = θ / (α - 1)
+    inv_g = Gamma(α - 1, inv(θ); check_args = false)
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(α), typeof(θ))
+        t <= 0 && return convert(T, m)
+        return convert(T, m * cdf_ad_safe(inv_g, inv(t)))
+    end
+end
+
+function upper_partial_expectation(component::Pareto)
+    α, xm = shape(component), minimum(component)
+    primal(α) > 1 || throw(
+        DomainError(α, "upper_partial_expectation(::Pareto) requires shape > 1")
+    )
+    m = α * xm / (α - 1)
+    return function (t)
+        T = promote_type(float(typeof(t)), typeof(α), typeof(xm))
+        t <= xm && return convert(T, m)
+        return convert(T, m * (xm / t)^(α - 1))
+    end
+end
+
+# Canonical base for uniform-window families whose EpiAwareADTools CDF rules
+# live on Gamma (Erlang, Chisq).
+@inline _uniform_window_base(d) = d
+@inline function _uniform_window_base(d::Erlang)
+    return Gamma(oftype(float(scale(d)), shape(d)), scale(d); check_args = false)
+end
+@inline function _uniform_window_base(d::Chisq)
+    return Gamma(dof(d) / 2, oftype(float(dof(d)), 2); check_args = false)
+end
+
+# Integrated CDF K_1(t) = ∫_{x_m}^t F(u) du for Pareto, finite for all alpha > 0
+# and smooth at alpha = 1 via _exp_rel_expm1.
+function _pareto_k1(xm::Real, α::Real, t::Real)
+    T = promote_type(float(typeof(t)), typeof(xm), typeof(α))
+    t <= xm && return zero(T)
+    ℓ = log(t / xm)
+    return convert(T, xm * (expm1(ℓ) - ℓ * _exp_rel_expm1(-(α - 1) * ℓ)))
+end
+
+# Integrated survival S_1(t) = ∫_t^∞ (1 - F(u)) du for Pareto (alpha > 1).
+function _pareto_s1(xm::Real, α::Real, t::Real)
+    T = promote_type(float(typeof(t)), typeof(xm), typeof(α))
+    tail = xm / (α - 1)
+    t <= xm && return convert(T, (xm - t) + tail)
+    return convert(T, tail * exp(-(α - 1) * log(t / xm)))
+end
+
+function _pareto_uniform_cdf(comp::Pareto, window::Uniform, x::Real)
+    a = minimum(window)
+    w = maximum(window) - a
+    xm = minimum(comp)
+    α = shape(comp)
+    h = x - a
+    T = promote_type(float(typeof(x)), partype(comp), partype(window))
+    h <= xm && return zero(T)
+    isinf(h) && return one(T)
+    l = max(h - w, xm)
+    val = (_pareto_k1(xm, α, h) - _pareto_k1(xm, α, l)) / w
+    return convert(T, clamp(val, zero(val), one(val)))::T
+end
+
+function _pareto_uniform_ccdf(comp::Pareto, window::Uniform, x::Real)
+    a = minimum(window)
+    w = maximum(window) - a
+    xm = minimum(comp)
+    α = shape(comp)
+    h = x - a
+    T = promote_type(float(typeof(x)), partype(comp), partype(window))
+    h <= xm && return one(T)
+    isinf(h) && return zero(T)
+    if primal(α) <= 1
+        p = _pareto_uniform_cdf(comp, window, x)
+        return convert(T, one(p) - p)::T
+    end
+    l = h - w
+    if l <= xm || cdf(comp, h) < oftype(float(h), 0.5)
+        p = _pareto_uniform_cdf(comp, window, x)
+        return convert(T, one(p) - p)::T
+    end
+    val = (_pareto_s1(xm, α, l) - _pareto_s1(xm, α, h)) / w
+    return convert(T, clamp(val, zero(val), one(val)))::T
+end
+
+function _invgamma_uniform_cdf(comp::InverseGamma, window::Uniform, x::Real)
+    a = minimum(window)
+    w = maximum(window) - a
+    h = x - a
+    T = promote_type(float(typeof(x)), partype(comp), partype(window))
+    h <= 0 && return zero(T)
+    isinf(h) && return one(T)
+    l = max(h - w, zero(h))
+    α, θ = shape(comp), scale(comp)
+    inv_g = Gamma(α, inv(θ); check_args = false)
+    m = θ / (α - 1)
+    inv_gm1 = Gamma(α - 1, inv(θ); check_args = false)
+    F_h = ccdf_ad_safe(inv_g, inv(h))
+    M_h = m * ccdf_ad_safe(inv_gm1, inv(h))
+    F_l = l > 0 ? ccdf_ad_safe(inv_g, inv(l)) : zero(F_h)
+    M_l = l > 0 ? m * ccdf_ad_safe(inv_gm1, inv(l)) : zero(M_h)
+    val = primarycensored_uniform_cdf_local(h, l, F_h, F_l, M_h, M_l, w)
+    return convert(T, clamp(val, zero(val), one(val)))::T
+end
+
+function _invgamma_uniform_ccdf(comp::InverseGamma, window::Uniform, x::Real)
+    a = minimum(window)
+    w = maximum(window) - a
+    h = x - a
+    T = promote_type(float(typeof(x)), partype(comp), partype(window))
+    h <= 0 && return one(T)
+    isinf(h) && return zero(T)
+    α, θ = shape(comp), scale(comp)
+    inv_g = Gamma(α, inv(θ); check_args = false)
+    F_h = ccdf_ad_safe(inv_g, inv(h))
+    l = h - w
+    if l <= 0 || F_h < oftype(F_h, 0.5)
+        p = _invgamma_uniform_cdf(comp, window, x)
+        return convert(T, one(p) - p)::T
+    end
+    m = θ / (α - 1)
+    inv_gm1 = Gamma(α - 1, inv(θ); check_args = false)
+    S_h = cdf_ad_safe(inv_g, inv(h))
+    S_l = cdf_ad_safe(inv_g, inv(l))
+    N_h = m * cdf_ad_safe(inv_gm1, inv(h))
+    N_l = m * cdf_ad_safe(inv_gm1, inv(l))
+    val = (h * S_h - l * S_l + (N_l - N_h)) / w
+    return convert(T, clamp(val, zero(val), one(val)))::T
+end
+
+@inline function primarycensored_uniform_cdf_local(d, q, F_d, F_q, M_d, M_q, w)
+    return (d * F_d - q * F_q - (M_d - M_q)) / w
+end
+
+const _WINDOW_FAMILIES = Union{
+    Gamma, LogNormal, Weibull, Exponential, Normal, Beta, Erlang, Chisq,
+}
+
+# Closed-form check for parameter-gated uniform-window pairs (InverseGamma needs shape > 1).
+@inline _uniform_window_cdf_supported(c1, c2) = true
+@inline function _uniform_window_cdf_supported(c1::InverseGamma, ::Uniform)
+    return primal(shape(c1)) > 1
+end
+@inline function _uniform_window_cdf_supported(::Uniform, c2::InverseGamma)
+    return primal(shape(c2)) > 1
+end
+@inline function _uniform_window_cdf_supported(::Uniform, ::Uniform)
+    return true
+end
 
 function convolved_cdf(
         d::Convolved, components::Tuple{_WINDOW_FAMILIES, Uniform},
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return uniform_window_cdf(component, window, x, partial_expectation(component))
+    base = _uniform_window_base(component)
+    return uniform_window_cdf(base, window, x, partial_expectation(base))
 end
 
 # Mirrored component order (S1.5): dispatch, not a runtime route lookup,
 # picks the right side to call `uniform_window_cdf` on.
 function convolved_cdf(
         d::Convolved, components::Tuple{Uniform, _WINDOW_FAMILIES},
+        x::Real, m::AnalyticalSolver
+    )
+    return convolved_cdf(d, reverse(components), x, m)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{Uniform, Uniform},
+        x::Real, ::AnalyticalSolver
+    )
+    component, window = components
+    return uniform_window_cdf(component, window, x, partial_expectation(component))
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{Pareto, Uniform},
+        x::Real, ::AnalyticalSolver
+    )
+    return _pareto_uniform_cdf(components[1], components[2], x)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{Uniform, Pareto},
+        x::Real, m::AnalyticalSolver
+    )
+    return convolved_cdf(d, reverse(components), x, m)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{InverseGamma, Uniform},
+        x::Real, m::AnalyticalSolver
+    )
+    comp, window = components
+    primal(shape(comp)) > 1 || return convolved_cdf(d, components, x, NumericSolver(m.solver))
+    return _invgamma_uniform_cdf(comp, window, x)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{Uniform, InverseGamma},
         x::Real, m::AnalyticalSolver
     )
     return convolved_cdf(d, reverse(components), x, m)
@@ -199,12 +532,53 @@ function convolved_cdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
+    base = _uniform_window_base(component)
+    pe = partial_expectation(base)
+    return map(xi -> uniform_window_cdf(base, window, xi, pe), x)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{Uniform, _WINDOW_FAMILIES},
+        x::AbstractVector{<:Real}, m::AnalyticalSolver
+    )
+    return convolved_cdf(d, reverse(components), x, m)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{Uniform, Uniform},
+        x::AbstractVector{<:Real}, ::AnalyticalSolver
+    )
+    component, window = components
     pe = partial_expectation(component)
     return map(xi -> uniform_window_cdf(component, window, xi, pe), x)
 end
 
 function convolved_cdf(
-        d::Convolved, components::Tuple{Uniform, _WINDOW_FAMILIES},
+        d::Convolved, components::Tuple{Pareto, Uniform},
+        x::AbstractVector{<:Real}, ::AnalyticalSolver
+    )
+    comp, window = components
+    return map(xi -> _pareto_uniform_cdf(comp, window, xi), x)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{Uniform, Pareto},
+        x::AbstractVector{<:Real}, m::AnalyticalSolver
+    )
+    return convolved_cdf(d, reverse(components), x, m)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{InverseGamma, Uniform},
+        x::AbstractVector{<:Real}, m::AnalyticalSolver
+    )
+    comp, window = components
+    primal(shape(comp)) > 1 || return convolved_cdf(d, components, x, NumericSolver(m.solver))
+    return map(xi -> _invgamma_uniform_cdf(comp, window, xi), x)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple{Uniform, InverseGamma},
         x::AbstractVector{<:Real}, m::AnalyticalSolver
     )
     return convolved_cdf(d, reverse(components), x, m)
@@ -286,22 +660,68 @@ end
 # quadrature (solver_dispatch.jl), which is accurate only to the
 # quadrature's own error and diverges from the closed-form `cdf` the
 # same distribution reports.
+@inline _uw_log_prob(p) = p <= 0 ? oftype(float(p), -Inf) : log(p)
+
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{_WINDOW_FAMILIES, Uniform}, x::Real,
         ::AnalyticalSolver
     )
     component, window = components
-    p = uniform_window_cdf(
-        component, window, x,
-        partial_expectation(component)
+    base = _uniform_window_base(component)
+    return _uw_log_prob(
+        uniform_window_cdf(base, window, x, partial_expectation(base))
     )
-    return p <= 0 ? oftype(float(p), -Inf) : log(p)
 end
 
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{Uniform, _WINDOW_FAMILIES}, x::Real,
+        m::AnalyticalSolver
+    )
+    return convolved_logcdf(d, reverse(components), x, m)
+end
+
+function convolved_logcdf(
+        d::Convolved,
+        components::Tuple{Uniform, Uniform}, x::Real,
+        ::AnalyticalSolver
+    )
+    component, window = components
+    return _uw_log_prob(
+        uniform_window_cdf(component, window, x, partial_expectation(component))
+    )
+end
+
+function convolved_logcdf(
+        d::Convolved,
+        components::Tuple{Pareto, Uniform}, x::Real,
+        ::AnalyticalSolver
+    )
+    return _uw_log_prob(_pareto_uniform_cdf(components[1], components[2], x))
+end
+
+function convolved_logcdf(
+        d::Convolved,
+        components::Tuple{Uniform, Pareto}, x::Real,
+        m::AnalyticalSolver
+    )
+    return convolved_logcdf(d, reverse(components), x, m)
+end
+
+function convolved_logcdf(
+        d::Convolved,
+        components::Tuple{InverseGamma, Uniform}, x::Real,
+        m::AnalyticalSolver
+    )
+    comp, window = components
+    primal(shape(comp)) > 1 || return convolved_logcdf(d, components, x, NumericSolver(m.solver))
+    return _uw_log_prob(_invgamma_uniform_cdf(comp, window, x))
+end
+
+function convolved_logcdf(
+        d::Convolved,
+        components::Tuple{Uniform, InverseGamma}, x::Real,
         m::AnalyticalSolver
     )
     return convolved_logcdf(d, reverse(components), x, m)
@@ -315,6 +735,28 @@ function convolved_ccdf(
         ::AnalyticalSolver
     )
     component, window = components
+    base = _uniform_window_base(component)
+    return uniform_window_ccdf(
+        base, window, x,
+        partial_expectation(base),
+        upper_partial_expectation(base)
+    )
+end
+
+function convolved_ccdf(
+        d::Convolved,
+        components::Tuple{Uniform, _WINDOW_FAMILIES}, x::Real,
+        m::AnalyticalSolver
+    )
+    return convolved_ccdf(d, reverse(components), x, m)
+end
+
+function convolved_ccdf(
+        d::Convolved,
+        components::Tuple{Uniform, Uniform}, x::Real,
+        ::AnalyticalSolver
+    )
+    component, window = components
     return uniform_window_ccdf(
         component, window, x,
         partial_expectation(component),
@@ -324,7 +766,33 @@ end
 
 function convolved_ccdf(
         d::Convolved,
-        components::Tuple{Uniform, _WINDOW_FAMILIES}, x::Real,
+        components::Tuple{Pareto, Uniform}, x::Real,
+        ::AnalyticalSolver
+    )
+    return _pareto_uniform_ccdf(components[1], components[2], x)
+end
+
+function convolved_ccdf(
+        d::Convolved,
+        components::Tuple{Uniform, Pareto}, x::Real,
+        m::AnalyticalSolver
+    )
+    return convolved_ccdf(d, reverse(components), x, m)
+end
+
+function convolved_ccdf(
+        d::Convolved,
+        components::Tuple{InverseGamma, Uniform}, x::Real,
+        m::AnalyticalSolver
+    )
+    comp, window = components
+    primal(shape(comp)) > 1 || return convolved_ccdf(d, components, x, NumericSolver(m.solver))
+    return _invgamma_uniform_ccdf(comp, window, x)
+end
+
+function convolved_ccdf(
+        d::Convolved,
+        components::Tuple{Uniform, InverseGamma}, x::Real,
         m::AnalyticalSolver
     )
     return convolved_ccdf(d, reverse(components), x, m)
@@ -345,6 +813,51 @@ end
 function convolved_logccdf(
         d::Convolved,
         components::Tuple{Uniform, _WINDOW_FAMILIES}, x::Real,
+        m::AnalyticalSolver
+    )
+    return convolved_logccdf(d, reverse(components), x, m)
+end
+
+function convolved_logccdf(
+        d::Convolved,
+        components::Tuple{Uniform, Uniform}, x::Real,
+        m::AnalyticalSolver
+    )
+    q = convolved_ccdf(d, components, x, m)
+    return q <= 0 ? oftype(float(q), -Inf) : log(q)
+end
+
+function convolved_logccdf(
+        d::Convolved,
+        components::Tuple{Pareto, Uniform}, x::Real,
+        m::AnalyticalSolver
+    )
+    q = convolved_ccdf(d, components, x, m)
+    return q <= 0 ? oftype(float(q), -Inf) : log(q)
+end
+
+function convolved_logccdf(
+        d::Convolved,
+        components::Tuple{Uniform, Pareto}, x::Real,
+        m::AnalyticalSolver
+    )
+    return convolved_logccdf(d, reverse(components), x, m)
+end
+
+function convolved_logccdf(
+        d::Convolved,
+        components::Tuple{InverseGamma, Uniform}, x::Real,
+        m::AnalyticalSolver
+    )
+    comp, window = components
+    primal(shape(comp)) > 1 || return convolved_logccdf(d, components, x, NumericSolver(m.solver))
+    q = _invgamma_uniform_ccdf(comp, window, x)
+    return q <= 0 ? oftype(float(q), -Inf) : log(q)
+end
+
+function convolved_logccdf(
+        d::Convolved,
+        components::Tuple{Uniform, InverseGamma}, x::Real,
         m::AnalyticalSolver
     )
     return convolved_logccdf(d, reverse(components), x, m)

@@ -39,7 +39,9 @@ public GaussLegendre, integrate, gl_integrate
 public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
     convolved_pdf, convolved_logpdf, convolved_quantile,
     convolved_minimum, uniform_window_cdf, uniform_window_ccdf,
-    partial_expectation, upper_partial_expectation
+    partial_expectation, upper_partial_expectation,
+    exponential_moment_transform, tilted_window_cdf,
+    tilted_window_logcdf, tilted_window_ccdf, tilted_window_pdf
 
 # The same per-quantity dispatch extension points as above, for
 # `Difference`: a downstream package adds its own analytic X/Y pair by

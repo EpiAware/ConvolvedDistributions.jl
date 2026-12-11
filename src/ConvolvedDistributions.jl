@@ -55,11 +55,11 @@ import Base: minimum, maximum
 # Types, constructors, and helpers used without method extension.
 using Distributions: Distributions, UnivariateDistribution,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
-    DiscreteNonParametric,
-    Continuous, Discrete, BetaPrime, Cauchy, Chisq,
-    Exponential, FDist, Gamma, LogNormal, Normal, Poisson,
-    Bernoulli, Binomial, Geometric, NegativeBinomial,
-    Uniform, Weibull, succprob, scale, shape, meanlogx,
+    DiscreteNonParametric, UnivariateMixture,
+    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
+    Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, LogNormal,
+    Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
+    TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
     stdlogx, quantile, support, probs, partype
 
 using LogExpFunctions: log1mexp, logsubexp
@@ -94,7 +94,7 @@ export convolved, convolve_series, Difference, difference, product,
     Ratio, ratio
 
 # Solver methods for choosing the analytic-vs-numeric backend.
-export AnalyticalSolver, NumericSolver
+export AnalyticalSolver, NumericSolver, FourierSolver
 
 include("integration.jl")
 include("solvers.jl")
@@ -130,6 +130,8 @@ include("Ratio.jl")
 # Difference.jl, Product.jl, and Ratio.jl, whose numeric quadrature
 # helpers and structs the `NumericSolver` arms reuse.
 include("solver_dispatch.jl")
+include("fourier.jl")
+include("tilted_window.jl")
 include("uniform_window.jl")
 # Exact closed forms for finite-support discrete components
 # (`DiscreteNonParametric`): two atom sets collapse to one, and an atom

@@ -208,8 +208,12 @@ function _convolved_analytic_arm(
     }
     length(components) == 1 && return direct(components[1], x)
     reduced = _collapse_analytic_pair(components)
-    reduced === nothing &&
+    if reduced === nothing
+        if generic !== convolved_quantile && _should_auto_fourier(d, method)
+            return generic(d, components, x, FourierSolver())
+        end
         return generic(d, components, x, NumericSolver(method.solver))
+    end
     length(reduced) == 1 && return direct(reduced[1], x)
     # `Convolved(reduced, method)` -- the two-positional-argument form --
     # skips `_resolve_closed_form`'s which() probe: `d2` is transient,
@@ -274,6 +278,13 @@ function convolved_cdf(
     return _convolved_cdf_route(d, x)
 end
 
+function convolved_cdf(
+        d::Convolved, components::Tuple,
+        x::Real, method::FourierSolver
+    )
+    return _fourier_cdf(d, method.n, x)
+end
+
 # Vector-`x` skeleton (S1.4): `Convolved`'s batched `cdf` uses this so a
 # pair-specific analytic method batches via its own vector method (only
 # the uniform-window pairs ship one) rather than losing the
@@ -303,6 +314,13 @@ function convolved_cdf(
         x::AbstractVector{<:Real}, method::NumericSolver
     )
     return _convolved_cdf_route(d, x)
+end
+
+function convolved_cdf(
+        d::Convolved, components::Tuple,
+        x::AbstractVector{<:Real}, method::FourierSolver
+    )
+    return _fourier_cdf(d, method.n, x)
 end
 
 @doc "
@@ -336,6 +354,13 @@ function convolved_logcdf(
     return c <= 0 ? oftype(float(c), -Inf) : log(c)
 end
 
+function convolved_logcdf(
+        d::Convolved, components::Tuple,
+        x::Real, method::FourierSolver
+    )
+    return _fourier_logcdf(d, method.n, x)
+end
+
 @doc "
     convolved_ccdf(d, components, x, method)
 
@@ -364,6 +389,13 @@ function convolved_ccdf(
         x::Real, method::NumericSolver
     )
     return 1 - convolved_cdf(d, components, x, method)
+end
+
+function convolved_ccdf(
+        d::Convolved, components::Tuple,
+        x::Real, method::FourierSolver
+    )
+    return _fourier_ccdf(d, method.n, x)
 end
 
 @doc "
@@ -401,6 +433,13 @@ function convolved_logccdf(
     return log1mexp(l)
 end
 
+function convolved_logccdf(
+        d::Convolved, components::Tuple,
+        x::Real, method::FourierSolver
+    )
+    return _fourier_logccdf(d, method.n, x)
+end
+
 @doc "
     convolved_pdf(d, components, x, method)
 
@@ -434,6 +473,13 @@ function convolved_pdf(
     return _convolved_pdf_route(d, x)
 end
 
+function convolved_pdf(
+        d::Convolved, components::Tuple,
+        x::Real, method::FourierSolver
+    )
+    return _fourier_pdf(d, method.n, x)
+end
+
 # Vector-`x` skeleton (S1.4): see `convolved_cdf`'s.
 function convolved_pdf(
         d::AbstractConvolvedDistribution,
@@ -459,6 +505,13 @@ function convolved_pdf(
         x::AbstractVector{<:Real}, method::NumericSolver
     )
     return _convolved_pdf_route(d, x)
+end
+
+function convolved_pdf(
+        d::Convolved, components::Tuple,
+        x::AbstractVector{<:Real}, method::FourierSolver
+    )
+    return _fourier_pdf(d, method.n, x)
 end
 
 @doc "
@@ -493,6 +546,13 @@ function convolved_logpdf(
     return p <= 0 ? oftype(float(x), -Inf) : log(p)
 end
 
+function convolved_logpdf(
+        d::Convolved, components::Tuple,
+        x::Real, method::FourierSolver
+    )
+    return _fourier_logpdf(d, method.n, x)
+end
+
 # Vector-`x` skeleton (S1.4): see `convolved_cdf`'s. The `NumericSolver`
 # arm reuses `_batched_numeric_logpdf` (Convolved.jl), the same
 # insupport-aware log of the shared composite-quadrature/lattice pdf
@@ -521,6 +581,13 @@ function convolved_logpdf(
         x::AbstractVector{<:Real}, method::NumericSolver
     )
     return _batched_numeric_logpdf(d, x)
+end
+
+function convolved_logpdf(
+        d::Convolved, components::Tuple,
+        x::AbstractVector{<:Real}, method::FourierSolver
+    )
+    return _fourier_logpdf(d, method.n, x)
 end
 
 @doc "
@@ -679,8 +746,11 @@ end
 
 function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
     collapses = _fully_collapse(components) !== nothing
-    flags = map(_CONVOLVED_QUANTITY_GENERICS) do g
-        collapses || _more_specific_pair_method(g, components, method)
+    cdf_ok = length(components) != 2 ||
+        _uniform_window_cdf_supported(components[1], components[2])
+    flags = map(_CONVOLVED_QUANTITY_KEYS, _CONVOLVED_QUANTITY_GENERICS) do k, g
+        is_cdf_q = k === :cdf || k === :logcdf || k === :ccdf || k === :logccdf
+        collapses || ((is_cdf_q ? cdf_ok : true) && _more_specific_pair_method(g, components, method))
     end
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(flags)
 end
@@ -748,8 +818,12 @@ function _difference_analytic_arm(
         F, G,
     }
     resolved = difference_pair(components[1], components[2])
-    resolved === nothing &&
+    if resolved === nothing
+        if generic !== difference_quantile && _should_auto_fourier(d, method)
+            return generic(d, components, x, FourierSolver())
+        end
         return generic(d, components, x, NumericSolver(method.solver))
+    end
     return direct(resolved, x)
 end
 
@@ -788,6 +862,13 @@ function difference_cdf(
     return _difference_cdf_route(d, z)
 end
 
+function difference_cdf(
+        d::Difference, components::Tuple,
+        z::Real, method::FourierSolver
+    )
+    return _fourier_cdf(d, method.n, z)
+end
+
 @doc "
     difference_logcdf(d, components, z, method)
 
@@ -821,6 +902,13 @@ function difference_logcdf(
     return c <= 0 ? oftype(float(c), -Inf) : log(c)
 end
 
+function difference_logcdf(
+        d::Difference, components::Tuple,
+        z::Real, method::FourierSolver
+    )
+    return _fourier_logcdf(d, method.n, z)
+end
+
 @doc "
     difference_ccdf(d, components, z, method)
 
@@ -849,6 +937,13 @@ function difference_ccdf(
         z::Real, method::NumericSolver
     )
     return 1 - difference_cdf(d, components, z, method)
+end
+
+function difference_ccdf(
+        d::Difference, components::Tuple,
+        z::Real, method::FourierSolver
+    )
+    return _fourier_ccdf(d, method.n, z)
 end
 
 @doc "
@@ -886,6 +981,13 @@ function difference_logccdf(
     return log1mexp(l)
 end
 
+function difference_logccdf(
+        d::Difference, components::Tuple,
+        z::Real, method::FourierSolver
+    )
+    return _fourier_logccdf(d, method.n, z)
+end
+
 @doc "
     difference_pdf(d, components, z, method)
 
@@ -914,6 +1016,13 @@ function difference_pdf(
         z::Real, method::NumericSolver
     )
     return _difference_pdf_route(d, z)
+end
+
+function difference_pdf(
+        d::Difference, components::Tuple,
+        z::Real, method::FourierSolver
+    )
+    return _fourier_pdf(d, method.n, z)
 end
 
 @doc "
@@ -948,6 +1057,13 @@ function difference_logpdf(
     insupport(d, z) || return oftype(float(z), -Inf)
     p = _difference_pdf_route(d, z)
     return p <= 0 ? oftype(float(z), -Inf) : log(p)
+end
+
+function difference_logpdf(
+        d::Difference, components::Tuple,
+        z::Real, method::FourierSolver
+    )
+    return _fourier_logpdf(d, method.n, z)
 end
 
 @doc "

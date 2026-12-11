@@ -31,6 +31,7 @@ end
 
 @testitem "FourierSolver and AnalyticalSolver auto-routing for 3+ term trees" begin
     using Distributions
+    using Integrals: QuadGKJL
 
     # 1. Exact closed-form benchmark: Normal + (Normal - Normal)
     gt_n = Normal(4.0, 1.2)
@@ -78,7 +79,7 @@ end
     d_ln = convolved(LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5)))
     d_ln_num = convolved(
         LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5));
-        method = NumericSolver()
+        method = NumericSolver(QuadGKJL())
     )
     for x in (-2.0, 1.0, 3.5, 7.0, 12.0)
         @test pdf(d_ln, x) ≈ pdf(d_ln_num, x) atol = 1.0e-5
@@ -89,7 +90,7 @@ end
     d_exp3 = convolved(Exponential(1.0), Exponential(2.0), Exponential(3.0))
     d_exp3_num = convolved(
         Exponential(1.0), Exponential(2.0), Exponential(3.0);
-        method = NumericSolver()
+        method = NumericSolver(QuadGKJL())
     )
     for x in (1.0, 3.0, 6.0, 10.0)
         @test pdf(d_exp3, x) ≈ pdf(d_exp3_num, x) atol = 1.0e-4

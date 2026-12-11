@@ -791,7 +791,7 @@ end
     using ConvolvedDistributions: exponential_moment_transform,
         tilted_window_cdf, tilted_window_logcdf, tilted_window_pdf
     using Distributions
-    using QuadGK: quadgk
+    using Integrals: QuadGKJL
 
     pmin, pmax = 0.0, 2.0
     xs = (-1.0, 0.5, 1.5, 3.0, 6.0, 12.0)
@@ -800,7 +800,8 @@ end
     function ref_tilted_cdf(delay, pmin, pmax, r, x)
         w = pmax - pmin
         denom = abs(r) < 1.0e-10 ? w : expm1(r * w) / r
-        val, _ = quadgk(
+        val = ConvolvedDistributions.integrate(
+            QuadGKJL(),
             u -> begin
                 dens = abs(r) < 1.0e-10 ? inv(w) : exp(r * (u - pmin)) / denom
                 cdf(delay, x - u) * dens
@@ -811,7 +812,8 @@ end
     function ref_tilted_pdf(delay, pmin, pmax, r, x)
         w = pmax - pmin
         denom = abs(r) < 1.0e-10 ? w : expm1(r * w) / r
-        val, _ = quadgk(
+        val = ConvolvedDistributions.integrate(
+            QuadGKJL(),
             u -> begin
                 dens = abs(r) < 1.0e-10 ? inv(w) : exp(r * (u - pmin)) / denom
                 pdf(delay, x - u) * dens
@@ -863,7 +865,10 @@ end
             (Uniform(0.5, 2.5), 0.4, 2.0),
         )
         t_got = exponential_moment_transform(d, xi, t)
-        t_ref, _ = quadgk(u -> exp(xi * u) * pdf(d, u), minimum(d), min(t, maximum(d)))
+        t_ref = ConvolvedDistributions.integrate(
+            QuadGKJL(), u -> exp(xi * u) * pdf(d, u),
+            minimum(d), min(t, maximum(d))
+        )
         @test t_got ≈ t_ref atol = 1.0e-10
     end
 end
