@@ -1,0 +1,11 @@
+<!-- ConvolvedDistributions.jl favicon: two dashed sky-blue and emerald base
+     curves convolved into the broader rose output curve, drawn for 16 to 48 px.
+     Regenerate favicon.ico after editing:
+       for s in 16 32 48; do rsvg-convert -w $s favicon.svg -o $s.png; done
+       convert 16.png 32.png 48.png favicon.ico && rm 16.png 32.png 48.png -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="ConvolvedDistributions.jl favicon">
+  <title>ConvolvedDistributions.jl favicon</title>
+  <path d="M 2,26 C 6,26 7,10.5 11,10.5 C 15,10.5 16,26 20,26" fill="none" stroke="#0ea5e9" stroke-width="2.2" stroke-dasharray="2.5 2" stroke-linecap="round"/>
+  <path d="M 12,26 C 16,26 17,13.5 21,13.5 C 25,13.5 26,26 30,26" fill="none" stroke="#10b981" stroke-width="2.2" stroke-dasharray="2.5 2" stroke-linecap="round"/>
+  <path d="M 2,25 C 8,25 11,5.5 16,5.5 C 21,5.5 24,25 30,25" fill="none" stroke="#db2777" stroke-width="3.2" stroke-linecap="round"/>
+</svg>
