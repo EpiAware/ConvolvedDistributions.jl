@@ -36,6 +36,31 @@ using Integrals: QuadGKJL
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
 
+# Unbounded continuous duck-typed component (no `<: UnivariateDistribution`)
+# used to verify that `_window_quantile` and numeric quadrature handle
+# custom component types across every AD backend.
+struct _DuckExponential{T <: Real}
+    rate::T
+end
+Distributions.pdf(d::_DuckExponential, x::Real) =
+    x < 0 ? zero(float(d.rate + x)) : d.rate * exp(-d.rate * x)
+Distributions.logpdf(d::_DuckExponential, x::Real) =
+    x < 0 ? -Inf : log(d.rate) - d.rate * x
+Distributions.cdf(d::_DuckExponential, x::Real) =
+    x <= 0 ? zero(float(d.rate + x)) : -expm1(-d.rate * x)
+Distributions.ccdf(d::_DuckExponential, x::Real) =
+    x <= 0 ? one(float(d.rate + x)) : exp(-d.rate * x)
+Distributions.logcdf(d::_DuckExponential, x::Real) = log(cdf(d, x))
+Distributions.logccdf(d::_DuckExponential, x::Real) =
+    x <= 0 ? zero(float(d.rate + x)) : -d.rate * x
+Distributions.quantile(d::_DuckExponential, p::Real) = -log1p(-p) / d.rate
+Distributions.params(d::_DuckExponential) = (d.rate,)
+Distributions.minimum(::_DuckExponential) = 0.0
+Distributions.maximum(::_DuckExponential) = Inf
+Distributions.mean(d::_DuckExponential) = 1 / d.rate
+Distributions.var(d::_DuckExponential) = 1 / d.rate^2
+Base.eltype(::Type{<:_DuckExponential}) = Float64
+
 # `contexts` is a tuple of `Constant`-wrapped data passed positionally to DI's
 # `gradient` and to the differentiated function.
 function _reference(f, θ, contexts)
@@ -213,6 +238,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), obs
         ),
         [2.0, 1.0], (Constant(obs),)
+    )
+    # Unbounded duck-typed component (not `<: UnivariateDistribution`) in
+    # the integration slot: `_window_quantile` must shield Mooncake reverse
+    # and forward from tracing its `try/catch` / primal rebuild.
+    _push!(
+        "Convolved Normal+DuckExponential unbounded duck numerical",
+        (θ, obs) -> sum(
+            x -> logpdf(
+                convolved(
+                    Normal(θ[1], 1.0), _DuckExponential(θ[2])
+                ), x
+            ), obs
+        ),
+        [0.5, 1.5], (Constant(obs),)
     )
     # Batched vector logpdf (issues #43/#44): one composite-quadrature
     # solve for the whole batch, differentiated through the VECTOR
