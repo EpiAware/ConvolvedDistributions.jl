@@ -507,5 +507,5 @@ end
     dmix = difference(LatticeDuckPoisson(), Gamma(2.0, 1.0))
     @test Distributions.value_support(typeof(dmix)) === Continuous
     @test !CD.is_exact(dmix)
-    @test isfinite(pdf(dmix, 1.0))
+    @test isfinite(pdf(dmix, 1.0)) && pdf(dmix, 1.0) < 1.0e-6
 end

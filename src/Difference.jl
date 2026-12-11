@@ -32,7 +32,7 @@ must define `Base.eltype` as an `Integer` type to be typed `Discrete`
 and reach the exact lattice fold. A discrete duck next to a continuous
 `UnivariateDistribution` component is NOT routed through the mixed
 fold (that requires both components to be real
-`UnivariateDistribution`s, #115) — it evaluates by quadrature, which
+`UnivariateDistribution`s) — it evaluates by quadrature, which
 cannot see a comb of point masses, so the density is silently ~0
 there; see [`is_exact`](@ref).
 
