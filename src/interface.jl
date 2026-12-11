@@ -156,7 +156,7 @@ _has_mixed_fold(::AbstractConvolvedDistribution) = false
 
 # Whether the exact discrete route (the additive lattice fold in
 # `src/lattice.jl`, the `Product` divisor fold, the `Compound` lattice
-# recursion, or the mixed discrete/continuous fold, #115) is available
+# recursion, or the mixed discrete/continuous fold) is available
 # for `d`. `Discrete`-typed `d` (every component integer-lattice
 # discrete, by `_component_support` above) always has one;
 # `Continuous`-typed `d` has one exactly when `_has_mixed_fold(d)` says

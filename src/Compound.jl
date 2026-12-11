@@ -655,7 +655,7 @@ _compound_cdf_route(d::_DiscreteCompound, z::Real) = _compound_lattice_cdf(d, z)
 _compound_cdf_route(d::Compound, z::Real) = _compound_mixture_cdf(d, z)
 
 # ---------------------------------------------------------------------------
-# Nesting: composite window quantile (issue #45 style)
+# Nesting: composite window quantile, the additive analogue of Convolved/Product's own
 # ---------------------------------------------------------------------------
 
 # With non-negative summands `Z <= S_n` on `{N <= n}` and `Z >= S_n` on
