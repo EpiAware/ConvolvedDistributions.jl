@@ -167,12 +167,16 @@ otherwise); either component may otherwise have two-sided support.
 - A [`Ratio`](@ref) distribution of the quotient `Z = X / Y`.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # A rate: an independent count divided by an independent exposure time.
 d = ratio(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
 mean(d)
+
+# output
+
+3.0
 ```
 
 # See also

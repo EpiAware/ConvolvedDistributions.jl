@@ -74,3 +74,32 @@ end
 
 AnalyticalSolver() = AnalyticalSolver(_default_solver_payload())
 NumericSolver() = NumericSolver(_default_solver_payload())
+
+@doc "
+Solver that evaluates continuous additive trees (`Convolved` and `Difference`)
+via a 1D characteristic-function Fourier cosine (COS) expansion.
+
+Uses `n` cosine modes on a fixed primal support window, computing real and
+imaginary characteristic-function components purely in real arithmetic so
+automatic differentiation preserves parameter derivatives across backends.
+Auto-selected by [`AnalyticalSolver`](@ref) when an irreducible continuous
+sum or difference tree still has three or more leaves.
+
+# See also
+- [`AnalyticalSolver`](@ref): the default, preferring closed forms then
+  multi-term Fourier inversion.
+- [`NumericSolver`](@ref): always uses real-space quadrature.
+"
+struct FourierSolver <: AbstractSolverMethod
+    "Number of cosine expansion modes."
+    n::Int
+
+    function FourierSolver(n::Int)
+        n >= 8 || throw(
+            ArgumentError("FourierSolver requires n >= 8, got $n")
+        )
+        return new(n)
+    end
+end
+
+FourierSolver(; n::Int = 512) = FourierSolver(n)

@@ -37,12 +37,16 @@ control flow and raise a clear error rather than returning a wrong
 gradient.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions
 
 # A 64-node rule; integrate x^2 over [0, 1] (exact value 1/3)
 solver = ConvolvedDistributions.GaussLegendre(; n = 64)
 approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
+
+# output
+
+0.3333333333333333
 ```
 
 # See also
@@ -174,11 +178,15 @@ tangents propagate. Returns a typed zero when `hi <= lo`.
   (a typed zero when `hi <= lo`).
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions
 
 # Integrate x^2 over [0, 1] (exact value 1/3)
 approx = ConvolvedDistributions.gl_integrate(x -> x^2, 0.0, 1.0)
+
+# output
+
+0.3333333333333334
 ```
 
 # See also
@@ -215,11 +223,15 @@ calls `solve`.
   the integrand.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions
 
 solver = ConvolvedDistributions.GaussLegendre(; n = 64)
 approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
+
+# output
+
+0.3333333333333333
 ```
 
 # See also

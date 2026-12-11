@@ -34,11 +34,15 @@ bound — both raise rather than return an approximate or wrong answer.
   (see `Geometric`/`NegativeBinomial` below).
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 ConvolvedDistributions.pgf(Poisson(2.0), 0.5)
 ConvolvedDistributions.pgf(Binomial(5, 0.3), -1.0)
+
+# output
+
+0.010239999999999996
 ```
 "
 function pgf end
@@ -213,12 +217,16 @@ one; composing a random-length sum is out of scope here, see #91), raises
 a descriptive `ArgumentError` naming the offending component type(s).
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 d = convolved(Poisson(2.0), Poisson(3.0))
 ConvolvedDistributions.pgf(d, 0.5) ≈
     ConvolvedDistributions.pgf(Poisson(5.0), 0.5)
+
+# output
+
+true
 ```
 "
 function pgf(d::Convolved, s::Real)

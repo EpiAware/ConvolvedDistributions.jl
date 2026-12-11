@@ -247,7 +247,7 @@ somewhere in the recursion.
   `(pdf, cdf)`.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Normal + Normal has an analytic convolution
@@ -261,6 +261,10 @@ ConvolvedDistributions.evaluation_path(dg, cdf)
 # Gamma + LogNormal has no closed form for either quantity
 dn = convolved(Gamma(2.0, 1.0), LogNormal(1.5, 0.5))
 ConvolvedDistributions.evaluation_path(dn)
+
+# output
+
+:numeric
 ```
 
 # See also
@@ -287,11 +291,15 @@ to `(pdf, cdf)`, as for [`evaluation_path`](@ref).
   `(pdf, cdf)`.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 d = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0))
 ConvolvedDistributions.has_closed_form(d)
+
+# output
+
+true
 ```
 
 # See also
@@ -355,8 +363,9 @@ by around the tolerance itself when the two parameters are close but
 not equal.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: is_exact
 
 # Closed form: exact.
 is_exact(convolved(Normal(0.0, 1.0), Normal(1.0, 2.0)))
@@ -371,6 +380,10 @@ is_exact(convolved(Gamma(2.0, 1.0), LogNormal(1.5, 0.5)))
 # Same-family collapse within tolerance: exact, and order-dependent —
 # the result keeps the first argument's scale.
 is_exact(convolved(Gamma(2, 1.0), Gamma(3, 1.00000001)))
+
+# output
+
+true
 ```
 
 # See also
