@@ -16,7 +16,7 @@ discrete and evaluates exactly (an integer-lattice fold replaces
 quadrature; see [`is_exact`](@ref)).
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Sum of two independent delays
@@ -34,6 +34,10 @@ mean(w)
 # A rate: an independent count over an independent exposure time
 r = ratio(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
 mean(r)
+
+# output
+
+3.0
 ```
 """
 module ConvolvedDistributions

@@ -213,7 +213,7 @@ distribution.
 - A [`Convolved`](@ref) distribution of the sum of the components.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Sum of two delays
@@ -228,6 +228,10 @@ mean_sample = rand(d3)
 dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
     method = NumericSolver())
 cdf_numeric = cdf(dn, 2.0)
+
+# output
+
+0.6726395669907115
 ```
 
 # See also
@@ -304,7 +308,7 @@ result type there depends only on `d`'s type). Pass a literal `k` or
 - `k`: The repeat count, a positive `Integer` or `Val`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Closed form: exact, O(1).
@@ -315,6 +319,14 @@ convolved(LogNormal(0.0, 0.5), 4)
 
 # Inference-stable path for a runtime k on any family.
 convolved(LogNormal(0.0, 0.5), Val(4))
+
+# output
+
+Convolved distribution
+Parameters:
+  components   = (LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5))
+  method       = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
+  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
 ```
 
 # See also

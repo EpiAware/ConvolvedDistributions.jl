@@ -179,12 +179,23 @@ separate verb keeps `convolved` strictly for distribution construction.
   `series`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 delay = Poisson(2.0)
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
 expected_counts = convolve_series(delay, infections)
+
+# output
+
+7-element Vector{Float64}:
+ 0.0
+ 0.1353352832366127
+ 0.6766764161830635
+ 1.8946939653125778
+ 3.6991644084674142
+ 5.097629001912411
+ 5.178830171854379
 ```
 
 # See also
@@ -247,12 +258,23 @@ convolution is linear, so gradients flow through both `pmf` and
   `series`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions
 
 pmf = [0.5, 0.3, 0.2]
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
 expected_counts = convolve_series(pmf, infections)
+
+# output
+
+7-element Vector{Float64}:
+ 0.0
+ 0.5
+ 1.8
+ 4.1
+ 6.4
+ 6.1000000000000005
+ 4.1
 ```
 
 # See also
@@ -341,12 +363,23 @@ instead.
   [`convolve_series(delay, series)`](@ref convolve_series).
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 pmf = DiscreteNonParametric([0.0, 7.0, 14.0], [0.6, 0.3, 0.1])
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
 expected_counts = convolve_series(pmf, infections)
+
+# output
+
+7-element Vector{Float64}:
+ 0.0
+ 0.6
+ 2.0999999999999996
+ 4.6
+ 6.8999999999999995
+ 6.0
+ 3.5
 ```
 
 # See also
@@ -554,10 +587,18 @@ keyword-sorter `MethodError`.
 - A vector of `n` probability masses.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 ConvolvedDistributions.delay_masses(Poisson(2.0), 4)
+
+# output
+
+4-element Vector{Float64}:
+ 0.1353352832366127
+ 0.2706705664732254
+ 0.2706705664732254
+ 0.18044704431548356
 ```
 "
 delay_masses(d::DiscreteUnivariateDistribution, n::Int) = pdf.(d, 0:(n - 1))
@@ -676,12 +717,23 @@ vector of continuous delays needing a non-default discretisation (e.g.
   `series`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
 delays = [Poisson(λ) for λ in range(3.0, 1.0; length = length(infections))]
 expected_counts = convolve_series(delays, infections)
+
+# output
+
+7-element Vector{Float64}:
+ 0.0
+ 0.06948345122280154
+ 0.4762051068540193
+ 1.737867745484917
+ 4.146567977778627
+ 6.222703380029031
+ 6.111759014032964
 ```
 
 # See also
@@ -761,12 +813,23 @@ once per time point. The lengths must sum to `length(series)`.
   `series`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
 expected_counts = convolve_series([Poisson(3.0) => 3, Poisson(1.0) => 4],
     infections)
+
+# output
+
+7-element Vector{Float64}:
+ 0.0
+ 0.049787068367863944
+ 0.2987224102071837
+ 2.8794020699948173
+ 6.046479407021744
+ 6.726227837450782
+ 5.019466174726856
 ```
 
 # See also
@@ -826,7 +889,7 @@ and no tail correction.
   `series`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions
 
 infections = [0.0, 1.0, 3.0, 6.0]
@@ -834,6 +897,14 @@ pmfs = [0.5 0.5 0.6 0.7
         0.3 0.3 0.3 0.2
         0.2 0.2 0.1 0.1]
 expected_counts = convolve_series(pmfs, infections)
+
+# output
+
+4-element Vector{Float64}:
+ 0.0
+ 0.5
+ 2.0999999999999996
+ 5.299999999999999
 ```
 
 # See also
@@ -878,12 +949,20 @@ matrix form.
   `series`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions
 
 infections = [0.0, 1.0, 3.0, 6.0]
 pmfs = [[0.5, 0.3, 0.2], [0.5, 0.5], [1.0], [0.4, 0.4, 0.1, 0.1]]
 expected_counts = convolve_series(pmfs, infections)
+
+# output
+
+4-element Vector{Float64}:
+ 0.0
+ 0.5
+ 3.5
+ 2.4000000000000004
 ```
 
 # See also

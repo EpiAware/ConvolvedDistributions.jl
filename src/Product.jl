@@ -218,13 +218,17 @@ and are future work.
 - A [`Product`](@ref) distribution of the product `Z = X * Y`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # A delay stretched by an independent multiplicative factor;
 # the mean is the product of the means (≈ 3.3).
 d = product(Gamma(3.0, 1.0), LogNormal(0.0, 0.3))
 mean(d)
+
+# output
+
+3.1380835797261506
 ```
 
 # See also
@@ -297,7 +301,7 @@ result on any family; the `Val` path compiles a distinct method per
 - `k`: The repeat count, a positive `Integer` or `Val`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Closed form: exact, O(1).
@@ -305,6 +309,14 @@ product(LogNormal(0.0, 0.3), 4)
 
 # No closed form: nests three `Product` levels.
 product(Gamma(2.0, 1.0), 4)
+
+# output
+
+Product distribution
+Parameters:
+  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64)))
+  y      = Gamma(2.0, 1.0)
+  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
 ```
 
 # See also

@@ -27,7 +27,7 @@ algebra: supply [`partial_expectation`](@ref) and call this from a
 - `partial_expectation`: `t -> ∫₀ᵗ u f(u) du` for `component`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 component = Gamma(2.0, 1.5)
@@ -35,6 +35,10 @@ k, θ = shape(component), scale(component)
 partial_expectation = t -> k * θ * cdf(Gamma(k + 1, θ), t)
 ConvolvedDistributions.uniform_window_cdf(
     component, Uniform(0.0, 2.0), 3.0, partial_expectation)
+
+# output
+
+0.37917161164465396
 ```
 "
 function uniform_window_cdf(
@@ -236,7 +240,7 @@ from a [`convolved_ccdf`](@ref) method.
 - `upper_partial_expectation`: `t -> ∫ₜ^∞ u f(u) du` for `component`.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 component = Gamma(2.0, 1.5)
@@ -244,6 +248,10 @@ ConvolvedDistributions.uniform_window_ccdf(
     component, Uniform(0.0, 2.0), 30.0,
     ConvolvedDistributions.partial_expectation(component),
     ConvolvedDistributions.upper_partial_expectation(component))
+
+# output
+
+8.719061671793415e-8
 ```
 "
 function uniform_window_ccdf(

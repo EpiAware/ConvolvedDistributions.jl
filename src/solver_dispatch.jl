@@ -232,12 +232,16 @@ defining a method on a two-element tuple TYPE more specific than
 needed, plain dispatch picks it up.
 
 # Examples
-```julia
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
 ConvolvedDistributions.convolved_cdf(
     d, (Gamma(2.0, 1.5), Uniform(0.0, 2.0)), 3.0, AnalyticalSolver())
+
+# output
+
+0.3791716116446539
 ```
 
 See also: [`Convolved`](@ref)
