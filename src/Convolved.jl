@@ -1083,7 +1083,7 @@ end
 # by `_component_support` but a genuine `DiscreteUnivariateDistribution`,
 # e.g. a `DiscreteNonParametric` on a fractional grid) carries an atom
 # at each end of its support, which the fold must evaluate rather than
-# drop (#227). The CDF twins below return zero only strictly below the
+# drop. The CDF twins below return zero only strictly below the
 # support for the same reason. Shared with the `Difference` and
 # `Product` mixed folds.
 function _mixed_pdf_outside(d, x::Real, C)

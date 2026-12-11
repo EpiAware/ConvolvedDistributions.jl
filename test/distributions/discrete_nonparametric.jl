@@ -39,7 +39,7 @@
     positive = DiscreteNonParametric([0.5, 1.0, 2.5], [0.25, 0.5, 0.25])
 end
 
-@testitem "two DiscreteNonParametric components collapse exactly (#226)" setup = [AtomCases] begin
+@testitem "two DiscreteNonParametric components collapse exactly" setup = [AtomCases] begin
     using ConvolvedDistributions: evaluation_path, is_exact
 
     d = convolved(a3, a3)
@@ -65,7 +65,7 @@ end
     ConvolvedDistributions.TestUtils.test_analytic_skips_quadrature(d; x = 2.0)
 end
 
-@testitem "DiscreteNonParametric collapse handles any grid (#117)" setup = [AtomCases] begin
+@testitem "DiscreteNonParametric collapse handles any grid" setup = [AtomCases] begin
     using ConvolvedDistributions: is_exact
 
     # A non-integer grid, a mismatched pair of grids, and an irregular one.
@@ -90,6 +90,17 @@ end
     @test length(support(atoms)) == 3
     @test probs(atoms) ≈ [0.25, 0.5, 0.25]
     @test pdf(dxy, 0.6) ≈ 0.5
+
+    # Atoms in a dense run each within `tol` of their neighbour must not
+    # chain transitively into a single group when their total span exceeds
+    # `tol`.
+    step = 0.6 * sqrt(eps(Float64))
+    xs = [1.0 + k * step for k in 0:5]
+    ws = fill(1.0 / length(xs), length(xs))
+    merged = ConvolvedDistributions._merge_atoms(xs, ws)
+    @test length(support(merged)) == 3
+    @test probs(merged) ≈ [2 / 6, 2 / 6, 2 / 6]
+    @test sum(probs(merged)) ≈ 1.0
 end
 
 @testitem "DiscreteNonParametric collapse folds n-ary and nests" setup = [AtomCases] begin
@@ -138,13 +149,25 @@ end
     @test pdf(flat, 3.0) ≈ sum(p[i] * pdf(numeric, 3.0 - s[i]) for i in 1:4) rtol = 1.0e-4
     @test cdf(flat, 3.0) ≈ sum(p[i] * cdf(numeric, 3.0 - s[i]) for i in 1:4) rtol = 1.0e-4
 
-    # The other members resolve a nested closed form the same way.
+    # The other members resolve a nested closed form the same way (both
+    # argument orders, and `nothing` when the inner combination has no
+    # closed form).
+    @test evaluation_path(convolved(thirds, inner)) === :analytic
+    @test pdf(convolved(thirds, inner), 1.3) ≈ pdf(outer, 1.3)
+    @test ConvolvedDistributions.convolve_pair(thirds, numeric) === nothing
+    @test ConvolvedDistributions.convolve_pair(numeric, thirds) === nothing
     @test evaluation_path(difference(inner, thirds)) === :analytic
     @test evaluation_path(difference(thirds, inner)) === :analytic
     @test pdf(difference(inner, thirds), 0.7) ≈ pdf(difference(two, thirds), 0.7)
+    @test ConvolvedDistributions.difference_pair(thirds, numeric) === nothing
+    @test ConvolvedDistributions.difference_pair(numeric, thirds) === nothing
     pos_inner = convolved(positive, positive)
     @test evaluation_path(product(pos_inner, thirds)) === :analytic
+    @test evaluation_path(product(thirds, pos_inner)) === :analytic
+    @test ConvolvedDistributions.product_pair(thirds, numeric) === nothing
+    @test ConvolvedDistributions.product_pair(numeric, thirds) === nothing
     @test evaluation_path(ratio(pos_inner, positive)) === :analytic
+    @test ConvolvedDistributions.ratio_pair(numeric, positive) === nothing
 end
 
 @testitem "difference/product/ratio of DiscreteNonParametric pairs" setup = [AtomCases] begin
@@ -232,9 +255,77 @@ end
         @test cdf(dr, z) ≈ sum(pp[i] * cdf(g, z * sp[i]) for i in 1:3)
     end
     @test ConvolvedDistributions.ratio_pair(positive, g) === nothing
+    @test ConvolvedDistributions.ratio_pair(g, a3) === nothing
 end
 
-@testitem "quadrature over a discrete component is refused (#226)" setup = [AtomCases] begin
+@testitem "_AtomMixture interface, bounds, quantiles, and sampling" setup = [AtomCases] begin
+    using Random: MersenneTwister
+    using Statistics: mean as smean, var as svar
+
+    g = Gamma(2.0, 1.0)
+    u = Uniform(0.0, 1.0)
+
+    # Positive-scale mixture over a bounded base exercises both support-end
+    # saturation arms (`yp < lo` and `yp > hi`), bounds, and log quantities.
+    d_pos = convolved(half, u)
+    m_pos = ConvolvedDistributions._maybe_analytic(d_pos)
+    @test eltype(m_pos) === Float64
+    @test params(m_pos) == (support(half), ones(3), probs(half), params(u))
+    @test minimum(m_pos) == 0.0
+    @test maximum(m_pos) == 2.0
+    @test insupport(m_pos, 0.5)
+    @test !insupport(m_pos, -0.1)
+    @test !insupport(m_pos, 2.1)
+    @test pdf(m_pos, -0.5) == 0.0
+    @test logpdf(m_pos, 0.75) ≈ log(pdf(m_pos, 0.75))
+    @test cdf(m_pos, -0.5) == 0.0
+    @test cdf(m_pos, 2.5) == 1.0
+    @test cdf(m_pos, 0.75) ≈ 0.2 * 0.75 + 0.3 * 0.25
+    @test logcdf(m_pos, 0.75) ≈ log(cdf(m_pos, 0.75))
+    @test logccdf(m_pos, 0.75) ≈ log(ccdf(m_pos, 0.75))
+    @test std(m_pos) ≈ sqrt(var(m_pos))
+
+    # Negative-scale mixture over a bounded base exercises the reflected
+    # support swap, both reflected saturation arms, and negative-scale
+    # quantile bisection.
+    d_neg = difference(half, u)
+    m_neg = ConvolvedDistributions._maybe_analytic(d_neg)
+    @test minimum(m_neg) == -1.0
+    @test maximum(m_neg) == 1.0
+    @test insupport(m_neg, 0.0)
+    @test !insupport(m_neg, -1.5)
+    @test !insupport(m_neg, 1.5)
+    @test cdf(m_neg, -1.5) == 0.0
+    @test cdf(m_neg, 1.5) == 1.0
+    q_neg = quantile(m_neg, 0.4)
+    @test cdf(m_neg, q_neg) ≈ 0.4 atol = 1.0e-10
+    @test_throws ArgumentError quantile(m_neg, -0.1)
+    @test_throws ArgumentError quantile(m_neg, 1.1)
+
+    # Single-atom mixture hits the degenerate bracket (`lo == hi`) in
+    # `quantile` directly.
+    single = DiscreteNonParametric([1.5], [1.0])
+    m_single = ConvolvedDistributions._maybe_analytic(convolved(single, g))
+    @test quantile(m_single, 0.5) ≈ 1.5 + quantile(g, 0.5)
+
+    # Sampling (`rand` and `sampler`) on `_AtomMixture` matches analytic
+    # moments for both positive- and negative-scale mixtures.
+    rng = MersenneTwister(2026)
+    d_sum = convolved(half, g)
+    m_sum = ConvolvedDistributions._maybe_analytic(d_sum)
+    @test Distributions.sampler(m_sum) === m_sum
+    draws = rand(rng, m_sum, 40_000)
+    @test smean(draws) ≈ mean(d_sum) atol = 0.05
+    @test svar(draws) ≈ var(d_sum) rtol = 0.05
+
+    d_diff = difference(half, g)
+    m_diff = ConvolvedDistributions._maybe_analytic(d_diff)
+    draws_diff = rand(rng, m_diff, 40_000)
+    @test smean(draws_diff) ≈ mean(d_diff) atol = 0.05
+    @test svar(draws_diff) ≈ var(d_diff) rtol = 0.05
+end
+
+@testitem "quadrature over a discrete component is refused" setup = [AtomCases] begin
     g = Gamma(2.0, 1.0)
 
     # A discrete component off the integer lattice with no closed form:
@@ -251,6 +342,7 @@ end
     @test_throws ArgumentError product(a3, g)
     @test_throws ArgumentError ratio(a3, g)
     @test_throws ArgumentError ratio(Poisson(3.0), g)
+    @test !ConvolvedDistributions._exact_fold_route(ratio(g, g), (a3, g))
 
     # Forcing the numeric path on an atom-set pair is refused rather than
     # returning a density of zero.
@@ -270,7 +362,7 @@ end
     @test product(DiscreteUniform(1, 5), g) isa ConvolvedDistributions.Product
 end
 
-@testitem "mixed fold keeps the boundary atom of an atom set (#227)" setup = [AtomCases] begin
+@testitem "mixed fold keeps the boundary atom of an atom set" setup = [AtomCases] begin
     using ConvolvedDistributions: evaluation_path, is_exact
 
     d = convolved(a3, Poisson(1.0))

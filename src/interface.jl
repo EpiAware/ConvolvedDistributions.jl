@@ -408,13 +408,13 @@ function _check_strict(d::AbstractConvolvedDistribution, strict::Bool)
 end
 
 # ---------------------------------------------------------------------------
-# Atoms the numeric route cannot see (#226)
+# Atoms the numeric route cannot see
 # ---------------------------------------------------------------------------
 #
 # Gauss-Legendre quadrature integrates densities. A discrete component
 # contributes point masses that no quadrature node lands on, so a route
-# that integrates over one returns a density identically zero, silently
-# (#85, #226). The integer-lattice folds, the mixed fold and the
+# that integrates over one returns a density identically zero, silently.
+# The integer-lattice folds, the mixed fold and the
 # finite-support closed forms exist so a discrete component never
 # reaches quadrature; this guard turns the cases none of them covers (a
 # discrete component off the integer lattice with no closed form, a

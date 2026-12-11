@@ -7,8 +7,8 @@
 # it as `Continuous`: its `eltype` is the float type of its support, so
 # the integer-lattice folds cannot serve it, and a combination of two
 # such components was routed to Gauss-Legendre quadrature, whose nodes
-# never land on an atom -- a density identically zero, returned silently
-# (#226). The exact answer needs no grid at all. For two finite atom
+# never land on an atom -- a density identically zero, returned silently.
+# The exact answer needs no grid at all. For two finite atom
 # sets the combination is again a finite atom set, enumerated once by
 # pairing every atom of one with every atom of the other; registering
 # that as the pair's closed form (the `*_pair` methods below) makes the
@@ -16,7 +16,7 @@
 # come from Distributions.jl, `evaluation_path` reports `:analytic`,
 # `is_exact` reports `true`, mismatched and irregular grids are handled
 # identically, and `Convolved`'s n-ary collapse folds three or more such
-# components pairwise for free (#117).
+# components pairwise for free.
 #
 # A finite atom set next to a CONTINUOUS component is exact in closed
 # form too: `D + Y` is the finite mixture of the shifted laws `Y + s_i`
@@ -42,7 +42,7 @@
 # the mass of a single point over two keys neither of which the caller's
 # value hits. The grouping runs on primal values (no index reaches the
 # AD tape), the weights are summed per group without mutating any array
-# (ReverseDiff's `TrackedArray` `setindex!` trap, #44), and the first
+# (avoiding ReverseDiff's `TrackedArray` `setindex!` mutation trap), and the first
 # value of each group is kept so the result's support carries the
 # component supports' own element type.
 function _merge_atoms(values::AbstractVector, weights::AbstractVector)
@@ -51,7 +51,7 @@ function _merge_atoms(values::AbstractVector, weights::AbstractVector)
     tol = sqrt(eps(Float64)) * max(1.0, maximum(abs, pv))
     groups = Vector{Vector{Int}}()
     for i in perm
-        if !isempty(groups) && pv[i] - pv[last(last(groups))] <= tol
+        if !isempty(groups) && pv[i] - pv[first(last(groups))] <= tol
             push!(last(groups), i)
         else
             push!(groups, [i])
