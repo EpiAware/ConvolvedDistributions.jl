@@ -27,7 +27,7 @@ const HEAVY_TUTORIALS = [
 
 # Where the tutorial `.jl` sources and rendered `.md` pages live, relative to
 # `docs/src`.
-const TUTORIALS_SUBDIR = joinpath("getting-started", "tutorials")
+const TUTORIALS_SUBDIR = "tutorials"
 
 # Fast-build stubs (`--skip-notebooks`): `"file.md" => "# Heading"` pairs. The
 # heading should preserve the tutorial's `@id` (e.g.
@@ -98,60 +98,17 @@ const INDEX_STRIP_SECTIONS = String[]
 # page and `make.jl` also omits its `pages.jl` nav entry.
 const BENCHMARK_PAGE = true
 
-# ---------------------------------------------------------------------------
-# TEMPORARY WORKAROUND — retained after a scaffold_update convergence found the
-# local full docs build (with notebooks) still aborts without it. kit #211
-# fixed the benchmark-embed empty-anchor cause, but DocumenterVitepress's
-# inventory writer still crashes the whole build with
-# `ArgumentError: `name` must have non-zero length` when an anchored header
-# resolves to an empty anchor id (here `src/benchmarks/over-time.md`'s
-# empty-id header).
-# Overwrite that one writer method with a copy whose inventory push is guarded:
-# an empty id logs the page and heading (so the culprit is identifiable in the
-# build log) and skips the entry. Remove once the kit-level guard lands
-# (EpiAwarePackageTools#232). Tracked in
-# https://github.com/EpiAware/ConvolvedDistributions.jl/issues/52.
-import Documenter
-import DocumenterVitepress
+# --- docs/pages.jl: the documentation skeleton ------------------------------
+const TUTORIALS = [
+    "Convolving distributions" => "convolving-distributions.md",
+    "The difference of two delays" => "difference-distributions.md",
+    "The product of two delays" => "product-distributions.md",
+    "Convolving a timeseries" => "timeseries-convolution.md",
+]
 
-function DocumenterVitepress.render(
-        io::IO, mime::MIME"text/plain",
-        node::Documenter.MarkdownAST.Node, header::Documenter.AnchoredHeader,
-        page, doc; kwargs...
-    )
-    anchor = header.anchor
-    id = replace(
-        DocumenterVitepress.sanitized_anchor_label(anchor),
-        " " => "-"
-    )
-    heading = first(node.children)
-    println(io)
-    print(io, "#"^(heading.element.level), " ")
-    heading_iob = IOBuffer()
-    DocumenterVitepress.render(
-        heading_iob, mime, node, heading.children,
-        page, doc; kwargs...
-    )
-    heading_text = rstrip(String(take!(heading_iob)))
-    print(io, heading_text)
-    print(io, " {#$(id)}")
-    if haskey(kwargs, :inventory)
-        if isempty(anchor.id)
-            @warn "Skipping inventory entry: anchored header has an empty " *
-                "anchor id" page = page.source heading = heading_text
-        else
-            item = DocumenterVitepress.InventoryItem(
-                name = anchor.id,
-                domain = "std",
-                role = "label",
-                dispname = DocumenterVitepress._get_inventory_dispname(
-                    anchor.id, Documenter.MDFlatten.mdflatten(anchor.node)
-                ),
-                priority = -1,
-                uri = DocumenterVitepress._get_inventory_uri(doc, page, id)
-            )
-            push!(kwargs[:inventory], item)
-        end
-    end
-    return println(io)
-end
+const HOW_TO_GUIDES = [
+    "Installation" => "installation.md",
+    "FAQ" => "faq.md",
+]
+
+const DEVELOPMENT_EXTEND_PAGE = "Adding a new combination" => "developer/extending.md"

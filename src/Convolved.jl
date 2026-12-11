@@ -213,7 +213,7 @@ distribution.
 - A [`Convolved`](@ref) distribution of the sum of the components.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # Sum of two delays
@@ -304,7 +304,7 @@ result type there depends only on `d`'s type). Pass a literal `k` or
 - `k`: The repeat count, a positive `Integer` or `Val`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # Closed form: exact, O(1).

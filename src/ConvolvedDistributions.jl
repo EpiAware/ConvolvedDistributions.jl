@@ -16,7 +16,7 @@ discrete and evaluates exactly (an integer-lattice fold replaces
 quadrature; see [`is_exact`](@ref)).
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # Sum of two independent delays

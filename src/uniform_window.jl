@@ -27,7 +27,7 @@ algebra: supply [`partial_expectation`](@ref) and call this from a
 - `partial_expectation`: `t -> ∫₀ᵗ u f(u) du` for `component`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 component = Gamma(2.0, 1.5)
@@ -236,7 +236,7 @@ from a [`convolved_ccdf`](@ref) method.
 - `upper_partial_expectation`: `t -> ∫ₜ^∞ u f(u) du` for `component`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 component = Gamma(2.0, 1.5)

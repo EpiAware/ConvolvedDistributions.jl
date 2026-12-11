@@ -157,7 +157,7 @@ It operates on plain `Distributions.jl` univariate distributions and knows nothi
 
 ## How can I run the tutorial notebooks?
 
-The tutorials (for example `docs/src/getting-started/tutorials/convolving-distributions.md`) are built from Literate.jl scripts.
+The tutorials (for example `docs/src/tutorials/convolving-distributions.md`) are built from Literate.jl scripts.
 You have two options:
 
 **Option 1: Copy and paste (easiest)**
@@ -167,7 +167,7 @@ You have two options:
 **Option 2: Run the tutorial scripts directly**
 1. Clone the repository: `git clone https://github.com/EpiAware/ConvolvedDistributions.jl.git`
 2. Start Julia in the docs environment: `julia --project=docs`
-3. `include` the tutorial's `.jl` source from `docs/src/getting-started/tutorials/`
+3. `include` the tutorial's `.jl` source from `docs/src/tutorials/`
 
 The tutorial `.jl` files are plain Julia scripts that can be run top-to-bottom in the REPL.
 
@@ -188,7 +188,7 @@ See the citation section of the [README](https://github.com/EpiAware/ConvolvedDi
 
 ## I want to contribute to development
 
-See the [Contributing guide](@ref contributing) and [Developer FAQ](@ref developer-faq) for development-specific questions and guidelines.
+See the [Contributing guide](@ref developer-contributing) and [Developer FAQ](@ref developer-faq) for development-specific questions and guidelines.
 
 ## Getting help
 

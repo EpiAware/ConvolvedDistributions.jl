@@ -179,7 +179,7 @@ separate verb keeps `convolved` strictly for distribution construction.
   `series`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 delay = Poisson(2.0)
@@ -247,7 +247,7 @@ convolution is linear, so gradients flow through both `pmf` and
   `series`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions
 
 pmf = [0.5, 0.3, 0.2]
@@ -341,7 +341,7 @@ instead.
   [`convolve_series(delay, series)`](@ref convolve_series).
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 pmf = DiscreteNonParametric([0.0, 7.0, 14.0], [0.6, 0.3, 0.1])
@@ -554,7 +554,7 @@ keyword-sorter `MethodError`.
 - A vector of `n` probability masses.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 ConvolvedDistributions.delay_masses(Poisson(2.0), 4)
@@ -676,7 +676,7 @@ vector of continuous delays needing a non-default discretisation (e.g.
   `series`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
@@ -761,7 +761,7 @@ once per time point. The lengths must sum to `length(series)`.
   `series`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 infections = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
@@ -826,7 +826,7 @@ and no tail correction.
   `series`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions
 
 infections = [0.0, 1.0, 3.0, 6.0]
@@ -878,7 +878,7 @@ matrix form.
   `series`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions
 
 infections = [0.0, 1.0, 3.0, 6.0]

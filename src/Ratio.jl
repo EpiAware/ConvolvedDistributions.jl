@@ -167,7 +167,7 @@ otherwise); either component may otherwise have two-sided support.
 - A [`Ratio`](@ref) distribution of the quotient `Z = X / Y`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # A rate: an independent count divided by an independent exposure time.

@@ -38,7 +38,7 @@ matching scale/rate, `Binomial` and `NegativeBinomial` matching success
 probability, else `Distributions.convolve` throws.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 struct MyPairDelay <: ContinuousUnivariateDistribution end
@@ -91,7 +91,7 @@ is the one family whose repeat is not itself an `Exponential`: `k` iid
 `Exponential(θ)` sum to `Gamma(k, θ)`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 struct MyPowerDelay <: ContinuousUnivariateDistribution end
@@ -232,7 +232,7 @@ defining a method on a two-element tuple TYPE more specific than
 needed, plain dispatch picks it up.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
@@ -714,7 +714,7 @@ than throwing) is what tells the caller to fall back to numeric
 quadrature instead.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 struct MyDiffDelay <: ContinuousUnivariateDistribution end
@@ -999,7 +999,7 @@ than throwing) is what tells the caller to fall back to numeric
 quadrature instead.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 struct MyProdDelay <: ContinuousUnivariateDistribution end
@@ -1275,7 +1275,7 @@ than throwing) is what tells the caller to fall back to numeric
 quadrature instead.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 struct MyRatioDelay <: ContinuousUnivariateDistribution end

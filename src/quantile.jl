@@ -49,7 +49,7 @@ Requires Optimization.jl and OptimizationOptimJL.jl to be loaded (this
 method lives in the `ConvolvedDistributionsOptimizationExt` extension).
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 using Optimization, OptimizationOptimJL
 
@@ -82,7 +82,7 @@ Validates `p` and throws `ArgumentError` for an out-of-range or `NaN` `p`
 before building any guess; an override should preserve that behaviour.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))

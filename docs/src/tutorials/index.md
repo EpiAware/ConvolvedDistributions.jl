@@ -213,7 +213,7 @@ Gradients with respect to the component parameters are tested on ForwardDiff, Re
 - Curious how the numeric layer is put together? The internal quadrature (`integrate`, `gl_integrate`, `GaussLegendre`) is documented in the [Internal API](../lib/internals.md), and an Integrals.jl backend is available as an extension.
 - Want the packages ConvolvedDistributions works alongside? See
   [Related packages](../index.md) on the home page.
-- Contributing, or adding a new member of the combination family? Start from the [developer documentation](@ref developer), the [Contributing guide](@ref contributing), and [Adding a new combination](@ref extending).
+- Contributing, or adding a new member of the combination family? Start from the [developer documentation](@ref developer), the [Contributing guide](@ref developer-contributing), and [Adding a new combination](@ref extending).
 - Found a bug? Open a [GitHub issue](https://github.com/EpiAware/ConvolvedDistributions.jl/issues).
 - Have a usage question? Ask on the [Julia Discourse](https://discourse.julialang.org)
   or the [epinowcast community forum](https://community.epinowcast.org).

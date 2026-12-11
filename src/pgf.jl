@@ -34,7 +34,7 @@ bound — both raise rather than return an approximate or wrong answer.
   (see `Geometric`/`NegativeBinomial` below).
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 ConvolvedDistributions.pgf(Poisson(2.0), 0.5)
@@ -213,7 +213,7 @@ one; composing a random-length sum is out of scope here, see #91), raises
 a descriptive `ArgumentError` naming the offending component type(s).
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 d = convolved(Poisson(2.0), Poisson(3.0))

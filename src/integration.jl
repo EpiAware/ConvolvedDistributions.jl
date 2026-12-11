@@ -37,7 +37,7 @@ control flow and raise a clear error rather than returning a wrong
 gradient.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions
 
 # A 64-node rule; integrate x^2 over [0, 1] (exact value 1/3)
@@ -174,7 +174,7 @@ tangents propagate. Returns a typed zero when `hi <= lo`.
   (a typed zero when `hi <= lo`).
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions
 
 # Integrate x^2 over [0, 1] (exact value 1/3)
@@ -215,7 +215,7 @@ calls `solve`.
   the integrand.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions
 
 solver = ConvolvedDistributions.GaussLegendre(; n = 64)

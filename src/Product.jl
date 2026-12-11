@@ -218,7 +218,7 @@ and are future work.
 - A [`Product`](@ref) distribution of the product `Z = X * Y`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # A delay stretched by an independent multiplicative factor;
@@ -297,7 +297,7 @@ result on any family; the `Val` path compiles a distinct method per
 - `k`: The repeat count, a positive `Integer` or `Val`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # Closed form: exact, O(1).
@@ -433,7 +433,7 @@ For the built-in `LogNormal` family, on the log scale a `LogNormal(μ,
 sqrt(k) * σ)`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 struct MyFactor <: ContinuousUnivariateDistribution end

@@ -16,12 +16,12 @@ Raw-distribution convolution and shared numeric quadrature for any `Distribution
 
 - A convolution is usually only available in closed form for a few matching distribution families; `convolved` builds the distribution of a sum of independent delays from any two or more `Distributions.jl` distributions, not just those pairs.
 - Closed-form convolutions (`Normal` + `Normal`, equal-scale `Gamma`, equal-rate `Exponential`) are used where they exist, with an AD-safe Gauss-Legendre quadrature fallback for every other pair.
-- Sums are not the only combination we support: `difference` builds the `X - Y` signed gap between two independent events, `product` the `X * Y` Mellin convolution for a delay scaled by an independent multiplicative factor, and `ratio` the `X / Y` quotient for a rate, a proportion, or a normalised measurement.
+- Beyond sums, `difference` builds the `X - Y` signed gap between independent events, `product` the `X * Y` Mellin convolution for a scaled delay, and `ratio` the `X / Y` quotient for a rate, proportion, or normalised measurement.
 - Turning expected events into expected downstream counts is usually a hand-rolled discrete convolution; `convolve_series` does it directly from a numeric series and a delay's PMF, including a delay that changes over the series (one distribution or PMF per time point).
 
 ## Getting started
 
-See the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/getting-started/) for a full walkthrough.
+See the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/) for a full walkthrough.
 
 The following example convolves two delays, an incubation period and a reporting delay, and evaluates the resulting distribution:
 
@@ -108,7 +108,7 @@ When a closed form does exist, `convolved` uses it.
 
 ## Where to learn more
 
-- Want to get started running code? Check out the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/getting-started/).
+- Want to get started running code? Check out the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/).
 - Want to understand the API? Check out our [API reference](https://convolveddistributions.epiaware.org/stable/lib/public).
 - Want to contribute to `ConvolvedDistributions`? Check the [open issues](https://github.com/EpiAware/ConvolvedDistributions.jl/issues) and the Contributing section below.
 - Want to see our code? Check out our [GitHub Repository](https://github.com/EpiAware/ConvolvedDistributions.jl).

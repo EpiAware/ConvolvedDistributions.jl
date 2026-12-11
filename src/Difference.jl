@@ -160,7 +160,7 @@ non-negative delay leaf (see [`Difference`](@ref)).
 - A [`Difference`](@ref) distribution of the signed gap `Z = X - Y`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # Difference of two delays; mean is the difference of the means (≈ 3)

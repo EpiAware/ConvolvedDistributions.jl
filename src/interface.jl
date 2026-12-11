@@ -247,7 +247,7 @@ somewhere in the recursion.
   `(pdf, cdf)`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # Normal + Normal has an analytic convolution
@@ -287,7 +287,7 @@ to `(pdf, cdf)`, as for [`evaluation_path`](@ref).
   `(pdf, cdf)`.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 d = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0))
@@ -347,7 +347,7 @@ by around the tolerance itself when the two parameters are close but
 not equal.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 # Closed form: exact.

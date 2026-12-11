@@ -192,7 +192,7 @@ When comparing, remember the analytic and numeric paths have very different cost
 
 ### Q: How can I contribute to the package?
 
-**A:** See the [Contributing guide](@ref contributing) for setting up the environment, running tests, code style, and submitting pull requests.
+**A:** See the [Contributing guide](@ref developer-contributing) for setting up the environment, running tests, code style, and submitting pull requests.
 To add a new combination type, follow [Adding a new combination](@ref extending).
 
 ### Q: I found a bug or have a feature request
