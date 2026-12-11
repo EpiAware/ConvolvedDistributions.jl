@@ -27,7 +27,6 @@ docs/src/reference/references.md
 docs/src/tutorials/convolving-distributions.md
 docs/src/tutorials/difference-distributions.md
 docs/src/tutorials/product-distributions.md
-docs/src/tutorials/timeseries-convolution.md
 docs/src/benchmarks/over-time.md
 docs/src/benchmarks/ad-comparison.md
 # The performance-history page's Plots.jl chart is regenerated on

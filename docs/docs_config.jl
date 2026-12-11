@@ -22,7 +22,6 @@ const HEAVY_TUTORIALS = [
     "convolving-distributions.jl",
     "difference-distributions.jl",
     "product-distributions.jl",
-    "timeseries-convolution.jl",
 ]
 
 # Where the tutorial `.jl` sources and rendered `.md` pages live, relative to
@@ -37,7 +36,6 @@ const TUTORIAL_STUBS = [
     "convolving-distributions.md" => "# [Convolving distributions](@id convolving-distributions)",
     "difference-distributions.md" => "# [The difference of two delays](@id difference-distributions)",
     "product-distributions.md" => "# [The product of two delays](@id product-distributions)",
-    "timeseries-convolution.md" => "# [Convolving a timeseries](@id timeseries-convolution)",
 ]
 
 # Heavy tutorials that always render from their `TUTORIAL_STUBS` heading and
@@ -103,7 +101,6 @@ const TUTORIALS = [
     "Convolving distributions" => "convolving-distributions.md",
     "The difference of two delays" => "difference-distributions.md",
     "The product of two delays" => "product-distributions.md",
-    "Convolving a timeseries" => "timeseries-convolution.md",
 ]
 
 const HOW_TO_GUIDES = [

@@ -120,35 +120,8 @@ A `Ratio` can itself be a component of another combination only when both its nu
 
 ## Convolving a timeseries
 
-`convolve_series` causally convolves a numeric series with a delay PMF on the unit lag grid.
-If the series holds the expected events at times `0, 1, ..., t` (say infections), the result is the expected downstream counts at the same times, the renewal-style observation layer.
-
-A discrete delay is read straight off its own PMF (the lag-`k` mass is `pdf(delay, k)`):
-
-```@example getting-started
-t = 0:30
-infections = 100 .* exp.(-((t .- 10.0) .^ 2) ./ 40.0)
-convolve_series(Poisson(2.0), infections)
-```
-
-See [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl) for tools that turn a continuous delay into the masses this takes.
-
-```@example getting-started
-maxlag = length(infections) - 1
-pmf = pdf.(NegativeBinomial(5, 0.5), 0:maxlag)
-convolve_series(pmf, infections)
-```
-
-```@example getting-started
-sum(pmf)
-```
-
-A delay that changes over the window is passed as one delay per time point; the [Convolving a timeseries](@ref timeseries-convolution) tutorial works through it.
-
-```@example getting-started
-delays = [Poisson(λ) for λ in range(3.0, 1.0; length = length(infections))]
-convolve_series(delays, infections)
-```
+`ConvolvedDistributions.jl` operates on probability distributions (`convolved`, `difference`, `product`, `ratio`) rather than numeric series.
+To convolve a numeric timeseries with a discrete delay kernel or time-varying delays, use [`ComposableRecurrences.jl`](https://github.com/EpiAware/ComposableRecurrences.jl) (`Convolution` / `Recurrence`) together with [`CensoredDistributions.jl`](https://github.com/EpiAware/CensoredDistributions.jl) for discretising continuous delays (`interval_censored` / `double_interval_censored`).
 
 ## Choosing the solver
 
@@ -208,7 +181,7 @@ Gradients with respect to the component parameters are tested on ForwardDiff, Re
 ## Learning more
 
 - New to the package? [Installation](@ref installation) covers installing by URL and the optional quantile extension; for setting up Julia itself, see the [EpiAware site](https://epiaware.org/).
-- Common questions (solver choice, the timeseries form, the extension, AD support) are answered in the [FAQ](@ref faq).
+- Common questions (solver choice, timeseries convolutions, the extension, AD support) are answered in the [FAQ](@ref faq).
 - Want the full interface? See the [Public API](@ref public-api).
 - Curious how the numeric layer is put together? The internal quadrature (`integrate`, `gl_integrate`, `GaussLegendre`) is documented in the [Internal API](../lib/internals.md), and an Integrals.jl backend is available as an extension.
 - Want the packages ConvolvedDistributions works alongside? See

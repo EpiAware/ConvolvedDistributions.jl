@@ -90,8 +90,7 @@ include("docstrings.jl")
 # multiplicative product constructor (`Product` itself is public, not
 # exported, to avoid clashing with Distributions' deprecated `Product`),
 # and the quotient ratio constructor.
-export convolved, convolve_series, Difference, difference, product,
-    Ratio, ratio
+export convolved, Difference, difference, product, Ratio, ratio
 
 # Solver methods for choosing the analytic-vs-numeric backend.
 export AnalyticalSolver, NumericSolver, FourierSolver
@@ -144,11 +143,6 @@ include("discrete_nonparametric.jl")
 # `DiscreteUnivariateDistribution`, and the structural `Convolved` product.
 # After Convolved.jl since the structural method dispatches on `Convolved`.
 include("pgf.jl")
-# The timeseries form `convolve_series`: a numeric series convolved with
-# a delay PMF on the unit lag grid — direct for a discrete delay, via a
-# caller-supplied PMF (e.g. from CensoredDistributions.jl) for a
-# continuous one (#6, #31, #68).
-include("convolve_with_vector.jl")
 
 # Public stub for the shared numeric quantile inversion (#112); the
 # method itself lives in the ConvolvedDistributionsOptimizationExt
