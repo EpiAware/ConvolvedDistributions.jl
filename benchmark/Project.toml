@@ -31,4 +31,4 @@ ConvolvedDistributions = {path = ".."}
 [compat]
 BenchmarkTools = "1"
 Distributions = "0.25"
-EpiAwarePackageTools = "0.5.2"
+EpiAwarePackageTools = "0.5.3"
