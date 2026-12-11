@@ -945,7 +945,7 @@ end
     Base.eltype(::Type{DuckExponential}) = Float64
 
     d_unbounded = convolved(Normal(0.5, 1.0), DuckExponential(1.5))
-    ref_unbounded = convolved(Normal(0.5, 1.0), Exponential(1.5))
+    ref_unbounded = convolved(Normal(0.5, 1.0), Exponential(1.0 / 1.5))
     @test pdf(d_unbounded, 2.5) ≈ pdf(ref_unbounded, 2.5) rtol = 1.0e-6
     @test cdf(d_unbounded, 2.5) ≈ cdf(ref_unbounded, 2.5) rtol = 1.0e-6
     @test logpdf(d_unbounded, 2.5) ≈ logpdf(ref_unbounded, 2.5) rtol = 1.0e-6

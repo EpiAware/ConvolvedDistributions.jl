@@ -3,7 +3,6 @@ module ConvolvedDistributionsMooncakeExt
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _accepts_kwargs, AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution
-using Distributions: UnivariateDistribution
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -25,11 +24,13 @@ using Mooncake: Mooncake
 # forward `Difference` whose subtrahend is the differentiated,
 # unbounded-above integration component (its upper window bound is always
 # a quantile of that component) returning a `NaN` on Mooncake forward.
-# This also hardens the `Convolved` numeric path. The gamma-CDF
+# This also hardens the `Convolved` numeric path; the `Any` first
+# slot matches `_lattice_quantile` below so duck-typed components (not
+# subtyping `UnivariateDistribution`) are shielded too. The gamma-CDF
 # `@from_chainrules` lift that used to live here now ships in
 # EpiAwareADTools' Mooncake extension.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_window_quantile), UnivariateDistribution, Real,
+    typeof(_window_quantile), Any, Real,
 }
 
 # `_lattice_quantile` returns an `Int` lattice point via a summation
