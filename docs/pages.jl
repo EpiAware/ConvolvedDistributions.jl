@@ -34,7 +34,6 @@ pages = [
         "Convolving distributions" => "tutorials/convolving-distributions.md",
         "The difference of two delays" => "tutorials/difference-distributions.md",
         "The product of two delays" => "tutorials/product-distributions.md",
-        "Convolving a timeseries" => "tutorials/timeseries-convolution.md",
     ],
     "How-to guides" => [
         "Installation" => "how-to/installation.md",

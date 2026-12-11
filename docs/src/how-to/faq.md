@@ -110,57 +110,10 @@ Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates every point over t
 Since the quantile-panelled quadrature landed ([issue #49](https://github.com/EpiAware/ConvolvedDistributions.jl/issues/49)) the widest measured batched-vs-scalar `logpdf` gap is below `4e-15`, for batches spanning 16-fold up to a thousand-fold point ranges and including heavy-tailed integration components.
 Earlier versions shared one quadrature window across the whole batch and could drift from the scalar path by around `2e-3` in the tails of wide batches; the per-point-window construction ([issue #29](https://github.com/EpiAware/ConvolvedDistributions.jl/issues/29)) cut that to below `1e-8` (around `2e-5` at extreme spans), and the quantile panels removed the remaining span dependence.
 
-## How does the timeseries form differ from the distribution form?
+## How do I convolve a numeric timeseries?
 
-They do different jobs and have separate names.
-The distribution form, `convolved(dists...)`, combines distributions into a single `Convolved` distribution (the sum of independent delays).
-The timeseries form, `convolve_series(delay, series)` with `series` a numeric vector, convolves the series with a delay PMF on the unit lag grid.
-With `series` the expected events at times `0, 1, ..., t` (say infections), the result is the expected downstream counts at the same times, the renewal-style observation layer.
-The separate verb reflects the different return type: `convolved` always returns a distribution, `convolve_series` always returns a numeric series.
-
-For a discrete delay the lag-`k` mass is just `pdf(delay, k)`, so the distribution is read straight off its own PMF:
-
-```@example faq
-t = 0:30
-infections = 100 .* exp.(-((t .- 10.0) .^ 2) ./ 40.0)
-convolve_series(Poisson(2.0), infections)
-```
-
-A `Convolved`/`Difference`/`Product` of integer-lattice discrete components is itself discrete (its value support is derived from its components, not hardcoded) and convolves directly the same way, reading its exact masses off the lattice fold:
-
-```@example faq
-discrete_total = convolved(NegativeBinomial(5, 0.5), Poisson(2.0))
-convolve_series(discrete_total, infections)
-```
-
-A continuous delay has no mass on the integer grid until it is discretised, so it matches no `convolve_series` method here — a `MethodError`, not a design gate.
-For a continuous delay, use [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl) to build the PMF (it owns primary and interval censoring), then convolve the resulting PMF with `convolve_series`.
-`convolve_series(pmf, series)` takes any already-discretised PMF vector and only convolves, with the masses used exactly as given:
-
-```@example faq
-maxlag = length(infections) - 1
-masses = pdf.(NegativeBinomial(5, 0.5), 0:maxlag)
-convolve_series(masses, infections)
-```
-
-```@example faq
-sum(masses)
-```
-
-A plain vector always reads as the unit grid; a `DiscreteNonParametric` carries its own, coarser one.
-
-## Can the delay change over the series?
-
-Yes: pass one delay per time point — a vector of delays, a matrix of masses with lags down columns, or a ragged vector of mass vectors — or, when the delay changes less often than the series, `delay => run length` pairs.
-Name which time the delay belongs to with `indexed_by`, `:primary` (the default) or `:secondary`.
-[`convolve_series`](@ref) documents both readings.
-
-```@example faq
-delays = [Poisson(λ) for λ in range(3.0, 1.0; length = length(infections))]
-convolve_series(delays, infections)
-```
-
-The elements can be of any, and of mixed, types: each delay's masses come from its own single-delay method, via [`ConvolvedDistributions.delay_masses`](@ref).
+`ConvolvedDistributions.jl` combines random variables into distributions (`convolved`, `difference`, `product`, `ratio`), rather than convolving numeric vectors.
+For timeseries convolution and time-varying delays, use [`ComposableRecurrences.jl`](https://github.com/EpiAware/ComposableRecurrences.jl) (`Convolution` and `Recurrence`) together with [`CensoredDistributions.jl`](https://github.com/EpiAware/CensoredDistributions.jl) (`interval_censored` and `double_interval_censored`) when discretising continuous delay distributions onto a discrete lag grid.
 
 ## Can I use this with automatic differentiation?
 

@@ -699,43 +699,6 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5, 3.0, 0.5], (Constant(obs),)
     )
 
-    # Timeseries convolution. This package no longer discretises
-    # continuous delays itself (#68 — CensoredDistributions.jl owns that),
-    # so only the discrete direct-PMF path remains in scope here; the
-    # `cdf_ad_safe` machinery a caller-owned discretisation would use is
-    # already covered by the Convolved/Difference/Product fixtures above.
-    series = [0.0, 1.0, 3.0, 6.0, 8.0, 5.0, 2.0]
-    # Discrete delay: the direct-PMF path reads `pdf(delay, k)` off the
-    # integer grid. `pdf(::Poisson, k)` differentiates cleanly on every
-    # backend (checked: ForwardDiff / ReverseDiff / Mooncake / Enzyme all
-    # agree), so the discrete surface differentiates w.r.t. the rate.
-    _push!(
-        "Timeseries convolve discrete Poisson delay",
-        (θ, s) -> sum(convolve_series(Poisson(θ[1]), s)),
-        [2.0], (Constant(series),)
-    )
-    # Time-varying delays (#126): one PMF per time point, covering both
-    # `:primary` (scatter) and `:secondary` (gather).
-    _push!(
-        "Timeseries convolve time-varying Poisson delays",
-        (θ, s) -> sum(
-            convolve_series(
-                [Poisson(θ[1] + θ[2] * (t - 1)) for t in 1:length(s)], s
-            )
-        ),
-        [2.0, 0.25], (Constant(series),)
-    )
-    _push!(
-        "Timeseries convolve time-varying PMF matrix",
-        (θ, s) -> sum(
-            convolve_series(
-                θ[1] .* repeat([0.5, 0.3, 0.2], 1, length(s)), s;
-                indexed_by = :secondary
-            )
-        ),
-        [1.0], (Constant(series),)
-    )
-
     # pgf primitive (#90): the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.

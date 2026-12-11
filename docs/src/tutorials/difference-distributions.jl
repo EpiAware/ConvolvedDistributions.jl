@@ -80,4 +80,4 @@ cdf(gap, 0.0)
 # - [`difference`](@ref) has two-sided support, and its mass below zero is directly interpretable as an ordering probability.
 # - A [`Convolved`](@ref ConvolvedDistributions.Convolved) can be one side of a [`difference`](@ref), so a multi-stage delay differences against a single delay in one call.
 #
-# See also: [Convolving distributions](@ref convolving-distributions), [The product of two delays](@ref product-distributions), [Convolving a timeseries](@ref timeseries-convolution).
+# See also: [Convolving distributions](@ref convolving-distributions), [The product of two delays](@ref product-distributions).

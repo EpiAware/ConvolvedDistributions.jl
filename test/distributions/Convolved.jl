@@ -1068,3 +1068,10 @@ end
 # through the component parameters) is covered by the multi-backend AD suite in
 # `test/ADFixtures`, which has the AD backends as dependencies; the main test
 # env does not.
+
+@testitem "convolve_series and delay_masses are removed from ConvolvedDistributions" begin
+    @test !isdefined(ConvolvedDistributions, :convolve_series)
+    @test !isdefined(ConvolvedDistributions, :delay_masses)
+    @test !isdefined(ConvolvedDistributions, :_accepts_kwargs)
+    @test !(:convolve_series in names(ConvolvedDistributions))
+end
