@@ -12,9 +12,12 @@ const _FOURIER_TAIL = 1.0e-12
 # ---------------------------------------------------------------------------
 
 _has_finite_variance(::Cauchy) = false
+_has_finite_variance(::Levy) = false
 _has_finite_variance(d::TDist) = primal(dof(d)) > 2
 _has_finite_variance(d::Pareto) = primal(shape(d)) > 2
 _has_finite_variance(d::InverseGamma) = primal(shape(d)) > 2
+_has_finite_variance(d::BetaPrime) = primal(params(d)[2]) > 2
+_has_finite_variance(d::FDist) = primal(params(d)[2]) > 4
 _has_finite_variance(d::Distributions.AffineDistribution) = _has_finite_variance(d.ρ)
 function _has_finite_variance(d::UnivariateMixture)
     return all(_has_finite_variance, components(d))
@@ -51,8 +54,16 @@ function _check_fourier_support(d)
     return nothing
 end
 
-_additive_leaf_count(d::Convolved) = sum(_additive_leaf_count, d.components)
+function _collapsed_leaf_count(components::Tuple)
+    reduced = _collapse_analytic_pair(components)
+    reduced === nothing && return sum(_additive_leaf_count, components)
+    return _collapsed_leaf_count(reduced)
+end
+
+_additive_leaf_count(d::Convolved) = _collapsed_leaf_count(d.components)
 function _additive_leaf_count(d::Difference)
+    collapsed = difference_pair(d.x, d.y)
+    collapsed === nothing || return _additive_leaf_count(collapsed)
     return _additive_leaf_count(d.x) + _additive_leaf_count(d.y)
 end
 _additive_leaf_count(::Any) = 1
@@ -119,12 +130,15 @@ _has_analytic_cf(::Any) = false
     return amp * c, amp * s
 end
 
-@inline function _cf_re_im(d::Gamma, w::Real)
-    a, th = shape(d), scale(d)
+@inline function _gamma_cf_re_im(a::Real, th::Real, w::Real)
     u = th * w
     amp = (1 + u * u)^(-(a / 2))
     s, c = sincos(a * atan(u))
     return amp * c, amp * s
+end
+
+@inline function _cf_re_im(d::Gamma, w::Real)
+    return _gamma_cf_re_im(shape(d), scale(d), w)
 end
 
 @inline function _cf_re_im(d::Exponential, w::Real)
@@ -134,19 +148,11 @@ end
 end
 
 @inline function _cf_re_im(d::Erlang, w::Real)
-    a, th = shape(d), scale(d)
-    u = th * w
-    amp = (1 + u * u)^(-(a / 2))
-    s, c = sincos(a * atan(u))
-    return amp * c, amp * s
+    return _gamma_cf_re_im(shape(d), scale(d), w)
 end
 
 @inline function _cf_re_im(d::Chisq, w::Real)
-    a = dof(d) / 2
-    u = 2 * w
-    amp = (1 + u * u)^(-(a / 2))
-    s, c = sincos(a * atan(u))
-    return amp * c, amp * s
+    return _gamma_cf_re_im(dof(d) / 2, 2, w)
 end
 
 @inline function _cf_re_im(d::Uniform, w::Real)
@@ -223,7 +229,10 @@ function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
         end
     end
 
-    isempty(ts) && return zeros(Tw, length(ws)), zeros(Tw, length(ws))
+    if isempty(ts)
+        Tz = promote_type(Tw, typeof(pdf_ad_safe(d, Tw(lo))))
+        return zeros(Tz, length(ws)), zeros(Tz, length(ws))
+    end
 
     # Accumulate across nodes with element type seeded by pdf_ad_safe(d, Tw(ts[1])).
     t1 = Tw(ts[1])
@@ -297,9 +306,27 @@ end
 # COS coefficients & scalar/batched evaluation
 # ---------------------------------------------------------------------------
 
-_fourier_partype(d::Convolved) = promote_type(map(_fourier_partype, d.components)...)
-_fourier_partype(d::Difference) = promote_type(_fourier_partype(d.x), _fourier_partype(d.y))
-_fourier_partype(d) = partype(d)
+_safe_partype(d::Distributions.Distribution) = partype(d)
+_safe_partype(d::Convolved) = promote_type(map(_safe_partype, d.components)...)
+_safe_partype(d::Difference) = promote_type(_safe_partype(d.x), _safe_partype(d.y))
+@inline _safe_partype(d::Real) = typeof(d)
+@inline _safe_partype(d::AbstractArray{T}) where {T <: Real} = T
+@inline function _safe_partype(d)
+    return _fold_field_partypes(d, Val(fieldcount(typeof(d))))
+end
+
+_fold_field_partypes(::Any, ::Val{0}) = Float64
+@inline function _fold_field_partypes(d, ::Val{N}) where {N}
+    ts = ntuple(i -> _field_partype(getfield(d, i)), Val(N))
+    T = foldl(promote_type, ts; init = Union{})
+    return T === Union{} ? Float64 : T
+end
+
+_field_partype(x::Real) = typeof(x)
+_field_partype(x::AbstractArray{T}) where {T <: Real} = T
+_field_partype(x::Distributions.Distribution) = partype(x)
+_field_partype(x::AbstractConvolvedDistribution) = _safe_partype(x)
+_field_partype(::Any) = Union{}
 
 function _fourier_coeffs(d, n::Int, ::Type{Tw}) where {Tw <: AbstractFloat}
     a, b = _fourier_bounds(d)
@@ -319,7 +346,7 @@ function _fourier_coeffs(d, n::Int, ::Type{Tw}) where {Tw <: AbstractFloat}
 end
 
 function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
-    T = promote_type(float(typeof(x)), float(_fourier_partype(d)), eltype(Ak))
+    T = promote_type(float(typeof(x)), float(_safe_partype(d)), eltype(Ak))
     isnan(x) && return convert(T, NaN)
     (x <= minimum(d) || x >= maximum(d)) && return zero(T)
     L = b - a
@@ -327,15 +354,22 @@ function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
     (x <= a || x >= b) && return zero(T)
     invL = inv(T(L))
     u = T(pi) * (T(x) - T(a)) * invL
+    su, cu = sincos(u)
+    ck = one(cu)
+    sk = zero(su)
     acc = invL
+    two_invL = 2 * invL
     for k in eachindex(Ak)
-        acc += (2 * invL) * Ak[k] * cos(k * u)
+        ck_next = ck * cu - sk * su
+        sk = sk * cu + ck * su
+        ck = ck_next
+        acc += two_invL * Ak[k] * ck
     end
     return max(acc, zero(acc))
 end
 
 function _fourier_cdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
-    T = promote_type(float(typeof(x)), float(_fourier_partype(d)), eltype(Ak))
+    T = promote_type(float(typeof(x)), float(_safe_partype(d)), eltype(Ak))
     isnan(x) && return convert(T, NaN)
     x <= minimum(d) && return zero(T)
     x >= maximum(d) && return one(T)
@@ -347,9 +381,16 @@ function _fourier_cdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
     x >= b && return one(T)
     invL = inv(T(L))
     u = T(pi) * (T(x) - T(a)) * invL
+    su, cu = sincos(u)
+    ck = one(cu)
+    sk = zero(su)
     acc = (T(x) - T(a)) * invL
+    two_over_pi = 2 / T(pi)
     for k in eachindex(Ak)
-        acc += (2 / (k * T(pi))) * Ak[k] * sin(k * u)
+        ck_next = ck * cu - sk * su
+        sk = sk * cu + ck * su
+        ck = ck_next
+        acc += (two_over_pi / k) * Ak[k] * sk
     end
     return clamp(acc, zero(acc), one(acc))
 end
@@ -357,7 +398,7 @@ end
 function _fourier_pdf(d, n::Int, x::Real)
     _check_fourier_support(d)
     Tw = promote_type(
-        typeof(primal(zero(float(_fourier_partype(d))))),
+        typeof(primal(zero(float(_safe_partype(d))))),
         typeof(primal(float(x)))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
@@ -367,7 +408,7 @@ end
 function _fourier_pdf(d, n::Int, xs::AbstractVector{<:Real})
     _check_fourier_support(d)
     Tw = promote_type(
-        typeof(primal(zero(float(_fourier_partype(d))))),
+        typeof(primal(zero(float(_safe_partype(d))))),
         typeof(primal(float(zero(eltype(xs)))))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
@@ -395,7 +436,7 @@ end
 function _fourier_cdf(d, n::Int, x::Real)
     _check_fourier_support(d)
     Tw = promote_type(
-        typeof(primal(zero(float(_fourier_partype(d))))),
+        typeof(primal(zero(float(_safe_partype(d))))),
         typeof(primal(float(x)))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
@@ -405,7 +446,7 @@ end
 function _fourier_cdf(d, n::Int, xs::AbstractVector{<:Real})
     _check_fourier_support(d)
     Tw = promote_type(
-        typeof(primal(zero(float(_fourier_partype(d))))),
+        typeof(primal(zero(float(_safe_partype(d))))),
         typeof(primal(float(zero(eltype(xs)))))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)

@@ -22,7 +22,7 @@ __precompile__(false)
 
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
-    tilted_window_cdf
+    tilted_window_cdf, tilted_window_pdf
 using Distributions: Distributions, DiscreteNonParametric, Exponential, Gamma,
     Geometric, LogNormal, NegativeBinomial, Normal, Poisson, Uniform, Weibull,
     mean, var, pdf, logpdf, cdf, logcdf
@@ -356,6 +356,26 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.5, 0.25], (Constant(cdf_obs),)
     )
+    _push!(
+        "Convolved tilted_window_cdf Gamma stationary r=0",
+        (θ, xs) -> sum(
+            x -> tilted_window_cdf(
+                Gamma(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [2.0, 1.5, 0.0], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved tilted_window_pdf Gamma stationary r=0",
+        (θ, xs) -> sum(
+            x -> tilted_window_pdf(
+                Gamma(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [2.0, 1.5, 0.0], (Constant(cdf_obs),)
+    )
     si_obs = [1.5, 4.0, 7.5]
     _push!(
         "Convolved Gamma+Difference(Gamma,Gamma) Fourier logpdf",
@@ -383,6 +403,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             )
         ),
         [2.5, 2.0, 3.0, 1.5], (Constant(si_obs),)
+    )
+    _push!(
+        "Convolved Gamma+Difference(Gamma,Gamma) Fourier wrt x",
+        (x) -> logpdf(
+            convolved(
+                Gamma(2.5, 2.0),
+                difference(Gamma(3.0, 1.5), Gamma(3.0, 1.5))
+            ),
+            x[1]
+        ),
+        [3.0], ()
     )
     _push!(
         "Convolved LogNormal+Difference(Gamma,Gamma) Fourier cdf",

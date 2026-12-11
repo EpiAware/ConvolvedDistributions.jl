@@ -35,7 +35,7 @@ ConvolvedDistributions.exponential_moment_transform(Normal(1.5, 0.8), 0.3, 2.0)
 function exponential_moment_transform end
 
 function exponential_moment_transform(d::Normal, ξ::Real, t::Real)
-    T = promote_type(float(typeof(ξ)), float(typeof(t)), partype(d))
+    T = promote_type(float(typeof(ξ)), float(typeof(t)), _safe_partype(d))
     isnan(t) && return convert(T, NaN)
     t == -Inf && return zero(T)
     μ, σ = mean(d), std(d)
@@ -46,7 +46,7 @@ function exponential_moment_transform(d::Normal, ξ::Real, t::Real)
 end
 
 function exponential_moment_transform(d::Exponential, ξ::Real, t::Real)
-    T = promote_type(float(typeof(ξ)), float(typeof(t)), partype(d))
+    T = promote_type(float(typeof(ξ)), float(typeof(t)), _safe_partype(d))
     isnan(t) && return convert(T, NaN)
     t <= 0 && return zero(T)
     λ = inv(scale(d))
@@ -61,7 +61,7 @@ function exponential_moment_transform(d::Exponential, ξ::Real, t::Real)
 end
 
 function exponential_moment_transform(d::Uniform, ξ::Real, t::Real)
-    T = promote_type(float(typeof(ξ)), float(typeof(t)), partype(d))
+    T = promote_type(float(typeof(ξ)), float(typeof(t)), _safe_partype(d))
     isnan(t) && return convert(T, NaN)
     c, hi = minimum(d), maximum(d)
     t <= c && return zero(T)
@@ -72,7 +72,7 @@ function exponential_moment_transform(d::Uniform, ξ::Real, t::Real)
 end
 
 function exponential_moment_transform(d::Gamma, ξ::Real, t::Real)
-    T = promote_type(float(typeof(ξ)), float(typeof(t)), partype(d))
+    T = promote_type(float(typeof(ξ)), float(typeof(t)), _safe_partype(d))
     isnan(t) && return convert(T, NaN)
     t <= 0 && return zero(T)
     α, θ = shape(d), scale(d)
@@ -118,14 +118,28 @@ function _tilted_segment_integral(comp::Normal, r::Real, q::Real, d::Real)
     ξ = -r
     log_prefac = r * (d - μ) + (r^2 * σ^2) / 2
     shifted = Normal(μ + ξ * σ^2, σ)
-    diff_cdf = q == -Inf ? cdf(shifted, d) : (cdf(shifted, d) - cdf(shifted, q))
+    if primal(log_prefac) > 500
+        T = promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp))
+        if primal(d) >= primal(mean(shifted))
+            lcc_q = q == -Inf ? zero(T) : logccdf_ad_safe(shifted, q)
+            lcc_d = logccdf_ad_safe(shifted, d)
+            return exp(log_prefac + logsubexp(lcc_q, lcc_d))
+        else
+            lc_d = logcdf_ad_safe(shifted, d)
+            lc_q = q == -Inf ? convert(typeof(lc_d), -Inf) :
+                logcdf_ad_safe(shifted, q)
+            return exp(log_prefac + logsubexp(lc_d, lc_q))
+        end
+    end
+    diff_cdf = q == -Inf ? cdf_ad_safe(shifted, d) :
+        (cdf_ad_safe(shifted, d) - cdf_ad_safe(shifted, q))
     return exp(log_prefac) * diff_cdf
 end
 
 function _tilted_segment_integral(comp::Exponential, r::Real, q::Real, d::Real)
-    d <= 0 && return zero(promote_type(float(typeof(r)), float(typeof(d)), partype(comp)))
+    d <= 0 && return zero(promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp)))
     q0 = max(q, zero(q))
-    d <= q0 && return zero(promote_type(float(typeof(r)), float(typeof(d)), partype(comp)))
+    d <= q0 && return zero(promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp)))
     λ = inv(scale(comp))
     len = d - q0
     # ∫_{q0}^d exp(r*(d-u)) λ exp(-λ u) du
@@ -137,7 +151,7 @@ function _tilted_segment_integral(comp::Uniform, r::Real, q::Real, d::Real)
     c, hi = minimum(comp), maximum(comp)
     lo = max(q, c)
     up = min(d, hi)
-    T = promote_type(float(typeof(r)), float(typeof(d)), partype(comp))
+    T = promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp))
     up <= lo && return zero(T)
     len = up - lo
     w = hi - c
@@ -145,7 +159,7 @@ function _tilted_segment_integral(comp::Uniform, r::Real, q::Real, d::Real)
 end
 
 function _tilted_segment_integral(comp::Gamma, r::Real, q::Real, d::Real)
-    T = promote_type(float(typeof(r)), float(typeof(d)), partype(comp))
+    T = promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp))
     d <= 0 && return zero(T)
     q0 = max(q, zero(q))
     d <= q0 && return zero(T)
@@ -158,7 +172,7 @@ function _tilted_segment_integral(comp::Gamma, r::Real, q::Real, d::Real)
     if primal(r * d) > 500
         lcc_q = q0 <= 0 ? zero(T) : logccdf_ad_safe(shifted, q0)
         lcc_d = logccdf_ad_safe(shifted, d)
-        return exp(r * d + log_prefac + logsubexp(lcc_d, lcc_q))
+        return exp(r * d + log_prefac + logsubexp(lcc_q, lcc_d))
     end
     F_d = cdf_ad_safe(shifted, d)
     F_q = q0 <= 0 ? zero(F_d) : cdf_ad_safe(shifted, q0)
@@ -175,12 +189,31 @@ function _tilted_segment_integral(comp::Chisq, r::Real, q::Real, d::Real)
     return _tilted_segment_integral(g, r, q, d)
 end
 
-# Direct quadrature fallback when no tilted transform closed form applies.
+# Direct quadrature fallback when no tilted transform closed form applies or
+# when `r * w` is near zero (preserving exact `∂/∂r` without `0/0`
+# cancellation).
 function _tilted_quadrature_cdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real, solver
     )
     w = pmax - pmin
-    denom = expm1(r * w) / r
+    denom = w * _exp_rel_expm1(r * w)
+    if solver isa GaussLegendre
+        cmin, cmax = minimum(comp), maximum(comp)
+        u_lo = isfinite(cmax) && primal(x - cmax) > primal(pmin) ? (x - cmax) : pmin
+        u_hi = isfinite(cmin) && primal(x - cmin) < primal(pmax) ? (x - cmin) : pmax
+        mass_lo = if primal(u_lo) > primal(pmin)
+            len_lo = u_lo - pmin
+            (len_lo * _exp_rel_expm1(r * len_lo)) / denom
+        else
+            zero(float(denom))
+        end
+        primal(u_hi) <= primal(u_lo) && return mass_lo
+        return mass_lo + integrate(
+            solver,
+            u -> cdf_ad_safe(comp, x - u) * (exp(r * (u - pmin)) / denom),
+            u_lo, u_hi
+        )
+    end
     return integrate(
         solver,
         u -> cdf_ad_safe(comp, x - u) * (exp(r * (u - pmin)) / denom),
@@ -192,7 +225,22 @@ function _tilted_quadrature_pdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real, solver
     )
     w = pmax - pmin
-    denom = expm1(r * w) / r
+    denom = w * _exp_rel_expm1(r * w)
+    if solver isa GaussLegendre
+        cmin, cmax = minimum(comp), maximum(comp)
+        u_lo = isfinite(cmax) && primal(x - cmax) > primal(pmin) ? (x - cmax) : pmin
+        u_hi = isfinite(cmin) && primal(x - cmin) < primal(pmax) ? (x - cmin) : pmax
+        T = promote_type(
+            float(typeof(pmin)), float(typeof(pmax)),
+            float(typeof(r)), float(typeof(x)), _safe_partype(comp)
+        )
+        primal(u_hi) <= primal(u_lo) && return zero(T)
+        return integrate(
+            solver,
+            u -> pdf_ad_safe(comp, x - u) * (exp(r * (u - pmin)) / denom),
+            u_lo, u_hi
+        )
+    end
     return integrate(
         solver,
         u -> pdf_ad_safe(comp, x - u) * (exp(r * (u - pmin)) / denom),
@@ -210,8 +258,9 @@ end
 CDF at `x` of `component + Z` where `Z` has exponential tilting parameter `r`
 on `[pmin, pmax]` (density proportional to ``\\exp(r (z - p_{\\min}))``).
 
-Smoothly falls back to the uniform-window evaluation when `abs(r) < 1e-10`,
-uses closed-form exponential-moment transforms for `Normal`, `Exponential`,
+Uses quadrature when `abs(r * (pmax - pmin)) < 1e-4` to preserve
+differentiability near `r = 0` without subtraction cancellation, uses
+closed-form exponential-moment transforms for `Normal`, `Exponential`,
 `Uniform`, `Gamma`, `Erlang`, and `Chisq` (when `-r < 1 / scale`), and falls
 back to `method`'s quadrature solver otherwise.
 
@@ -233,20 +282,16 @@ function tilted_window_cdf(
     pmax > pmin || throw(ArgumentError("pmax must exceed pmin"))
     T = promote_type(
         float(typeof(pmin)), float(typeof(pmax)),
-        float(typeof(r)), float(typeof(x)), partype(comp)
+        float(typeof(r)), float(typeof(x)), _safe_partype(comp)
     )
     isnan(x) && return convert(T, NaN)
     cmin = minimum(comp)
     x <= cmin + pmin && return zero(T)
     x >= maximum(comp) + pmax && return one(T)
 
-    if abs(primal(r)) < 1.0e-10
-        val = cdf(Convolved((comp, Uniform(pmin, pmax)); method = method), x)
-        return convert(T, val)
-    end
-
-    if !(method isa NumericSolver) && _has_tilted_closed_form(comp, r)
-        w = pmax - pmin
+    w = pmax - pmin
+    if !(method isa NumericSolver) && _has_tilted_closed_form(comp, r) &&
+            abs(primal(r * w)) >= 1.0e-4
         d = x - pmin
         q = max(d - w, cmin)
         F_d = cdf_ad_safe(comp, d)
@@ -295,10 +340,12 @@ end
     tilted_window_pdf(component, pmin, pmax, r, x; method = AnalyticalSolver())
 
 Probability density at `x` of `component` convolved with an exponentially
-tilted window on `[pmin, pmax]` with tilt `r`. Uses exact identity
-``f(x) = r \\, (F_r(x) - F_{\\mathrm{unscaled}})`` relation via segment
-transforms where closed forms apply, falling back to `method`'s quadrature
-solver otherwise.
+tilted window on `[pmin, pmax]` with tilt `r`:
+``f_{X+Z}(x) = \\frac{r}{e^{r w} - 1} \\int_q^d e^{r (d - u)} f_X(u)\\,\\mathrm{d}u``
+where ``w = p_{\\max} - p_{\\min}``, ``d = x - p_{\\min}``, and
+``q = \\max(d - w, \\min(\\mathrm{component}))``, evaluated via segment
+transforms for `Normal`, `Exponential`, `Uniform`, `Gamma`, `Erlang`, and
+`Chisq` (when `-r < 1 / scale`), and via quadrature otherwise.
 "
 function tilted_window_pdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real;
@@ -307,17 +354,12 @@ function tilted_window_pdf(
     pmax > pmin || throw(ArgumentError("pmax must exceed pmin"))
     T = promote_type(
         float(typeof(pmin)), float(typeof(pmax)),
-        float(typeof(r)), float(typeof(x)), partype(comp)
+        float(typeof(r)), float(typeof(x)), _safe_partype(comp)
     )
     isnan(x) && return convert(T, NaN)
     cmin = minimum(comp)
     cmax = maximum(comp)
     (x <= cmin + pmin || x >= cmax + pmax) && return zero(T)
-
-    if abs(primal(r)) < 1.0e-10
-        val = pdf(Convolved((comp, Uniform(pmin, pmax)); method = method), x)
-        return convert(T, val)
-    end
 
     if !(method isa NumericSolver) && _has_tilted_closed_form(comp, r)
         # f_{X+Z}(x) = (r / (exp(rw) - 1)) * ∫_q^d exp(r(d - u)) f_X(u) du
@@ -325,7 +367,7 @@ function tilted_window_pdf(
         d = x - pmin
         q = max(d - w, cmin)
         I_seg = _tilted_segment_integral(comp, r, q, d)
-        val = (r / expm1(r * w)) * I_seg
+        val = inv(w * _exp_rel_expm1(r * w)) * I_seg
         return convert(T, max(val, zero(val)))
     end
 

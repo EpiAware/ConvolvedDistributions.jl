@@ -57,7 +57,7 @@ using Distributions: Distributions, UnivariateDistribution,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
     DiscreteNonParametric, UnivariateMixture,
     Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
-    Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, LogNormal,
+    Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy, LogNormal,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
     TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
     stdlogx, quantile, support, probs, partype

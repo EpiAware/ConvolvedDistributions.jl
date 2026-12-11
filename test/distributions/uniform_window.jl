@@ -852,9 +852,13 @@ end
     @test tilted_window_cdf(g, 0.0, 2.0, -0.8, 3.0) ≈
         ref_tilted_cdf(g, 0.0, 2.0, -0.8, 3.0) atol = 1.0e-8
 
-    # Large r * x stays finite (no exp(r * d) overflow)
+    # Large r * x stays finite (no exp(r * d) / exp(log_prefac) overflow)
     @test isfinite(tilted_window_cdf(Normal(1000.0, 2.0), 0.0, 2.0, 1.0, 1002.0))
     @test isfinite(tilted_window_cdf(Exponential(1.0), 0.0, 2.0, 1.0, 1000.0))
+    @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) ≈ 1.0
+    @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) == 0.0
+    @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
+    @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
 
     # Direct exponential_moment_transform check vs QuadGK
     for (d, xi, t) in (
@@ -871,4 +875,68 @@ end
         )
         @test t_got ≈ t_ref atol = 1.0e-10
     end
+end
+
+@testitem "tilted_window_* r = 0 AD derivatives and duck types" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_pdf
+    using Distributions
+    using ForwardDiff
+
+    pmin, pmax = 0.0, 2.0
+    eps_fd = 1.0e-6
+    for delay in (
+            Gamma(2.5, 1.5),
+            Normal(2.0, 1.0),
+            Exponential(2.0),
+            Uniform(0.5, 2.5),
+            Erlang(3, 1.2),
+            Chisq(4.0),
+            LogNormal(1.0, 0.5),
+        )
+        for x in (1.5, 3.5)
+            dc_ad = ForwardDiff.derivative(
+                r -> tilted_window_cdf(delay, pmin, pmax, r, x), 0.0
+            )
+            dc_fd = (
+                tilted_window_cdf(delay, pmin, pmax, eps_fd, x) -
+                    tilted_window_cdf(delay, pmin, pmax, -eps_fd, x)
+            ) / (2 * eps_fd)
+            @test isfinite(dc_ad)
+            @test abs(dc_ad) > 0
+            @test dc_ad ≈ dc_fd atol = 1.0e-7 rtol = 1.0e-5
+
+            dp_ad = ForwardDiff.derivative(
+                r -> tilted_window_pdf(delay, pmin, pmax, r, x), 0.0
+            )
+            dp_fd = (
+                tilted_window_pdf(delay, pmin, pmax, eps_fd, x) -
+                    tilted_window_pdf(delay, pmin, pmax, -eps_fd, x)
+            ) / (2 * eps_fd)
+            @test isfinite(dp_ad)
+            @test abs(dp_ad) > 0
+            @test dp_ad ≈ dp_fd atol = 1.0e-7 rtol = 1.0e-5
+        end
+    end
+
+    # Float32 return type and duck-typed component safety
+    @test tilted_window_cdf(Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0) isa
+        Float32
+    @test tilted_window_pdf(Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0) isa
+        Float32
+
+    struct DuckTiltedExp{T <: Real}
+        rate::T
+    end
+    Distributions.cdf(d::DuckTiltedExp, x::Real) =
+        x <= 0 ? zero(float(x)) : -expm1(-d.rate * x)
+    Distributions.pdf(d::DuckTiltedExp, x::Real) =
+        x < 0 ? zero(float(x)) : d.rate * exp(-d.rate * x)
+    Distributions.minimum(::DuckTiltedExp) = 0.0
+    Distributions.maximum(::DuckTiltedExp) = Inf
+
+    duck_d = DuckTiltedExp(0.5)
+    @test tilted_window_cdf(duck_d, 0.0, 2.0, 0.2, 2.5) ≈
+        tilted_window_cdf(Exponential(2.0), 0.0, 2.0, 0.2, 2.5) atol = 1.0e-8
+    @test tilted_window_pdf(duck_d, 0.0, 2.0, 0.2, 2.5) ≈
+        tilted_window_pdf(Exponential(2.0), 0.0, 2.0, 0.2, 2.5) atol = 1.0e-8
 end

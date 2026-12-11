@@ -61,10 +61,10 @@ function uniform_window_cdf(
     F_h = cdf_ad_safe(component, h)
     M_h = partial_expectation(h)
     val = if l > dmin
-        (
-            h * F_h - l * cdf_ad_safe(component, l) -
-                (M_h - partial_expectation(l))
-        ) / w
+        _uniform_window_ibp(
+            h, l, F_h, cdf_ad_safe(component, l),
+            M_h, partial_expectation(l), w
+        )
     else
         (h * F_h - M_h) / w
     end
@@ -419,7 +419,7 @@ function _invgamma_uniform_cdf(comp::InverseGamma, window::Uniform, x::Real)
     M_h = m * ccdf_ad_safe(inv_gm1, inv(h))
     F_l = l > 0 ? ccdf_ad_safe(inv_g, inv(l)) : zero(F_h)
     M_l = l > 0 ? m * ccdf_ad_safe(inv_gm1, inv(l)) : zero(M_h)
-    val = primarycensored_uniform_cdf_local(h, l, F_h, F_l, M_h, M_l, w)
+    val = _uniform_window_ibp(h, l, F_h, F_l, M_h, M_l, w)
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -448,13 +448,57 @@ function _invgamma_uniform_ccdf(comp::InverseGamma, window::Uniform, x::Real)
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
-@inline function primarycensored_uniform_cdf_local(d, q, F_d, F_q, M_d, M_q, w)
+@inline function _uniform_window_ibp(d, q, F_d, F_q, M_d, M_q, w)
     return (d * F_d - q * F_q - (M_d - M_q)) / w
 end
 
 const _WINDOW_FAMILIES = Union{
     Gamma, LogNormal, Weibull, Exponential, Normal, Beta, Erlang, Chisq,
 }
+const _SPECIAL_WINDOW_FAMILIES = Union{Pareto, InverseGamma}
+
+@inline function _special_window_cdf(
+        ::Convolved, comp::Pareto, window::Uniform, x::Real, ::AnalyticalSolver
+    )
+    return _pareto_uniform_cdf(comp, window, x)
+end
+@inline function _special_window_cdf(
+        d::Convolved, comp::InverseGamma, window::Uniform, x::Real, m::AnalyticalSolver
+    )
+    primal(shape(comp)) > 1 || return convolved_cdf(
+        d, (comp, window), x, NumericSolver(m.solver)
+    )
+    return _invgamma_uniform_cdf(comp, window, x)
+end
+function _special_window_cdf(
+        ::Convolved, comp::Pareto, window::Uniform,
+        x::AbstractVector{<:Real}, ::AnalyticalSolver
+    )
+    return map(xi -> _pareto_uniform_cdf(comp, window, xi), x)
+end
+function _special_window_cdf(
+        d::Convolved, comp::InverseGamma, window::Uniform,
+        x::AbstractVector{<:Real}, m::AnalyticalSolver
+    )
+    primal(shape(comp)) > 1 || return convolved_cdf(
+        d, (comp, window), x, NumericSolver(m.solver)
+    )
+    return map(xi -> _invgamma_uniform_cdf(comp, window, xi), x)
+end
+
+@inline function _special_window_ccdf(
+        ::Convolved, comp::Pareto, window::Uniform, x::Real, ::AnalyticalSolver
+    )
+    return _pareto_uniform_ccdf(comp, window, x)
+end
+@inline function _special_window_ccdf(
+        d::Convolved, comp::InverseGamma, window::Uniform, x::Real, m::AnalyticalSolver
+    )
+    primal(shape(comp)) > 1 || return convolved_ccdf(
+        d, (comp, window), x, NumericSolver(m.solver)
+    )
+    return _invgamma_uniform_ccdf(comp, window, x)
+end
 
 # Closed-form check for parameter-gated uniform-window pairs (InverseGamma needs shape > 1).
 @inline _uniform_window_cdf_supported(c1, c2) = true
@@ -495,30 +539,14 @@ function convolved_cdf(
 end
 
 function convolved_cdf(
-        d::Convolved, components::Tuple{Pareto, Uniform},
-        x::Real, ::AnalyticalSolver
-    )
-    return _pareto_uniform_cdf(components[1], components[2], x)
-end
-
-function convolved_cdf(
-        d::Convolved, components::Tuple{Uniform, Pareto},
+        d::Convolved, components::Tuple{_SPECIAL_WINDOW_FAMILIES, Uniform},
         x::Real, m::AnalyticalSolver
     )
-    return convolved_cdf(d, reverse(components), x, m)
+    return _special_window_cdf(d, components[1], components[2], x, m)
 end
 
 function convolved_cdf(
-        d::Convolved, components::Tuple{InverseGamma, Uniform},
-        x::Real, m::AnalyticalSolver
-    )
-    comp, window = components
-    primal(shape(comp)) > 1 || return convolved_cdf(d, components, x, NumericSolver(m.solver))
-    return _invgamma_uniform_cdf(comp, window, x)
-end
-
-function convolved_cdf(
-        d::Convolved, components::Tuple{Uniform, InverseGamma},
+        d::Convolved, components::Tuple{Uniform, _SPECIAL_WINDOW_FAMILIES},
         x::Real, m::AnalyticalSolver
     )
     return convolved_cdf(d, reverse(components), x, m)
@@ -554,31 +582,14 @@ function convolved_cdf(
 end
 
 function convolved_cdf(
-        d::Convolved, components::Tuple{Pareto, Uniform},
-        x::AbstractVector{<:Real}, ::AnalyticalSolver
-    )
-    comp, window = components
-    return map(xi -> _pareto_uniform_cdf(comp, window, xi), x)
-end
-
-function convolved_cdf(
-        d::Convolved, components::Tuple{Uniform, Pareto},
+        d::Convolved, components::Tuple{_SPECIAL_WINDOW_FAMILIES, Uniform},
         x::AbstractVector{<:Real}, m::AnalyticalSolver
     )
-    return convolved_cdf(d, reverse(components), x, m)
+    return _special_window_cdf(d, components[1], components[2], x, m)
 end
 
 function convolved_cdf(
-        d::Convolved, components::Tuple{InverseGamma, Uniform},
-        x::AbstractVector{<:Real}, m::AnalyticalSolver
-    )
-    comp, window = components
-    primal(shape(comp)) > 1 || return convolved_cdf(d, components, x, NumericSolver(m.solver))
-    return map(xi -> _invgamma_uniform_cdf(comp, window, xi), x)
-end
-
-function convolved_cdf(
-        d::Convolved, components::Tuple{Uniform, InverseGamma},
+        d::Convolved, components::Tuple{Uniform, _SPECIAL_WINDOW_FAMILIES},
         x::AbstractVector{<:Real}, m::AnalyticalSolver
     )
     return convolved_cdf(d, reverse(components), x, m)
@@ -695,33 +706,19 @@ end
 
 function convolved_logcdf(
         d::Convolved,
-        components::Tuple{Pareto, Uniform}, x::Real,
-        ::AnalyticalSolver
-    )
-    return _uw_log_prob(_pareto_uniform_cdf(components[1], components[2], x))
-end
-
-function convolved_logcdf(
-        d::Convolved,
-        components::Tuple{Uniform, Pareto}, x::Real,
+        components::Tuple{_SPECIAL_WINDOW_FAMILIES, Uniform}, x::Real,
         m::AnalyticalSolver
     )
-    return convolved_logcdf(d, reverse(components), x, m)
+    comp = components[1]
+    if comp isa InverseGamma && primal(shape(comp)) <= 1
+        return convolved_logcdf(d, components, x, NumericSolver(m.solver))
+    end
+    return _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
 end
 
 function convolved_logcdf(
         d::Convolved,
-        components::Tuple{InverseGamma, Uniform}, x::Real,
-        m::AnalyticalSolver
-    )
-    comp, window = components
-    primal(shape(comp)) > 1 || return convolved_logcdf(d, components, x, NumericSolver(m.solver))
-    return _uw_log_prob(_invgamma_uniform_cdf(comp, window, x))
-end
-
-function convolved_logcdf(
-        d::Convolved,
-        components::Tuple{Uniform, InverseGamma}, x::Real,
+        components::Tuple{Uniform, _SPECIAL_WINDOW_FAMILIES}, x::Real,
         m::AnalyticalSolver
     )
     return convolved_logcdf(d, reverse(components), x, m)
@@ -766,33 +763,15 @@ end
 
 function convolved_ccdf(
         d::Convolved,
-        components::Tuple{Pareto, Uniform}, x::Real,
-        ::AnalyticalSolver
-    )
-    return _pareto_uniform_ccdf(components[1], components[2], x)
-end
-
-function convolved_ccdf(
-        d::Convolved,
-        components::Tuple{Uniform, Pareto}, x::Real,
+        components::Tuple{_SPECIAL_WINDOW_FAMILIES, Uniform}, x::Real,
         m::AnalyticalSolver
     )
-    return convolved_ccdf(d, reverse(components), x, m)
+    return _special_window_ccdf(d, components[1], components[2], x, m)
 end
 
 function convolved_ccdf(
         d::Convolved,
-        components::Tuple{InverseGamma, Uniform}, x::Real,
-        m::AnalyticalSolver
-    )
-    comp, window = components
-    primal(shape(comp)) > 1 || return convolved_ccdf(d, components, x, NumericSolver(m.solver))
-    return _invgamma_uniform_ccdf(comp, window, x)
-end
-
-function convolved_ccdf(
-        d::Convolved,
-        components::Tuple{Uniform, InverseGamma}, x::Real,
+        components::Tuple{Uniform, _SPECIAL_WINDOW_FAMILIES}, x::Real,
         m::AnalyticalSolver
     )
     return convolved_ccdf(d, reverse(components), x, m)
@@ -829,35 +808,20 @@ end
 
 function convolved_logccdf(
         d::Convolved,
-        components::Tuple{Pareto, Uniform}, x::Real,
+        components::Tuple{_SPECIAL_WINDOW_FAMILIES, Uniform}, x::Real,
         m::AnalyticalSolver
     )
-    q = convolved_ccdf(d, components, x, m)
+    comp = components[1]
+    if comp isa InverseGamma && primal(shape(comp)) <= 1
+        return convolved_logccdf(d, components, x, NumericSolver(m.solver))
+    end
+    q = _special_window_ccdf(d, comp, components[2], x, m)
     return q <= 0 ? oftype(float(q), -Inf) : log(q)
 end
 
 function convolved_logccdf(
         d::Convolved,
-        components::Tuple{Uniform, Pareto}, x::Real,
-        m::AnalyticalSolver
-    )
-    return convolved_logccdf(d, reverse(components), x, m)
-end
-
-function convolved_logccdf(
-        d::Convolved,
-        components::Tuple{InverseGamma, Uniform}, x::Real,
-        m::AnalyticalSolver
-    )
-    comp, window = components
-    primal(shape(comp)) > 1 || return convolved_logccdf(d, components, x, NumericSolver(m.solver))
-    q = _invgamma_uniform_ccdf(comp, window, x)
-    return q <= 0 ? oftype(float(q), -Inf) : log(q)
-end
-
-function convolved_logccdf(
-        d::Convolved,
-        components::Tuple{Uniform, InverseGamma}, x::Real,
+        components::Tuple{Uniform, _SPECIAL_WINDOW_FAMILIES}, x::Real,
         m::AnalyticalSolver
     )
     return convolved_logccdf(d, reverse(components), x, m)

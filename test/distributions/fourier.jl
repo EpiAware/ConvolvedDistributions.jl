@@ -123,4 +123,40 @@ end
     )
     @test pdf(d32, 3.0f0) isa Float32
     @test cdf(d32, 3.0f0) isa Float32
+    @test pdf(d32, 3.0f0) ≈ Float32(pdf(d, 3.0)) rtol = 1.0f-3
+    @test cdf(d32, 3.0f0) ≈ Float32(cdf(d, 3.0)) atol = 1.0f-3
+
+    # Non-Distribution duck-typed continuous leaf works cleanly with FourierSolver
+    struct DuckFourierUniform{T <: Real}
+        a::T
+        b::T
+    end
+    Distributions.pdf(d::DuckFourierUniform, x::Real) =
+        d.a <= x <= d.b ? inv(d.b - d.a) : zero(float(x))
+    Distributions.cdf(d::DuckFourierUniform, x::Real) =
+        clamp((x - d.a) / (d.b - d.a), zero(float(x)), one(float(x)))
+    Distributions.quantile(d::DuckFourierUniform, p::Real) = d.a + p * (d.b - d.a)
+    Distributions.params(d::DuckFourierUniform) = (d.a, d.b)
+    Distributions.minimum(d::DuckFourierUniform) = d.a
+    Distributions.maximum(d::DuckFourierUniform) = d.b
+
+    d_duck = convolved(
+        DuckFourierUniform(0.0, 1.0), Normal(0.0, 1.0), Exponential(1.0)
+    )
+    d_ref = convolved(Uniform(0.0, 1.0), Normal(0.0, 1.0), Exponential(1.0))
+    for x in (-1.0, 0.5, 1.5, 3.0)
+        @test pdf(d_duck, x) ≈ pdf(d_ref, x) atol = 1.0e-4
+        @test cdf(d_duck, x) ≈ cdf(d_ref, x) atol = 1.0e-4
+    end
+
+    # Post-collapse 2-leaf tree must NOT auto-route to FourierSolver
+    d_post2 = difference(convolved(Gamma(2.0, 1.0), Gamma(3.0, 1.0)), LogNormal(1.0, 0.5))
+    @test !ConvolvedDistributions._should_auto_fourier(d_post2, AnalyticalSolver())
+
+    # Infinite-variance Levy, BetaPrime(beta <= 2), and FDist(nu2 <= 4) reject FourierSolver
+    for bad in (Levy(0.0, 1.0), BetaPrime(2.0, 2.0), FDist(2.0, 4.0))
+        d_bad = convolved(bad, Normal(0.0, 1.0), Exponential(1.0); method = FourierSolver())
+        @test_throws ArgumentError pdf(d_bad, 2.0)
+        @test_throws ArgumentError cdf(d_bad, 2.0)
+    end
 end
