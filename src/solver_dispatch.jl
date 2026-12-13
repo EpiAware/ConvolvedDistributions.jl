@@ -541,9 +541,11 @@ function convolved_logpdf(
         d::Convolved, components::Tuple,
         x::Real, method::NumericSolver
     )
-    insupport(d, x) || return convert(_quad_float(typeof(x)), -Inf)
+    # `-Inf` takes the type of the route's own result, so the lattice (same
+    # type as the components) and quadrature (`Float64`) routes each infer
+    # one type for `Float32` input.
     p = _convolved_pdf_route(d, x)
-    return p <= 0 ? convert(_quad_float(typeof(x)), -Inf) : log(p)
+    return (insupport(d, x) && p > 0) ? log(p) : oftype(p, -Inf)
 end
 
 function convolved_logpdf(
@@ -1054,9 +1056,11 @@ function difference_logpdf(
         d::Difference, components::Tuple,
         z::Real, method::NumericSolver
     )
-    insupport(d, z) || return convert(_quad_float(typeof(z)), -Inf)
+    # `-Inf` takes the type of the route's own result, so the lattice (same
+    # type as the components) and quadrature (`Float64`) routes each infer
+    # one type for `Float32` input.
     p = _difference_pdf_route(d, z)
-    return p <= 0 ? convert(_quad_float(typeof(z)), -Inf) : log(p)
+    return (insupport(d, z) && p > 0) ? log(p) : oftype(p, -Inf)
 end
 
 function difference_logpdf(
@@ -1338,9 +1342,11 @@ function product_logpdf(
         d::Product, components::Tuple,
         z::Real, method::NumericSolver
     )
-    insupport(d, z) || return convert(_quad_float(typeof(z)), -Inf)
+    # `-Inf` takes the type of the route's own result, so the lattice (same
+    # type as the components) and quadrature (`Float64`) routes each infer
+    # one type for `Float32` input.
     p = _product_pdf_route(d, z)
-    return p <= 0 ? convert(_quad_float(typeof(z)), -Inf) : log(p)
+    return (insupport(d, z) && p > 0) ? log(p) : oftype(p, -Inf)
 end
 
 @doc "
@@ -1637,9 +1643,11 @@ function ratio_logpdf(
         d::Ratio, components::Tuple,
         z::Real, method::NumericSolver
     )
-    insupport(d, z) || return convert(_quad_float(typeof(z)), -Inf)
+    # `-Inf` takes the type of the route's own result, so the lattice (same
+    # type as the components) and quadrature (`Float64`) routes each infer
+    # one type for `Float32` input.
     p = _ratio_numeric_pdf(d, z)
-    return p <= 0 ? convert(_quad_float(typeof(z)), -Inf) : log(p)
+    return (insupport(d, z) && p > 0) ? log(p) : oftype(p, -Inf)
 end
 
 @doc "
