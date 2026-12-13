@@ -489,29 +489,24 @@ end
 # discrete lattice fold, the same class of union `_min2`/`_max2` guards
 # against.
 @noinline function _window_quantile(comp, p::Real)
-    # A duck-typed component with no `params` cannot be rebuilt on primal
-    # parameters, and one with no `quantile` method cannot be inverted
-    # directly; both bracket the quantile through `cdf` instead.
-    pd = try
-        primal_distribution(comp)
+    # A component that is not a `UnivariateDistribution` is duck-typed: it
+    # promises no `quantile` (a bare `quantile` call would hit
+    # `Statistics.quantile(itr, p)`) and need not have `params`, so bracket
+    # the quantile through `cdf`.
+    return _window_bound(cdf_bracket_quantile(comp, p), p)
+end
+
+@noinline function _window_quantile(comp::UnivariateDistribution, p::Real)
+    q = try
+        float(quantile(primal_distribution(comp), p))
     catch e
-        e isa ArgumentError ? nothing : rethrow()
+        e isa DomainError ? NaN : rethrow()
     end
-    q = if pd === nothing
-        cdf_bracket_quantile(comp, p)
-    else
-        try
-            float(quantile(pd, p))
-        catch e
-            if e isa DomainError
-                NaN
-            elseif e isa MethodError && e.f === quantile
-                cdf_bracket_quantile(comp, p)
-            else
-                rethrow()
-            end
-        end
-    end
+    return _window_bound(q, p)
+end
+
+# Finite window bound from a primal quantile `q` at probability `p`.
+function _window_bound(q, p::Real)
     # `q` is primal, so `Float64` here only widens `Float32`, matching the
     # `Float64` sentinels below.
     isfinite(q) && return Float64(q)
