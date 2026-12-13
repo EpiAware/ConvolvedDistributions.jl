@@ -125,6 +125,9 @@ include("Product.jl")
 # `_panel_integrate`, and before solver_dispatch.jl since the `ratio_*`
 # generics there dispatch on the `Ratio` type itself.
 include("Ratio.jl")
+# Shared vocabulary (`get_dist`, `get_dist_recursive`,
+# `occurrence_probability`), with methods for the combination types above.
+include("vocabulary.jl")
 # Solver-method dispatch: the per-quantity generics `Convolved`,
 # `Difference`, `Product`, and `Ratio` call into (any number of
 # components for `Convolved`, a fixed X/Y pair for the other three),

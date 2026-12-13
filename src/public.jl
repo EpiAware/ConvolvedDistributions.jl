@@ -94,6 +94,11 @@ public quantile_by_optimization, quantile_initial_guess
 # Quantile of a duck-typed component by bracketing and bisecting its `cdf`.
 public cdf_bracket_quantile
 
+# Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
+# `get_dist_recursive`) and the probability its event ever occurs
+# (`occurrence_probability`). Wrapper packages add methods for their own types.
+public get_dist, get_dist_recursive, occurrence_probability
+
 # The AD-safe CDF/PDF-family hooks this package used to own
 # (`_cdf_ad_safe` and friends) now live in EpiAwareADTools.jl under
 # underscore-free names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,
