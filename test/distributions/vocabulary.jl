@@ -183,6 +183,7 @@ end
         ]
     )
     @test all(all(==((true, false)), r) for r in results)
+end
 
 @testitem "occurrence_probability of a Compound is the count's pgf at the summand's" begin
     using Distributions, Test
