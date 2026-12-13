@@ -34,3 +34,31 @@ end
     )
     @test occurrence_probability(d) ≈ exp(3.0 * (0.5 - 1.0))
 end
+
+@testitem "a Compound saturates at its occurrence probability" begin
+    using Distributions, Test
+    using ConvolvedDistributions: occurrence_probability
+
+    # A defective integer summand: occurs with probability `q`, with the masses
+    # of a Poisson scaled by `q`.
+    struct GatedPoisson <: DiscreteUnivariateDistribution
+        q::Float64
+        rate::Float64
+    end
+    base(d::GatedPoisson) = Poisson(d.rate)
+    Distributions.params(d::GatedPoisson) = (d.q, d.rate)
+    Distributions.pdf(d::GatedPoisson, k::Real) = d.q * pdf(base(d), k)
+    Distributions.logpdf(d::GatedPoisson, k::Real) = log(d.q) + logpdf(base(d), k)
+    Distributions.cdf(d::GatedPoisson, k::Real) = d.q * cdf(base(d), k)
+    Base.minimum(d::GatedPoisson) = minimum(base(d))
+    Base.maximum(d::GatedPoisson) = maximum(base(d))
+    Distributions.insupport(d::GatedPoisson, k::Real) = insupport(base(d), k)
+    ConvolvedDistributions.occurrence_probability(d::GatedPoisson) = d.q
+
+    c = ConvolvedDistributions.Compound(Poisson(3.0), GatedPoisson(0.5, 2.0))
+    mass = occurrence_probability(c)
+    @test mass ≈ exp(3.0 * (0.5 - 1.0))
+    @test cdf(c, Inf) == mass
+    # Beyond the lattice cap a proper Compound is one, a defective one its mass.
+    @test cdf(ConvolvedDistributions.Compound(Poisson(3.0), Poisson(2.0)), 10_000) == 1.0
+end

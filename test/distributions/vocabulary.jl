@@ -224,3 +224,135 @@ end
     @test occurrence_probability(d) ≈ 0.4
     @test cdf(d, 60.0) ≈ 0.4 atol = 1.0e-4
 end
+
+@testsnippet DefectiveLaws begin
+    using Distributions
+
+    # Laws that occur with probability `q`: the cdf is the proper cdf scaled by
+    # `q`, so it levels off at `q`. `quantile` throws above the mass.
+    struct GatedGamma{Q <: Real, A <: Real, B <: Real} <: ContinuousUnivariateDistribution
+        q::Q
+        shape::A
+        scale::B
+    end
+    gbase(d::GatedGamma) = Gamma(d.shape, d.scale)
+    Distributions.params(d::GatedGamma) = (d.q, d.shape, d.scale)
+    Distributions.cdf(d::GatedGamma, t::Real) = d.q * cdf(gbase(d), t)
+    Distributions.pdf(d::GatedGamma, t::Real) = d.q * pdf(gbase(d), t)
+    Distributions.logpdf(d::GatedGamma, t::Real) = log(d.q) + logpdf(gbase(d), t)
+    Base.minimum(d::GatedGamma) = minimum(gbase(d))
+    Base.maximum(d::GatedGamma) = maximum(gbase(d))
+    Distributions.insupport(d::GatedGamma, t::Real) = insupport(gbase(d), t)
+    function Distributions.quantile(d::GatedGamma, p::Real)
+        p <= d.q || throw(ArgumentError("level $p above the mass $(d.q)"))
+        return quantile(gbase(d), p / d.q)
+    end
+    ConvolvedDistributions.occurrence_probability(d::GatedGamma) = d.q
+
+    struct GatedUniform{Q <: Real, A <: Real, B <: Real} <: ContinuousUnivariateDistribution
+        q::Q
+        a::A
+        b::B
+    end
+    ubase(d::GatedUniform) = Uniform(d.a, d.b)
+    Distributions.params(d::GatedUniform) = (d.q, d.a, d.b)
+    Distributions.cdf(d::GatedUniform, t::Real) = d.q * cdf(ubase(d), t)
+    Distributions.pdf(d::GatedUniform, t::Real) = d.q * pdf(ubase(d), t)
+    Distributions.logpdf(d::GatedUniform, t::Real) = log(d.q) + logpdf(ubase(d), t)
+    Base.minimum(d::GatedUniform) = d.a
+    Base.maximum(d::GatedUniform) = d.b
+    Distributions.insupport(d::GatedUniform, t::Real) = insupport(ubase(d), t)
+    function Distributions.quantile(d::GatedUniform, p::Real)
+        p <= d.q || throw(ArgumentError("level $p above the mass $(d.q)"))
+        return quantile(ubase(d), p / d.q)
+    end
+    ConvolvedDistributions.occurrence_probability(d::GatedUniform) = d.q
+end
+
+@testitem "cdf of a combination with a defective component saturates at its occurrence probability" setup = [DefectiveLaws] begin
+    using Distributions, Test
+    using ConvolvedDistributions: occurrence_probability
+
+    g = GatedGamma(0.4, 2.0, 1.0)
+    y = Gamma(3.0, 1.0)
+    solver = NumericSolver()
+    for d in (
+            convolved(g, y; method = solver),
+            convolved(y, g; method = solver),
+            convolved(g, y, Gamma(2.0, 1.0); method = solver),
+            difference(g, y; method = solver),
+            product(g, y; method = solver),
+            ratio(g, y; method = solver),
+        )
+        @test occurrence_probability(d) ≈ 0.4
+        @test cdf(d, Inf) == occurrence_probability(d)
+        @test cdf(d, maximum(d)) ≈ occurrence_probability(d) atol = 1.0e-12
+    end
+
+    # Both components defective: the masses multiply.
+    both = convolved(g, GatedGamma(0.5, 3.0, 1.0); method = solver)
+    @test cdf(both, Inf) ≈ 0.2
+    @test cdf(both, 200.0) ≈ 0.2 atol = 1.0e-6
+end
+
+@testitem "a defective sum is the occurrence probability times the proper sum" setup = [DefectiveLaws] begin
+    using Distributions, Test
+
+    q = 0.4
+    g = GatedGamma(q, 2.0, 1.0)
+    solver = NumericSolver()
+    # Gamma(2, 1) + Gamma(3, 1) is Gamma(5, 1), so the defective sum's cdf is q
+    # times that, in either order.
+    for d in (convolved(g, Gamma(3.0, 1.0); method = solver), convolved(Gamma(3.0, 1.0), g; method = solver))
+        for x in (1.0, 3.0, 5.0, 8.0, 15.0)
+            @test cdf(d, x) ≈ q * cdf(Gamma(5.0, 1.0), x) rtol = 1.0e-6
+        end
+    end
+
+    # A bounded defective component first, then a proper one: the saturated
+    # term is scaled by the mass of the defective rest.
+    gu = GatedUniform(0.5, 0.0, 1.0)
+    ref = convolved(Uniform(0.0, 1.0), Gamma(2.0, 1.0); method = solver)
+    for d in (convolved(gu, Gamma(2.0, 1.0); method = solver), convolved(Gamma(2.0, 1.0), gu; method = solver))
+        for x in (0.3, 1.0, 2.0, 5.0, 12.0)
+            @test cdf(d, x) ≈ 0.5 * cdf(ref, x) rtol = 1.0e-6
+        end
+    end
+    # Three components, the bounded defective one first.
+    d3 = convolved(gu, Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = solver)
+    ref3 = convolved(Uniform(0.0, 1.0), Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = solver)
+    for x in (1.0, 4.0, 9.0)
+        @test cdf(d3, x) ≈ 0.5 * cdf(ref3, x) rtol = 1.0e-5
+    end
+end
+
+@testitem "an explicit FourierSolver scales by the occurrence probability" setup = [DefectiveLaws] begin
+    using Distributions, Test
+
+    q = 0.4
+    g = GatedGamma(q, 2.0, 1.0)
+    d = convolved(g, Gamma(3.0, 1.0), Gamma(2.0, 1.0); method = FourierSolver())
+    # Gamma(2) + Gamma(3) + Gamma(2) is Gamma(7, 1).
+    for x in (3.0, 8.0, 20.0)
+        @test cdf(d, x) ≈ q * cdf(Gamma(7.0, 1.0), x) atol = 1.0e-4
+    end
+    @test cdf(d, 300.0) ≈ q atol = 1.0e-4
+    @test cdf(d, Inf) ≈ q
+    @test pdf(d, 8.0) ≈ q * pdf(Gamma(7.0, 1.0), 8.0) atol = 1.0e-4
+end
+
+@testitem "gradients flow through a defective law, also when it is the last component" setup = [DefectiveLaws] begin
+    using Distributions, ForwardDiff, Test
+
+    solver = NumericSolver()
+    for (nm, f) in (
+            ("mass, last", a -> cdf(convolved(Gamma(3.0, 1.0), GatedGamma(a, 2.0, 1.0); method = solver), 6.0)),
+            ("mass, first", a -> cdf(convolved(GatedGamma(a, 2.0, 1.0), Gamma(3.0, 1.0); method = solver), 6.0)),
+            ("mass at the end", a -> cdf(convolved(Gamma(3.0, 1.0), GatedGamma(a, 2.0, 1.0); method = solver), Inf)),
+        )
+        x0 = 0.4
+        g = ForwardDiff.derivative(f, x0)
+        fd = (f(x0 + 1.0e-6) - f(x0 - 1.0e-6)) / 2.0e-6
+        @test g ≈ fd rtol = 1.0e-4
+    end
+end

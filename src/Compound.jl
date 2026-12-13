@@ -577,14 +577,15 @@ function _compound_lattice_pdf(d::Compound, z::Real)
 end
 
 # F_Z(z) = Σ_{k = 0}^{floor(z)} g_k, a step function between lattice
-# points; one beyond the tail-clamp cap. The running sum seeds from
+# points; the total mass (one for a proper summand) beyond the tail-clamp
+# cap. The running sum seeds from
 # `g_0`.
 function _compound_lattice_cdf(d::Compound, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
     zp = Float64(primal(z))
-    zp >= _compound_lattice_cap(d) && return one(float(typeof(z)))
+    zp >= _compound_lattice_cap(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
     zi = floor(Int, zp)
     g = _compound_pmf(d, zi)
     acc = g[1]
@@ -629,7 +630,7 @@ end
 function _compound_mixture_cdf(d::Compound, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
     nmax = _compound_nmax(d.count)
     acc = pdf_ad_safe(d.count, 0) +
         pdf_ad_safe(d.count, 1) * cdf_ad_safe(_compound_fold(d.summand, 1), z)
