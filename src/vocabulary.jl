@@ -8,7 +8,8 @@ Total probability that the event described by `d` ever occurs.
 
 A proper distribution always produces an outcome, so the fallback returns `1.0`.
 The result lies in ``[0, 1]``, and it is the limit of the `cdf` as the argument
-grows.
+grows: a defective law's `cdf` is its proper `cdf` scaled by the occurrence
+probability `p`, so `cdf(d, Inf) == p`.
 Wrapper packages add methods for types that can fail to occur, for example a
 censored or competing-risk distribution whose total mass is below one.
 

@@ -164,6 +164,26 @@ end
     @test (@inferred _has_own_quantile(LateQuantile(), 0.5)) isa Bool
 end
 
+@testitem "_has_own_quantile is safe to call from many tasks at once" begin
+    using Distributions, Test
+    using ConvolvedDistributions: _has_own_quantile
+
+    struct ThreadedOwn end
+    struct ThreadedBare end
+    Distributions.quantile(::ThreadedOwn, p::Real) = p
+
+    results = fetch.(
+        [
+            Threads.@spawn(
+                [
+                    (_has_own_quantile(ThreadedOwn(), 0.5), _has_own_quantile(ThreadedBare(), 0.5))
+                        for _ in 1:2000
+                ]
+            ) for _ in 1:8
+        ]
+    )
+    @test all(all(==((true, false)), r) for r in results)
+
 @testitem "occurrence_probability of a Compound is the count's pgf at the summand's" begin
     using Distributions, Test
     using ConvolvedDistributions: occurrence_probability
