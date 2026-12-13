@@ -68,11 +68,6 @@ Compound/
   mixture/             (same operations, on the exact mixture of
                         n-fold Gamma closed forms)
 
-Timeseries/
-  Gamma delay          (convolve_series(pmf, series), pmf precomputed)
-  Convolved delay
-  Poisson delay        (discrete: convolve_series(delay, series))
-
 Quantile/
   Convolved analytic/  (median, grid)
   Convolved numeric/   (median)

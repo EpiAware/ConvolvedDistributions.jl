@@ -2,8 +2,8 @@
 # Finite-support discrete components: exact closed forms
 # ============================================================================
 #
-# `DiscreteNonParametric` is the discretised-delay type across the
-# EpiAware stack (see `convolve_series`), yet `_component_support` reads
+# `DiscreteNonParametric` is a common discretised-delay type across the
+# EpiAware stack, yet `_component_support` reads
 # it as `Continuous`: its `eltype` is the float type of its support, so
 # the integer-lattice folds cannot serve it, and a combination of two
 # such components was routed to Gauss-Legendre quadrature, whose nodes

@@ -49,12 +49,16 @@ Requires Optimization.jl and OptimizationOptimJL.jl to be loaded (this
 method lives in the `ConvolvedDistributionsOptimizationExt` extension).
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 using Optimization, OptimizationOptimJL
 
 d = Normal(0.0, 1.0)
 ConvolvedDistributions.quantile_by_optimization(d, 0.5, [0.0])
+
+# output
+
+0.0
 ```
 
 See also: [`cdf`](@ref)
@@ -82,7 +86,7 @@ Validates `p` and throws `ArgumentError` for an out-of-range or `NaN` `p`
 before building any guess; an override should preserve that behaviour.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))

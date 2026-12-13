@@ -142,4 +142,4 @@ maximum(abs, pdf.(thinned_numeric, ks) .- pdf.(Poisson(0.6), ks))
 # - A continuous summand under a count with mass at zero gives a point mass at zero: the CDF carries it and `pdf(d, 0)` returns it.
 # - The Bernoulli-thinning identities are the closed forms, and forcing the [`NumericSolver`](@ref) reproduces them to rounding.
 #
-# See also: [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions), [The product of two delays](@ref product-distributions), [Convolving a timeseries](@ref timeseries-convolution).
+# See also: [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions), [The product of two delays](@ref product-distributions).

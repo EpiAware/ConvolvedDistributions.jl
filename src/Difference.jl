@@ -160,12 +160,16 @@ non-negative delay leaf (see [`Difference`](@ref)).
 - A [`Difference`](@ref) distribution of the signed gap `Z = X - Y`.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Difference of two delays; mean is the difference of the means (≈ 3)
 d = difference(Normal(5.0, 1.0), Normal(2.0, 1.0))
 mean(d)
+
+# output
+
+3.0
 ```
 
 # See also

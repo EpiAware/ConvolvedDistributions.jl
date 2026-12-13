@@ -142,4 +142,4 @@ maximum(abs, residual_df.residual)
 # - A [`Convolved`](@ref ConvolvedDistributions.Convolved) can be one side of a [`product`](@ref), so a multi-stage delay scales by an independent factor in one call.
 # - Forcing the [`NumericSolver`](@ref) on an analytic `LogNormal`-`LogNormal` pair reproduces the closed-form CDF to a few parts in a billion.
 #
-# See also: [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions), [Convolving a timeseries](@ref timeseries-convolution).
+# See also: [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions).
