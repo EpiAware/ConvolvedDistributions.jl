@@ -717,6 +717,17 @@ end
 # `Union{Float32, Float64}`; a `Dual`/tracked point keeps its own type.
 _quad_float(::Type{T}) where {T <: Real} = float(promote_type(T, Float64))
 
+# Element type the scalar quadrature answers in: the `Float64` Gauss nodes and
+# weights make every numeric result `Float64`, so a point and components that
+# are all `Float16`/`Float32` get their result narrowed back to that type.
+# Anything else (`Float64`, `Dual`, tracked reals, `BigFloat`) is unchanged.
+_comp_eltype(d::Convolved) = promote_type(map(_safe_partype, d.components)...)
+# `Difference`, `Product` and `Ratio` hold their two components as `x` and `y`.
+_comp_eltype(d) = promote_type(_safe_partype(d.x), _safe_partype(d.y))
+_quad_eltype(d, z::Real) = float(promote_type(typeof(z), _comp_eltype(d)))
+@inline _narrow(::Type{T}, v::Real) where {T <: Union{Float16, Float32}} = T(v)
+@inline _narrow(::Type, v) = v
+
 # Quantile-panelled integration honouring a `Convolved`-family distribution's
 # solver payload: the native `_panel_integrate` path for the default payload,
 # the custom per-panel `_panel_integrate_custom` path otherwise. Shared by
@@ -1022,6 +1033,10 @@ end
 # Dropping the F_C term loses the mass of C in the region where R is
 # already certain to be below x — wrong for bounded components (Uniform).
 function _convolved_numeric_cdf(d::Convolved, x::Real)
+    return _narrow(_quad_eltype(d, x), _convolved_numeric_cdf_impl(d, x))
+end
+
+function _convolved_numeric_cdf_impl(d::Convolved, x::Real)
     isnan(x) && return convert(_quad_float(typeof(x)), NaN)
     x <= minimum(d) && return zero(_quad_float(typeof(x)))
     x >= maximum(d) && return _occ_as(_quad_float(typeof(x)), occurrence_probability(d))
@@ -1060,6 +1075,10 @@ end
 # the natural window is the component support intersected with the range
 # where x - t lands in R's support.
 function _convolved_numeric_pdf(d::Convolved, x::Real)
+    return _narrow(_quad_eltype(d, x), _convolved_numeric_pdf_impl(d, x))
+end
+
+function _convolved_numeric_pdf_impl(d::Convolved, x::Real)
     isnan(x) && return convert(_quad_float(typeof(x)), NaN)
     (x <= minimum(d) || x >= maximum(d)) && return zero(_quad_float(typeof(x)))
 

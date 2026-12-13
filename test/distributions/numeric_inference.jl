@@ -10,10 +10,33 @@
         product(g, g3; method = NumericSolver()),
         ratio(g, g3; method = NumericSolver()),
     )
-    for d in ds, f in (cdf, logcdf, pdf, logpdf)
+    ds64 = (
+        convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.5); method = NumericSolver()),
+        difference(Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = NumericSolver()),
+        product(Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = NumericSolver()),
+        ratio(Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = NumericSolver()),
+    )
+    for (d, d64) in zip(ds, ds64), f in (cdf, logcdf, pdf, logpdf)
         @test (@inferred(f(d, 2.0f0)); true)
-        @test f(d, 2.0f0) isa Float64
+        # Float32 components and point give a Float32 result, matching the
+        # Float64 answer to single precision.
+        @test f(d, 2.0f0) isa Float32
+        @test f(d, 2.0f0) ≈ f(d64, 2.0) rtol = 1.0f-4
     end
+end
+
+@testitem "NumericSolver keeps Float64 and widens mixed Float32/Float64 to Float64" begin
+    using Distributions, Test
+
+    d64 = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.5); method = NumericSolver())
+    @test cdf(d64, 2.0) isa Float64
+    @test cdf(d64, 2.0f0) isa Float64
+
+    d32 = convolved(
+        Gamma(2.0f0, 1.0f0), LogNormal(0.5f0, 0.5f0); method = NumericSolver()
+    )
+    @test cdf(d32, 2.0) isa Float64
+    @test cdf(d32, 2.0f0) isa Float32
 end
 
 @testitem "NumericSolver ratio cdf at zero infers one type for Float32" begin
@@ -23,7 +46,7 @@ end
         Normal(0.0f0, 1.0f0), Normal(2.0f0, 0.5f0); method = NumericSolver()
     )
     @test (@inferred(cdf(d, 0.0f0)); true)
-    @test cdf(d, 0.0f0) isa Float64
+    @test cdf(d, 0.0f0) isa Float32
 end
 
 @testitem "Duck-typed components with only a cdf get a window quantile" begin
