@@ -445,6 +445,10 @@ end
 # branches of the denominator, each windowed against the numerator's
 # effective support (`_ratio_pdf_window`).
 function _ratio_numeric_pdf(d::Ratio, z::Real)
+    return _narrow(_quad_eltype(d, z), _ratio_numeric_pdf_impl(d, z))
+end
+
+function _ratio_numeric_pdf_impl(d::Ratio, z::Real)
     isnan(z) && return convert(_quad_float(typeof(z)), NaN)
     (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
     xlo, xhi = _ratio_x_window(d)
@@ -496,6 +500,10 @@ end
 # branch there, so F_Z(0) = F_X(0) P(Y > 0) + ccdf_X(0) P(Y < 0) exactly,
 # no quadrature needed.
 function _ratio_numeric_cdf(d::Ratio, z::Real)
+    return _narrow(_quad_eltype(d, z), _ratio_numeric_cdf_impl(d, z))
+end
+
+function _ratio_numeric_cdf_impl(d::Ratio, z::Real)
     isnan(z) && return convert(_quad_float(typeof(z)), NaN)
     z <= minimum(d) && return zero(_quad_float(typeof(z)))
     z >= maximum(d) && return one(_quad_float(typeof(z)))

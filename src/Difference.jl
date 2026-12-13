@@ -325,6 +325,10 @@ end
 # with Convolved) so a heavy-tailed Y cannot stretch the window away
 # from the integrand's mass (issue #49).
 function _difference_numeric_pdf(d::Difference, z::Real)
+    return _narrow(_quad_eltype(d, z), _difference_numeric_pdf_impl(d, z))
+end
+
+function _difference_numeric_pdf_impl(d::Difference, z::Real)
     isnan(z) && return convert(_quad_float(typeof(z)), NaN)
     (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
 
@@ -343,6 +347,10 @@ end
 #   F_Z(z) = P(X - Y ≤ z) = ∫ F_X(z + y) f_Y(y) dy   over y ∈ support(Y),
 # quantile-panelled on Y like the density above (issue #49).
 function _difference_numeric_cdf(d::Difference, z::Real)
+    return _narrow(_quad_eltype(d, z), _difference_numeric_cdf_impl(d, z))
+end
+
+function _difference_numeric_cdf_impl(d::Difference, z::Real)
     isnan(z) && return convert(_quad_float(typeof(z)), NaN)
     z <= minimum(d) && return zero(_quad_float(typeof(z)))
     z >= maximum(d) && return one(_quad_float(typeof(z)))
