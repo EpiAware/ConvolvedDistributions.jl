@@ -609,7 +609,7 @@ end
 function _product_numeric_cdf(d::Product, z::Real)
     isnan(z) && return convert(_quad_float(typeof(z)), NaN)
     z <= minimum(d) && return zero(_quad_float(typeof(z)))
-    z >= maximum(d) && return one(_quad_float(typeof(z)))
+    z >= maximum(d) && return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
 
     lower, upper = _product_cdf_window(d, z)
     base = cdf_ad_safe(d.y, upper)
@@ -670,7 +670,7 @@ end
 function _product_lattice_cdf(d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
 
     zi = floor(Int, Float64(primal(z)))
     ymax = maximum(d.y)
@@ -750,7 +750,7 @@ _product_mixed_pdf(::Nothing, d::Product, z::Real) = _product_numeric_pdf(d, z)
 function _product_mixed_cdf(::Val{1}, d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
     D = d.x
     t0, t1 = _mixed_positive_window(D)
     t1 < t0 && return zero(float(typeof(z)))
@@ -762,7 +762,7 @@ end
 function _product_mixed_cdf(::Val{2}, d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
     D = d.y
     t0, t1 = _mixed_positive_window(D)
     t1 < t0 && return zero(float(typeof(z)))
