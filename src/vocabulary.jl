@@ -113,3 +113,11 @@ get_dist(d::Convolved) = collect(d.components)
 get_dist(d::Difference) = [d.x, d.y]
 get_dist(d::Product) = [d.x, d.y]
 get_dist(d::Ratio) = [d.x, d.y]
+get_dist(d::Compound) = [d.count, d.summand]
+
+# A compound sum occurs when each of its `N` summands does, and `N = 0` counts
+# as occurring: ``E[q^N]``, the count's probability generating function at the
+# summand's occurrence probability `q`.
+function occurrence_probability(d::Compound)
+    return pgf(d.count, occurrence_probability(d.summand))
+end
