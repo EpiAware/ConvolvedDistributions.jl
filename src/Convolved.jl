@@ -507,7 +507,7 @@ end
         e isa ArgumentError ? nothing : rethrow()
     end
     q = if pd === nothing
-        _cdf_bracket_quantile(comp, p)
+        cdf_bracket_quantile(comp, p)
     else
         try
             float(quantile(pd, p))
@@ -515,13 +515,15 @@ end
             if e isa DomainError
                 NaN
             elseif e isa MethodError && e.f === quantile
-                _cdf_bracket_quantile(comp, p)
+                cdf_bracket_quantile(comp, p)
             else
                 rethrow()
             end
         end
     end
-    isfinite(q) && return q
+    # `q` is primal, so `Float64` here only widens `Float32`, matching the
+    # `Float64` sentinels below.
+    isfinite(q) && return Float64(q)
     # An extreme parameter a sampler proposes during warm-up -- e.g. a
     # Gamma shape of `1e32` -- can push the inversion past what
     # `SpecialFunctions`/`StatsFuns` can compute, raising a `DomainError`
@@ -537,58 +539,6 @@ end
     # finite, so a sampler can reject the proposal on its own terms
     # instead of the chain ending outright.
     return p < 0.5 ? -1.0e100 : 1.0e100
-end
-
-# Quantile of a component that exposes only `cdf` (and optionally
-# `minimum`/`maximum`): double a step out from an anchor until the `cdf`
-# crosses `p`, then bisect. The window only needs a bound on the right side
-# of the distribution, so 60 halvings (far below `Float64` resolution of the
-# bracket) are ample. Hand-rolled rather than a root-finding dependency:
-# this is one short monotone search used only for integration windows, and
-# `cdf` values are AD-stripped with `primal` so the window stays a constant
-# on every backend.
-function _support_bound(f, comp, default)
-    # `Base.minimum`/`maximum` exist for any iterable, so `applicable` cannot
-    # tell a missing support method from a present one.
-    return try
-        float(primal(f(comp)))
-    catch e
-        e isa MethodError ? default : rethrow()
-    end
-end
-
-function _cdf_bracket_quantile(comp, p::Real)
-    lo = _support_bound(minimum, comp, -Inf)
-    hi = _support_bound(maximum, comp, Inf)
-    F(x) = float(primal(cdf(comp, x)))
-    anchor = isfinite(lo) ? lo : (isfinite(hi) ? hi : 0.0)
-    if isfinite(lo) && isfinite(hi)
-        a, b = lo, hi
-    else
-        # Walk outward from the anchor in the direction `p` lies.
-        dir = isfinite(lo) ? 1.0 : (isfinite(hi) ? -1.0 : (F(anchor) < p ? 1.0 : -1.0))
-        step = 1.0
-        prev = anchor
-        x = anchor + dir * step
-        for _ in 1:1024
-            if dir > 0 ? F(x) >= p : F(x) <= p
-                break
-            end
-            prev = x
-            step *= 2
-            x = anchor + dir * step
-        end
-        a, b = dir > 0 ? (prev, x) : (x, prev)
-    end
-    for _ in 1:60
-        mid = (a + b) / 2
-        if F(mid) < p
-            a = mid
-        else
-            b = mid
-        end
-    end
-    return (a + b) / 2
 end
 
 # Composite window quantile for a `Convolved` component (issue #45). A
@@ -879,7 +829,7 @@ end
 function _pdf_point_window(last_comp, rest, x::Real)
     lower = _max2(minimum(last_comp), x - maximum(rest))
     upper = _min2(maximum(last_comp), x - minimum(rest))
-    upper <= lower && return (lower, lower)
+    upper <= lower && return (lower + 0.0, lower + 0.0)
     return _finite_window(last_comp, lower, upper)
 end
 
@@ -905,7 +855,7 @@ function _cdf_point_window(last_comp, rest, x::Real)
     # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
         _empty_cdf_zero(last_comp, cut, x)
-    upper <= lower && return lower, lower, saturated
+    upper <= lower && return lower + 0.0, lower + 0.0, saturated
     lower, upper = _finite_window(last_comp, lower, upper)
     return lower, upper, saturated
 end
@@ -1030,7 +980,11 @@ function _convolved_numeric_cdf(d::Convolved, x::Real)
     # components (Uniform).
     lower, upper, saturated = _cdf_point_window(last_comp, rest, x)
 
-    upper <= lower && return clamp(saturated, zero(saturated), one(saturated))
+    if upper <= lower
+        # `+ zero(...)` widens a `Float32` constant to the quadrature type.
+        sat = saturated + zero(_quad_float(typeof(x)))
+        return clamp(sat, zero(sat), one(sat))
+    end
 
     result = _native_quadrature(d) ?
         saturated + _convolved_quadrature(

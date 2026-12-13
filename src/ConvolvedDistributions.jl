@@ -76,7 +76,7 @@ using LogExpFunctions: log1mexp, logsubexp
 # the analytic gamma-CDF derivative rules on every supported backend).
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
-    logccdf_ad_safe
+    logccdf_ad_safe, cdf_bracket_quantile
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
