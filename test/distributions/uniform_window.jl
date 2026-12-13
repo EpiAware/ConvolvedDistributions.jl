@@ -770,6 +770,26 @@ end
         @test isfinite(logccdf(d_ll, 3.0))
     end
 
+    # The LogLogistic survival stays accurate deep in the upper tail, where
+    # the CDF rounds to one: S(u) ~ (a / u)^b there, so the window average is
+    # a / (w (b - 1)) times the difference of the powers.
+    a_ll, b_ll, w_ll = 2.0, 3.0, 2.0
+    d_tail = convolved(LogLogistic(a_ll, b_ll), Uniform(0.0, w_ll))
+    for x in (2.0e4, 2.0e8)
+        ref = a_ll^b_ll / (w_ll * (b_ll - 1)) *
+            ((x - w_ll)^(1 - b_ll) - x^(1 - b_ll))
+        @test ccdf(d_tail, x) ≈ ref rtol = 1.0e-6
+        @test logccdf(d_tail, x) ≈ log(ref) atol = 1.0e-6
+    end
+
+    # The public closures reject a shape with no finite mean.
+    @test_throws DomainError ConvolvedDistributions.partial_expectation(
+        LogLogistic(2.0, 1.0)
+    )
+    @test_throws DomainError ConvolvedDistributions.upper_partial_expectation(
+        LogLogistic(2.0, 0.8)
+    )
+
     # Pareto with alpha <= 1 has finite CDF/K1 closed form for all alpha > 0,
     # and infinite upper partial expectation so ccdf must avoid Inf - Inf = NaN.
     for alpha in (0.5, 1.0)
