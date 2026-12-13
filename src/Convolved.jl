@@ -518,7 +518,11 @@ end
 # method lookup (`which`, about 20 microseconds) cannot run inside a generated
 # function, so the answer is cached per type pair and refreshed when the world
 # counter moves, so a `quantile` method defined later is still seen. The
-# cached read is a few tens of nanoseconds and allocation free.
+# cached read is a few tens of nanoseconds and allocation free. Reads and
+# writes of the cache take `_OWN_QUANTILE_LOCK`, so concurrent callers are
+# safe. It is only called from `_window_quantile`, which every AD backend
+# treats as non-differentiable (ChainRulesCore `@non_differentiable`, Enzyme
+# `inactive`, Mooncake `@zero_derivative`), so no backend traces into it.
 const _OWN_QUANTILE_CACHE = Dict{Tuple{DataType, DataType}, Tuple{UInt, Bool}}()
 const _OWN_QUANTILE_LOCK = ReentrantLock()
 
