@@ -103,6 +103,7 @@ const TUTORIALS = [
     "Convolving distributions" => "convolving-distributions.md",
     "The difference of two delays" => "difference-distributions.md",
     "The product of two delays" => "product-distributions.md",
+    "The ratio of two delays" => "ratio-distributions.md",
 ]
 
 const HOW_TO_GUIDES = [
