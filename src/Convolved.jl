@@ -489,10 +489,28 @@ end
 # discrete lattice fold, the same class of union `_min2`/`_max2` guards
 # against.
 @noinline function _window_quantile(comp, p::Real)
-    q = try
-        float(quantile(primal_distribution(comp), p))
+    # A duck-typed component with no `params` cannot be rebuilt on primal
+    # parameters, and one with no `quantile` method cannot be inverted
+    # directly; both bracket the quantile through `cdf` instead.
+    pd = try
+        primal_distribution(comp)
     catch e
-        e isa DomainError ? NaN : rethrow()
+        e isa ArgumentError ? nothing : rethrow()
+    end
+    q = if pd === nothing
+        _cdf_bracket_quantile(comp, p)
+    else
+        try
+            float(quantile(pd, p))
+        catch e
+            if e isa DomainError
+                NaN
+            elseif e isa MethodError && e.f === quantile
+                _cdf_bracket_quantile(comp, p)
+            else
+                rethrow()
+            end
+        end
     end
     isfinite(q) && return q
     # An extreme parameter a sampler proposes during warm-up -- e.g. a
@@ -510,6 +528,58 @@ end
     # finite, so a sampler can reject the proposal on its own terms
     # instead of the chain ending outright.
     return p < 0.5 ? -1.0e100 : 1.0e100
+end
+
+# Quantile of a component that exposes only `cdf` (and optionally
+# `minimum`/`maximum`): double a step out from an anchor until the `cdf`
+# crosses `p`, then bisect. The window only needs a bound on the right side
+# of the distribution, so 60 halvings (far below `Float64` resolution of the
+# bracket) are ample. Hand-rolled rather than a root-finding dependency:
+# this is one short monotone search used only for integration windows, and
+# `cdf` values are AD-stripped with `primal` so the window stays a constant
+# on every backend.
+function _support_bound(f, comp, default)
+    # `Base.minimum`/`maximum` exist for any iterable, so `applicable` cannot
+    # tell a missing support method from a present one.
+    return try
+        float(primal(f(comp)))
+    catch e
+        e isa MethodError ? default : rethrow()
+    end
+end
+
+function _cdf_bracket_quantile(comp, p::Real)
+    lo = _support_bound(minimum, comp, -Inf)
+    hi = _support_bound(maximum, comp, Inf)
+    F(x) = float(primal(cdf(comp, x)))
+    anchor = isfinite(lo) ? lo : (isfinite(hi) ? hi : 0.0)
+    if isfinite(lo) && isfinite(hi)
+        a, b = lo, hi
+    else
+        # Walk outward from the anchor in the direction `p` lies.
+        dir = isfinite(lo) ? 1.0 : (isfinite(hi) ? -1.0 : (F(anchor) < p ? 1.0 : -1.0))
+        step = 1.0
+        prev = anchor
+        x = anchor + dir * step
+        for _ in 1:1024
+            if dir > 0 ? F(x) >= p : F(x) <= p
+                break
+            end
+            prev = x
+            step *= 2
+            x = anchor + dir * step
+        end
+        a, b = dir > 0 ? (prev, x) : (x, prev)
+    end
+    for _ in 1:60
+        mid = (a + b) / 2
+        if F(mid) < p
+            a = mid
+        else
+            b = mid
+        end
+    end
+    return (a + b) / 2
 end
 
 # Composite window quantile for a `Convolved` component (issue #45). A
@@ -544,8 +614,11 @@ end
 # computed on AD-stripped params (`_window_quantile`) so the window stays
 # a non-differentiated constant across every AD backend.
 function _finite_window(last_comp, lower::Real, upper::Real)
-    lo = isfinite(lower) ? lower : _window_quantile(last_comp, _CONVOLVED_TAIL)
-    hi = isfinite(upper) ? upper :
+    # `+ 0.0` widens a `Float32` bound to the `Float64` the quantile bound
+    # always is, so the ternaries infer one type.
+    lo = isfinite(lower) ? lower + 0.0 :
+        _window_quantile(last_comp, _CONVOLVED_TAIL)
+    hi = isfinite(upper) ? upper + 0.0 :
         _window_quantile(last_comp, 1 - _CONVOLVED_TAIL)
     return lo, hi
 end
@@ -625,6 +698,13 @@ function _panel_integrate_custom(solver, f::F, lo, hi, comp) where {F}
     acc += integrate(solver, f, last(breaks), hi)
     return acc
 end
+
+# Result type of the numeric quadrature at a point of type `T`: the Gauss
+# nodes and weights are `Float64`, so a `Float16`/`Float32` point widens to
+# `Float64`. The early returns (NaN, outside the support, empty window) use
+# the same type so a numeric `cdf`/`pdf` infers one concrete type instead of
+# `Union{Float32, Float64}`; a `Dual`/tracked point keeps its own type.
+_quad_float(::Type{T}) where {T <: Real} = float(promote_type(T, Float64))
 
 # Quantile-panelled integration honouring a `Convolved`-family distribution's
 # solver payload: the native `_panel_integrate` path for the default payload,
@@ -794,6 +874,15 @@ function _pdf_point_window(last_comp, rest, x::Real)
     return _finite_window(last_comp, lower, upper)
 end
 
+# Zero for the empty `saturated` branch, typed as `cdf_ad_safe` itself
+# returns so both branches infer one type for `Float32` input. When
+# inference gives no concrete type (a duck component whose `cdf` return type
+# depends on its input), use the quadrature float type instead.
+@inline function _empty_cdf_zero(comp, cut, x)
+    T = Base.promote_op(cdf_ad_safe, typeof(comp), typeof(cut))
+    return isconcretetype(T) ? zero(T) : zero(_quad_float(typeof(x)))
+end
+
 # Per-point CDF integration window plus the saturated constant, shared by
 # the scalar and batched paths: F_R(x - t) = 1 below `cut = x - max(R)`,
 # so the mass of C below the cut is a constant term and the quadrature
@@ -803,8 +892,10 @@ function _cdf_point_window(last_comp, rest, x::Real)
     cut = x - maximum(rest)
     lower = _max2(cmin, cut)
     upper = _min2(maximum(last_comp), x - minimum(rest))
+    # The empty branch's zero takes the type `cdf_ad_safe` itself returns,
+    # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
-        zero(float(typeof(x)))
+        _empty_cdf_zero(last_comp, cut, x)
     upper <= lower && return lower, lower, saturated
     lower, upper = _finite_window(last_comp, lower, upper)
     return lower, upper, saturated
@@ -917,9 +1008,9 @@ end
 # Dropping the F_C term loses the mass of C in the region where R is
 # already certain to be below x — wrong for bounded components (Uniform).
 function _convolved_numeric_cdf(d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    x <= minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return one(float(typeof(x)))
+    isnan(x) && return convert(_quad_float(typeof(x)), NaN)
+    x <= minimum(d) && return zero(_quad_float(typeof(x)))
+    x >= maximum(d) && return one(_quad_float(typeof(x)))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
@@ -951,15 +1042,15 @@ end
 # the natural window is the component support intersected with the range
 # where x - t lands in R's support.
 function _convolved_numeric_pdf(d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    (x <= minimum(d) || x >= maximum(d)) && return zero(float(typeof(x)))
+    isnan(x) && return convert(_quad_float(typeof(x)), NaN)
+    (x <= minimum(d) || x >= maximum(d)) && return zero(_quad_float(typeof(x)))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
 
     lower, upper = _pdf_point_window(last_comp, rest, x)
 
-    upper <= lower && return zero(float(typeof(x)))
+    upper <= lower && return zero(_quad_float(typeof(x)))
 
     result = _native_quadrature(d) ?
         _convolved_quadrature(
@@ -1028,8 +1119,10 @@ function _convolved_lattice_cdf(d::Convolved, x::Real)
     cmin = minimum(last_comp)
     cut = x - maximum(rest)
     upper = _min2(maximum(last_comp), x - minimum(rest))
+    # The empty branch's zero takes the type `cdf_ad_safe` itself returns,
+    # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
-        zero(float(typeof(x)))
+        _empty_cdf_zero(last_comp, cut, x)
     lower, upper = _finite_window(last_comp, _max2(cmin, cut), upper)
 
     t0, t1 = cut > cmin ? _lattice_range_above(cut, upper) :

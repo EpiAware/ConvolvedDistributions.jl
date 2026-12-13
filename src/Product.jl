@@ -583,11 +583,11 @@ end
 # with Convolved) so a heavy-tailed Y cannot stretch the window away
 # from the integrand's mass (issue #49).
 function _product_numeric_pdf(d::Product, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(float(typeof(z)))
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
 
     lower, upper = _product_pdf_window(d, z)
-    upper <= lower && return zero(float(typeof(z)))
+    upper <= lower && return zero(_quad_float(typeof(z)))
 
     result = _solver_integrate(
         d,
@@ -607,9 +607,9 @@ end
 # Y like the density above (issue #49; a single fixed-node window
 # missed this CDF by ~1.4e-2 for a LogNormal(0, 1.5) multiplier).
 function _product_numeric_cdf(d::Product, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    z <= minimum(d) && return zero(_quad_float(typeof(z)))
+    z >= maximum(d) && return one(_quad_float(typeof(z)))
 
     lower, upper = _product_cdf_window(d, z)
     base = cdf_ad_safe(d.y, upper)
