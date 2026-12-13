@@ -140,8 +140,9 @@ include("Ratio.jl")
 include("Compound.jl")
 # Shared vocabulary (`get_dist`, `get_dist_recursive`,
 # `occurrence_probability`), with methods for the combination types above:
-# `get_dist` unwraps them to their components and `occurrence_probability` is
-# the product of the parts' occurrence probabilities.
+# `get_dist` unwraps them to their components, and `occurrence_probability` is
+# the product of the parts' occurrence probabilities (a `Compound` uses the
+# count's probability generating function at the summand's).
 include("vocabulary.jl")
 # Solver-method dispatch: the per-quantity generics `Convolved`,
 # `Difference`, `Product`, `Ratio`, and `Compound` call into (any number
