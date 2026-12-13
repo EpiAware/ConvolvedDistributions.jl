@@ -445,8 +445,8 @@ end
 # branches of the denominator, each windowed against the numerator's
 # effective support (`_ratio_pdf_window`).
 function _ratio_numeric_pdf(d::Ratio, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(float(typeof(z)))
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
     xlo, xhi = _ratio_x_window(d)
     neg, pos = _ratio_y_branches(d)
     integrand = y -> abs(y) * pdf_ad_safe(d.x, z * y) *
@@ -473,13 +473,17 @@ function _ratio_branch_cdf(d::Ratio, is_pos::Bool, a, b, z::Real, xlo, xhi)
     b <= a && return zero(T)
 
     lower, upper, sat_lo, sat_hi = _ratio_cdf_window(is_pos, a, b, z, xlo, xhi)
+    # A defective numerator saturates its kernel at its occurrence
+    # probability `occ_x`, not one; the `y < 0` kernel is `ccdf_X` minus the
+    # non-occurrence mass `1 - occ_x` (the event `X >= z y` needs `X` to occur).
+    occ_x = occurrence_probability(d.x)
     sat = sat_hi > sat_lo ?
-        cdf_ad_safe(d.y, sat_hi) - cdf_ad_safe(d.y, sat_lo) : zero(T)
+        occ_x * (cdf_ad_safe(d.y, sat_hi) - cdf_ad_safe(d.y, sat_lo)) : zero(T)
 
     upper <= lower && return sat
 
     kernel = is_pos ? (y -> cdf_ad_safe(d.x, z * y)) :
-        (y -> ccdf_ad_safe(d.x, z * y))
+        (y -> ccdf_ad_safe(d.x, z * y) - (1 - occ_x))
     y_near = abs(lower) <= abs(upper) ? lower : upper
     c = kernel(y_near)
     base = c * (cdf_ad_safe(d.y, upper) - cdf_ad_safe(d.y, lower))
@@ -496,22 +500,25 @@ end
 # branch there, so F_Z(0) = F_X(0) P(Y > 0) + ccdf_X(0) P(Y < 0) exactly,
 # no quadrature needed.
 function _ratio_numeric_cdf(d::Ratio, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    z <= minimum(d) && return zero(_quad_float(typeof(z)))
+    z >= maximum(d) && return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
 
     neg, pos = _ratio_y_branches(d)
 
     if iszero(z)
         fx0 = cdf_ad_safe(d.x, zero(z))
-        gx0 = ccdf_ad_safe(d.x, zero(z))
+        gx0 = ccdf_ad_safe(d.x, zero(z)) - (1 - occurrence_probability(d.x))
         pos_mass = pos[2] > pos[1] ?
             cdf_ad_safe(d.y, pos[2]) - cdf_ad_safe(d.y, pos[1]) :
             zero(fx0)
         neg_mass = neg[2] > neg[1] ?
             cdf_ad_safe(d.y, neg[2]) - cdf_ad_safe(d.y, neg[1]) :
             zero(fx0)
-        result = fx0 * pos_mass + gx0 * neg_mass
+        # `+ zero(...)` promotes to the quadrature branch's result type, so
+        # `Float32` components infer one type across both branches.
+        result = fx0 * pos_mass + gx0 * neg_mass +
+            zero(_quad_float(typeof(z)))
         return clamp(result, zero(result), one(result))
     end
 

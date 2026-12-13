@@ -74,6 +74,7 @@ using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     logccdf_ad_safe
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
+import Statistics        # `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
 
 # DocStringExtensions symbols for the @template conventions registered by
@@ -105,6 +106,7 @@ include("interface.jl")
 # the Product divisor fold. Type-agnostic, so it sits before the members
 # that use it.
 include("lattice.jl")
+include("cdf_bracket_quantile.jl")
 include("Convolved.jl")
 # Difference (Z = X - Y), the dual of Convolved. After Convolved.jl since it
 # reuses `_window_quantile` / `_CONVOLVED_TAIL` for the quadrature window
@@ -122,6 +124,11 @@ include("Product.jl")
 # `_panel_integrate`, and before solver_dispatch.jl since the `ratio_*`
 # generics there dispatch on the `Ratio` type itself.
 include("Ratio.jl")
+# Shared vocabulary (`get_dist`, `get_dist_recursive`,
+# `occurrence_probability`), with methods for the combination types above:
+# `get_dist` unwraps them to their components and `occurrence_probability` is
+# the product of the parts' occurrence probabilities.
+include("vocabulary.jl")
 # Solver-method dispatch: the per-quantity generics `Convolved`,
 # `Difference`, `Product`, and `Ratio` call into (any number of
 # components for `Convolved`, a fixed X/Y pair for the other three),

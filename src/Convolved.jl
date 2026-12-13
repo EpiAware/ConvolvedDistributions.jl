@@ -515,12 +515,86 @@ end
 # discrete lattice fold, the same class of union `_min2`/`_max2` guards
 # against.
 @noinline function _window_quantile(comp, p::Real)
+    # A component that is not a `UnivariateDistribution` is duck-typed. Without
+    # a `quantile` method of its own, a bare `quantile` call would reach
+    # `Statistics.quantile(itr, p)`, so bracket the quantile through `cdf`
+    # instead; otherwise invert through `quantile`, rebuilding on primal
+    # parameters when the duck type has `params`.
+    # A defective component's `cdf` levels off at its occurrence probability
+    # `q`, so the quantile of the law conditional on occurrence is where the
+    # `cdf` reaches `p * q`; without this the bracket never closes for large
+    # `p`, and a `quantile` above the mass may throw.
+    occ = primal(occurrence_probability(comp))
+    level = occ == 1 ? p : p * occ
+    _has_own_quantile(comp, p) ||
+        return _window_bound(cdf_bracket_quantile(comp, level), p)
+    pd = try
+        primal_distribution(comp)
+    catch e
+        e isa ArgumentError ? comp : rethrow()
+    end
     q = try
-        float(quantile(primal_distribution(comp), p))
+        float(quantile(pd, level))
     catch e
         e isa DomainError ? NaN : rethrow()
     end
-    isfinite(q) && return q
+    return _window_bound(q, p)
+end
+
+# Whether `quantile(comp, p)` resolves to a method other than the generic
+# `Statistics.quantile(itr, p)` fallback, which any duck type matches. The
+# method lookup (`which`, about 20 microseconds) cannot run inside a generated
+# function, so the answer is cached per type pair and refreshed when the world
+# counter moves, so a `quantile` method defined later is still seen. The
+# cached read is a few tens of nanoseconds and allocation free. Reads and
+# writes of the cache take `_OWN_QUANTILE_LOCK`, so concurrent callers are
+# safe. It is only called from `_window_quantile`, which every AD backend
+# treats as non-differentiable (ChainRulesCore `@non_differentiable`, Enzyme
+# `inactive`, Mooncake `@zero_derivative`), so no backend traces into it.
+const _OWN_QUANTILE_CACHE = Dict{Tuple{DataType, DataType}, Tuple{UInt, Bool}}()
+const _OWN_QUANTILE_LOCK = ReentrantLock()
+
+function _has_own_quantile(comp, p)::Bool
+    key = (typeof(comp), typeof(p))
+    world = Base.tls_world_age()
+    lock(_OWN_QUANTILE_LOCK)
+    hit = try
+        get(_OWN_QUANTILE_CACHE, key, nothing)
+    finally
+        unlock(_OWN_QUANTILE_LOCK)
+    end
+    hit !== nothing && hit[1] == world && return hit[2]
+    own = parentmodule(which(quantile, Tuple{key[1], key[2]})) !== Statistics
+    lock(_OWN_QUANTILE_LOCK)
+    try
+        _OWN_QUANTILE_CACHE[key] = (world, own)
+    finally
+        unlock(_OWN_QUANTILE_LOCK)
+    end
+    return own
+end
+
+@noinline function _window_quantile(comp::UnivariateDistribution, p::Real)
+    # A defective law reaches only its occurrence probability `q`, so the
+    # quantile of the law conditional on occurrence is where the defective
+    # `cdf` equals `p * q`. A level above `q` is never asked for (some
+    # defective laws throw above their mass), and defectiveness comes from
+    # `occurrence_probability`, not from catching an error.
+    occ = primal(occurrence_probability(comp))
+    level = occ == 1 ? p : p * occ
+    q = try
+        float(quantile(primal_distribution(comp), level))
+    catch e
+        e isa DomainError ? NaN : rethrow()
+    end
+    return _window_bound(q, p)
+end
+
+# Finite window bound from a primal quantile `q` at probability `p`.
+function _window_bound(q, p::Real)
+    # `q` is primal, so `Float64` here only widens `Float32`, matching the
+    # `Float64` sentinels below.
+    isfinite(q) && return Float64(q)
     # An extreme parameter a sampler proposes during warm-up -- e.g. a
     # Gamma shape of `1e32` -- can push the inversion past what
     # `SpecialFunctions`/`StatsFuns` can compute, raising a `DomainError`
@@ -570,8 +644,11 @@ end
 # computed on AD-stripped params (`_window_quantile`) so the window stays
 # a non-differentiated constant across every AD backend.
 function _finite_window(last_comp, lower::Real, upper::Real)
-    lo = isfinite(lower) ? lower : _window_quantile(last_comp, _CONVOLVED_TAIL)
-    hi = isfinite(upper) ? upper :
+    # `+ 0.0` widens a `Float32` bound to the `Float64` the quantile bound
+    # always is, so the ternaries infer one type.
+    lo = isfinite(lower) ? lower + 0.0 :
+        _window_quantile(last_comp, _CONVOLVED_TAIL)
+    hi = isfinite(upper) ? upper + 0.0 :
         _window_quantile(last_comp, 1 - _CONVOLVED_TAIL)
     return lo, hi
 end
@@ -651,6 +728,20 @@ function _panel_integrate_custom(solver, f::F, lo, hi, comp) where {F}
     acc += integrate(solver, f, last(breaks), hi)
     return acc
 end
+
+# `q` (an occurrence probability) as the working float type `T`: the mass a
+# defective law's cdf saturates at. A plain `Float64` is converted to `T` so
+# `Float32` routes keep one concrete type; an AD number (a defective
+# parameter carrying a `Dual`) is kept as it is, so the gradient survives.
+@inline _occ_as(::Type{T}, q::AbstractFloat) where {T <: AbstractFloat} = T(q)
+@inline _occ_as(::Type{T}, q::Real) where {T} = q * one(T)
+
+# Result type of the numeric quadrature at a point of type `T`: the Gauss
+# nodes and weights are `Float64`, so a `Float16`/`Float32` point widens to
+# `Float64`. The early returns (NaN, outside the support, empty window) use
+# the same type so a numeric `cdf`/`pdf` infers one concrete type instead of
+# `Union{Float32, Float64}`; a `Dual`/tracked point keeps its own type.
+_quad_float(::Type{T}) where {T <: Real} = float(promote_type(T, Float64))
 
 # Quantile-panelled integration honouring a `Convolved`-family distribution's
 # solver payload: the native `_panel_integrate` path for the default payload,
@@ -816,8 +907,17 @@ end
 function _pdf_point_window(last_comp, rest, x::Real)
     lower = _max2(minimum(last_comp), x - maximum(rest))
     upper = _min2(maximum(last_comp), x - minimum(rest))
-    upper <= lower && return (lower, lower)
+    upper <= lower && return (lower + 0.0, lower + 0.0)
     return _finite_window(last_comp, lower, upper)
+end
+
+# Zero for the empty `saturated` branch, typed as `cdf_ad_safe` itself
+# returns so both branches infer one type for `Float32` input. When
+# inference gives no concrete type (a duck component whose `cdf` return type
+# depends on its input), use the quadrature float type instead.
+@inline function _empty_cdf_zero(comp, cut, x)
+    T = Base.promote_op(cdf_ad_safe, typeof(comp), typeof(cut))
+    return isconcretetype(T) ? zero(T) : zero(_quad_float(typeof(x)))
 end
 
 # Per-point CDF integration window plus the saturated constant, shared by
@@ -829,9 +929,14 @@ function _cdf_point_window(last_comp, rest, x::Real)
     cut = x - maximum(rest)
     lower = _max2(cmin, cut)
     upper = _min2(maximum(last_comp), x - minimum(rest))
+    # The empty branch's zero takes the type `cdf_ad_safe` itself returns,
+    # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
-        zero(float(typeof(x)))
-    upper <= lower && return lower, lower, saturated
+        _empty_cdf_zero(last_comp, cut, x)
+    # Where `x - t` is past the support of `rest` the remaining sum has
+    # occurred with probability `occurrence_probability(rest)`, not one.
+    saturated *= _occ_as(typeof(saturated), occurrence_probability(rest))
+    upper <= lower && return lower + 0.0, lower + 0.0, saturated
     lower, upper = _finite_window(last_comp, lower, upper)
     return lower, upper, saturated
 end
@@ -943,9 +1048,9 @@ end
 # Dropping the F_C term loses the mass of C in the region where R is
 # already certain to be below x — wrong for bounded components (Uniform).
 function _convolved_numeric_cdf(d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    x <= minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return one(float(typeof(x)))
+    isnan(x) && return convert(_quad_float(typeof(x)), NaN)
+    x <= minimum(d) && return zero(_quad_float(typeof(x)))
+    x >= maximum(d) && return _occ_as(_quad_float(typeof(x)), occurrence_probability(d))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
@@ -956,7 +1061,11 @@ function _convolved_numeric_cdf(d::Convolved, x::Real)
     # components (Uniform).
     lower, upper, saturated = _cdf_point_window(last_comp, rest, x)
 
-    upper <= lower && return clamp(saturated, zero(saturated), one(saturated))
+    if upper <= lower
+        # `+ zero(...)` widens a `Float32` constant to the quadrature type.
+        sat = saturated + zero(_quad_float(typeof(x)))
+        return clamp(sat, zero(sat), one(sat))
+    end
 
     result = _native_quadrature(d) ?
         saturated + _convolved_quadrature(
@@ -977,15 +1086,15 @@ end
 # the natural window is the component support intersected with the range
 # where x - t lands in R's support.
 function _convolved_numeric_pdf(d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    (x <= minimum(d) || x >= maximum(d)) && return zero(float(typeof(x)))
+    isnan(x) && return convert(_quad_float(typeof(x)), NaN)
+    (x <= minimum(d) || x >= maximum(d)) && return zero(_quad_float(typeof(x)))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
 
     lower, upper = _pdf_point_window(last_comp, rest, x)
 
-    upper <= lower && return zero(float(typeof(x)))
+    upper <= lower && return zero(_quad_float(typeof(x)))
 
     result = _native_quadrature(d) ?
         _convolved_quadrature(
@@ -1046,7 +1155,7 @@ end
 function _convolved_lattice_cdf(d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return one(float(typeof(x)))
+    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
@@ -1054,8 +1163,11 @@ function _convolved_lattice_cdf(d::Convolved, x::Real)
     cmin = minimum(last_comp)
     cut = x - maximum(rest)
     upper = _min2(maximum(last_comp), x - minimum(rest))
+    # The empty branch's zero takes the type `cdf_ad_safe` itself returns,
+    # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
-        zero(float(typeof(x)))
+        _empty_cdf_zero(last_comp, cut, x)
+    saturated *= _occ_as(typeof(saturated), occurrence_probability(rest))
     lower, upper = _finite_window(last_comp, _max2(cmin, cut), upper)
 
     t0, t1 = cut > cmin ? _lattice_range_above(cut, upper) :
@@ -1159,7 +1271,7 @@ _convolved_mixed_pdf(::Nothing, d::Convolved, x::Real) = _convolved_numeric_pdf(
 function _convolved_mixed_cdf(::Val{1}, d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return one(float(typeof(x)))
+    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
     D, C = d.components
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     t1 < t0 && return zero(float(typeof(x)))
@@ -1171,7 +1283,7 @@ end
 function _convolved_mixed_cdf(::Val{2}, d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return one(float(typeof(x)))
+    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
     C, D = d.components
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     t1 < t0 && return zero(float(typeof(x)))
@@ -1370,7 +1482,7 @@ function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
         if xi <= dmin
             zero(Tr)
         elseif xi >= dmax
-            one(Tr)
+            _occ_as(Tr, occurrence_probability(d))
         else
             clamp(Tr(wi[3] + ri), zero(Tr), one(Tr))
         end
