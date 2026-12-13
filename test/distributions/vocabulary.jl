@@ -76,6 +76,7 @@ end
     x = Poisson(2.0)
     @test get_dist(compound(n, x)) == [n, x]
     @test get_dist_recursive(compound(n, truncated(x; upper = 5))) == [n, x]
+end
 
 @testitem "shared vocabulary unwraps a mixed-support product distribution" begin
     using Distributions, Test
