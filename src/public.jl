@@ -91,6 +91,9 @@ public pgf
 # forking the solve itself.
 public quantile_by_optimization, quantile_initial_guess
 
+# Quantile of a duck-typed component by bracketing and bisecting its `cdf`.
+public cdf_bracket_quantile
+
 # The AD-safe CDF/PDF-family hooks this package used to own
 # (`_cdf_ad_safe` and friends) now live in EpiAwareADTools.jl under
 # underscore-free names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,

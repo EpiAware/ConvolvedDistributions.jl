@@ -154,3 +154,25 @@ end
     Distributions.quantile(::BareQuantile, p::Real) = 10p
     @test _window_quantile(BareQuantile(), 0.3) ≈ 3.0
 end
+
+@testitem "cdf_bracket_quantile inverts a cdf for bounded and unbounded supports" begin
+    using Distributions, Test
+    using ConvolvedDistributions: cdf_bracket_quantile
+
+    # Both bounds finite, one bound finite (either side), neither finite.
+    for (d, ps) in (
+            (Uniform(1.0, 3.0), (0.0, 0.25, 0.5, 1.0)),
+            (Gamma(2.0, 1.5), (0.01, 0.5, 0.99)),
+            (Normal(-3.0, 2.0), (1.0e-6, 0.5, 1 - 1.0e-6)),
+            (truncated(Normal(0.0, 1.0), upper = 1.0), (0.1, 0.5, 0.9)),
+        ), p in ps
+        @test cdf_bracket_quantile(d, p) ≈ quantile(d, p) atol = 1.0e-8
+    end
+
+    @test_throws DomainError cdf_bracket_quantile(Normal(), 1.5)
+    @test_throws DomainError cdf_bracket_quantile(Normal(), -0.1)
+
+    # A missing `cdf` method is an error, not a silent bound.
+    struct NoCdf end
+    @test_throws MethodError cdf_bracket_quantile(NoCdf(), 0.5)
+end
