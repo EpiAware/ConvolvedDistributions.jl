@@ -715,6 +715,11 @@ end
         ("Uniform", Uniform(0.5, 2.5), (0.2, 0.8, 1.8, 3.0, 4.2)),
         ("InverseGamma(alpha>1)", InverseGamma(3.0, 2.0), (0.4, 1.0, 2.0, 4.0, 8.0)),
         ("Pareto(alpha>1)", Pareto(2.5, 1.0), (1.1, 1.5, 2.5, 4.0, 8.0)),
+        ("LogLogistic(beta>1)", LogLogistic(2.0, 3.0), (0.1, 1.0, 3.0, 8.0, 50.0)),
+        ("LogLogistic(beta near 1)", LogLogistic(3.0, 1.5), (0.1, 1.0, 3.0, 8.0, 50.0)),
+        # The inverse chi-squared with nu degrees of freedom is
+        # `InverseGamma(nu / 2, 1 / 2)`, so it takes the InverseGamma closed form.
+        ("InverseChisq(nu=6)", InverseGamma(3.0, 0.5), (0.05, 0.2, 0.5, 1.0, 3.0)),
     )
 
     for (name, delay, xs) in families
@@ -753,6 +758,17 @@ end
     @test evaluation_path(d_ig, cdf) === :numeric
     @test 0.0 < cdf(d_ig, 2.0) < 1.0
     @test 0.0 < ccdf(d_ig, 2.0) < 1.0
+
+    # LogLogistic with beta <= 1 has no finite mean, so it also falls back to
+    # numeric rather than building a Beta with a non-positive parameter.
+    for beta in (0.8, 1.0)
+        d_ll = convolved(LogLogistic(2.0, beta), Uniform(0.0, 2.0))
+        @test evaluation_path(d_ll, cdf) === :numeric
+        @test 0.0 < cdf(d_ll, 3.0) < 1.0
+        @test 0.0 < ccdf(d_ll, 3.0) < 1.0
+        @test isfinite(logcdf(d_ll, 3.0))
+        @test isfinite(logccdf(d_ll, 3.0))
+    end
 
     # Pareto with alpha <= 1 has finite CDF/K1 closed form for all alpha > 0,
     # and infinite upper partial expectation so ccdf must avoid Inf - Inf = NaN.
