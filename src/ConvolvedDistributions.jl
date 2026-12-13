@@ -57,7 +57,8 @@ using Distributions: Distributions, UnivariateDistribution,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
     DiscreteNonParametric, UnivariateMixture,
     Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
-    Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy, LogNormal,
+    Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy,
+    LogLogistic, LogNormal,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
     TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
     stdlogx, quantile, support, probs, partype
@@ -125,7 +126,9 @@ include("Product.jl")
 # generics there dispatch on the `Ratio` type itself.
 include("Ratio.jl")
 # Shared vocabulary (`get_dist`, `get_dist_recursive`,
-# `occurrence_probability`), with methods for the combination types above.
+# `occurrence_probability`), with methods for the combination types above:
+# `get_dist` unwraps them to their components and `occurrence_probability` is
+# the product of the parts' occurrence probabilities.
 include("vocabulary.jl")
 # Solver-method dispatch: the per-quantity generics `Convolved`,
 # `Difference`, `Product`, and `Ratio` call into (any number of

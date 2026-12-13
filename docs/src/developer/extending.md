@@ -211,6 +211,36 @@ test_component_interface(duck; x = 0.5, integration_slot = true,
 
 Where the family-member verifier `test_convolved_interface` in Verifying the new member above checks a *family member* (something subtyping `AbstractConvolvedDistribution`), `test_component_interface` checks a *component*, the leaf such a member folds over. `test_convolved_interface` verifies the member you build; `test_component_interface` verifies each leaf you pass it, before the first density computation ever runs.
 
+## Shared vocabulary
+
+This package owns three small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
+They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
+
+- `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped.
+  A wrapper over several distributions returns a vector of them.
+- `get_dist_recursive(d)` is the fixed point of `get_dist`: it unwraps one layer at a time, applying itself to each element when a layer unwraps to a vector.
+  Define `get_dist` for your wrapper only; `get_dist_recursive` follows.
+- `occurrence_probability(d)` is the probability that the event `d` describes ever occurs, in ``[0, 1]`` and equal to the limit of `cdf(d, x)` as `x` grows.
+  The fallback is `1.0` for a proper distribution.
+  Define a method for a type whose total mass can fall below one, for example a defective or censored distribution.
+
+The built-in members follow these rules.
+`get_dist` of a `Convolved`, `Difference`, `Product` or `Ratio` is the vector of its components.
+`occurrence_probability` of a combination is the product of its parts, because independent events combine only when every part occurs.
+A new family member that holds other distributions should add a `get_dist` method and, when its parts can be defective, an `occurrence_probability` method.
+
+```julia
+import ConvolvedDistributions
+
+struct Shifted{D}
+    inner::D
+    shift::Float64
+end
+ConvolvedDistributions.get_dist(d::Shifted) = d.inner
+ConvolvedDistributions.occurrence_probability(d::Shifted) =
+    ConvolvedDistributions.occurrence_probability(d.inner)
+```
+
 ## Checklist
 
 - [ ] Struct subtyping `AbstractConvolvedDistribution{Univariate, S}` with `S` DERIVED via `_components_support(...)` in the inner constructor (not hardcoded `Continuous`), and a validated inner constructor (throw an `ArgumentError` naming the restriction for out-of-scope components, as `Product` does for sign-crossing supports)
