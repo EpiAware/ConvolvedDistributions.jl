@@ -20,7 +20,6 @@ TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 
 [sources]
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "3b513740a74001a66cead9d62863bb1148445159"}
 ADFixtures = {path = "../ADFixtures"}
 ConvolvedDistributions = {path = "../.."}
 
@@ -29,7 +28,7 @@ ADTypes = "1.24.0"
 DifferentiationInterface = "0.7.21"
 DifferentiationInterfaceTest = "0.11.0"
 Enzyme = "0.13.199"
-EpiAwareADTools = "0.2.6"
+EpiAwareADTools = "0.2.4"
 EpiAwarePackageTools = "0.5.3"
 ForwardDiff = "1.4.5"
 Integrals = "5.5.0"
