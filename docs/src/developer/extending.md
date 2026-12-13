@@ -223,6 +223,7 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
 - `occurrence_probability(d)` is the probability that the event `d` describes ever occurs, in ``[0, 1]`` and equal to the limit of `cdf(d, x)` as `x` grows.
   The fallback is `1.0` for a proper distribution.
   Define a method for a type whose total mass can fall below one, for example a defective or censored distribution.
+  A defective law's `cdf` is its proper `cdf` scaled by that probability `p`, so `cdf(d, Inf) == p`; the window and quadrature code relies on this.
 
 The built-in members follow these rules.
 `get_dist` of a `Convolved`, `Difference`, `Product` or `Ratio` is the vector of its components.
