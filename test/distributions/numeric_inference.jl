@@ -136,3 +136,21 @@ end
         @test cdf(d, x) ≈ cdf(ref, x) rtol = 1.0e-6
     end
 end
+
+@testitem "A duck type with its own quantile inverts through it, without a cdf" begin
+    using Distributions, Test
+    import ConvolvedDistributions: _window_quantile
+
+    struct QuantileOnly{T}
+        rate::T
+    end
+    Distributions.params(d::QuantileOnly) = (d.rate,)
+    Distributions.quantile(d::QuantileOnly, p::Real) = -log1p(-p) / d.rate
+
+    @test _window_quantile(QuantileOnly(0.5), 0.9) ≈ quantile(Exponential(2.0), 0.9)
+
+    # No `params` either: the duck type is used directly.
+    struct BareQuantile end
+    Distributions.quantile(::BareQuantile, p::Real) = 10p
+    @test _window_quantile(BareQuantile(), 0.3) ≈ 3.0
+end

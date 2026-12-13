@@ -489,11 +489,31 @@ end
 # discrete lattice fold, the same class of union `_min2`/`_max2` guards
 # against.
 @noinline function _window_quantile(comp, p::Real)
-    # A component that is not a `UnivariateDistribution` is duck-typed: it
-    # promises no `quantile` (a bare `quantile` call would hit
-    # `Statistics.quantile(itr, p)`) and need not have `params`, so bracket
-    # the quantile through `cdf`.
-    return _window_bound(cdf_bracket_quantile(comp, p), p)
+    # A component that is not a `UnivariateDistribution` is duck-typed. Without
+    # a `quantile` method of its own, a bare `quantile` call would reach
+    # `Statistics.quantile(itr, p)`, so bracket the quantile through `cdf`
+    # instead; otherwise invert through `quantile`, rebuilding on primal
+    # parameters when the duck type has `params`.
+    _has_own_quantile(comp, p) ||
+        return _window_bound(cdf_bracket_quantile(comp, p), p)
+    pd = try
+        primal_distribution(comp)
+    catch e
+        e isa ArgumentError ? comp : rethrow()
+    end
+    q = try
+        float(quantile(pd, p))
+    catch e
+        e isa DomainError ? NaN : rethrow()
+    end
+    return _window_bound(q, p)
+end
+
+# Whether `quantile(comp, p)` resolves to a method other than the generic
+# `Statistics.quantile(itr, p)` fallback, which any duck type matches.
+function _has_own_quantile(comp, p)
+    return parentmodule(which(quantile, Tuple{typeof(comp), typeof(p)})) !==
+        Statistics
 end
 
 @noinline function _window_quantile(comp::UnivariateDistribution, p::Real)
