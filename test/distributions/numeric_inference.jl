@@ -92,3 +92,17 @@ end
     q = _window_quantile(UnstableCdf(), 0.9)
     @test q ≈ quantile(Normal(1.0, 1.0), 0.9) atol = 1.0e-4
 end
+
+@testitem "NumericSolver Uniform + Gamma infer one type for Float32, both orders" begin
+    using Distributions, Test
+    using ConvolvedDistributions: Convolved
+
+    u = Uniform(1.0f0, 2.0f0)
+    g = Gamma(2.0f0, 1.5f0)
+    for comps in ((u, g), (g, u))
+        d = Convolved(comps; method = NumericSolver())
+        for f in (cdf, logcdf, pdf, logpdf), x in (2.5f0, 0.5f0, Inf32)
+            @test (@inferred(f(d, x)); true)
+        end
+    end
+end

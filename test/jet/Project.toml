@@ -1,11 +1,14 @@
 [deps]
+EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 EpiAwarePackageTools = "7aaea248-0d11-4a0d-a7dc-86da30abb951"
 JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 
 [sources]
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "3b513740a74001a66cead9d62863bb1148445159"}
 ConvolvedDistributions = {path = "../.."}
 
 [compat]
+EpiAwareADTools = "0.2.6"
 EpiAwarePackageTools = "0.5"
 JET = "0.11, 0.12, 0.13"
