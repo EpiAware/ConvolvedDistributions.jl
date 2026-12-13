@@ -538,7 +538,9 @@ end
             end
         end
     end
-    isfinite(q) && return q
+    # `q` is primal, so `Float64` here only widens `Float32`, matching the
+    # `Float64` sentinels below.
+    isfinite(q) && return Float64(q)
     # An extreme parameter a sampler proposes during warm-up -- e.g. a
     # Gamma shape of `1e32` -- can push the inversion past what
     # `SpecialFunctions`/`StatsFuns` can compute, raising a `DomainError`
@@ -896,7 +898,7 @@ end
 function _pdf_point_window(last_comp, rest, x::Real)
     lower = _max2(minimum(last_comp), x - maximum(rest))
     upper = _min2(maximum(last_comp), x - minimum(rest))
-    upper <= lower && return (lower, lower)
+    upper <= lower && return (lower + 0.0, lower + 0.0)
     return _finite_window(last_comp, lower, upper)
 end
 
@@ -922,7 +924,7 @@ function _cdf_point_window(last_comp, rest, x::Real)
     # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
         _empty_cdf_zero(last_comp, cut, x)
-    upper <= lower && return lower, lower, saturated
+    upper <= lower && return lower + 0.0, lower + 0.0, saturated
     lower, upper = _finite_window(last_comp, lower, upper)
     return lower, upper, saturated
 end
@@ -1047,7 +1049,11 @@ function _convolved_numeric_cdf(d::Convolved, x::Real)
     # components (Uniform).
     lower, upper, saturated = _cdf_point_window(last_comp, rest, x)
 
-    upper <= lower && return clamp(saturated, zero(saturated), one(saturated))
+    if upper <= lower
+        # `+ zero(...)` widens a `Float32` constant to the quadrature type.
+        sat = saturated + zero(_quad_float(typeof(x)))
+        return clamp(sat, zero(sat), one(sat))
+    end
 
     result = _native_quadrature(d) ?
         saturated + _convolved_quadrature(
