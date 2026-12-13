@@ -919,6 +919,37 @@ end
     @test ccdf(d_pos, 3.0) ≈ ccdf(ref, 3.0) rtol = 1.0e-6
     @test logcdf(d_pos, 3.0) ≈ logcdf(ref, 3.0) rtol = 1.0e-6
     @test logccdf(d_pos, 3.0) ≈ logccdf(ref, 3.0) rtol = 1.0e-6
+
+    # Unbounded continuous duck component in the integration slot hits
+    # `_window_quantile` for finite clamping; verify primal parity against
+    # `Exponential`.
+    struct DuckExponential
+        rate::Float64
+    end
+    Distributions.logpdf(d::DuckExponential, x::Real) =
+        x < 0 ? -Inf : log(d.rate) - d.rate * x
+    Distributions.pdf(d::DuckExponential, x::Real) =
+        x < 0 ? 0.0 : d.rate * exp(-d.rate * x)
+    Distributions.cdf(d::DuckExponential, x::Real) =
+        x <= 0 ? 0.0 : -expm1(-d.rate * x)
+    Distributions.ccdf(d::DuckExponential, x::Real) =
+        x <= 0 ? 1.0 : exp(-d.rate * x)
+    Distributions.logcdf(d::DuckExponential, x::Real) = log(cdf(d, x))
+    Distributions.logccdf(d::DuckExponential, x::Real) = x <= 0 ? 0.0 : -d.rate * x
+    Distributions.quantile(d::DuckExponential, p::Real) = -log1p(-p) / d.rate
+    Distributions.params(d::DuckExponential) = (d.rate,)
+    Distributions.minimum(::DuckExponential) = 0.0
+    Distributions.maximum(::DuckExponential) = Inf
+    Distributions.mean(d::DuckExponential) = 1 / d.rate
+    Distributions.var(d::DuckExponential) = 1 / d.rate^2
+    Base.eltype(::Type{DuckExponential}) = Float64
+
+    d_unbounded = convolved(Normal(0.5, 1.0), DuckExponential(1.5))
+    ref_unbounded = convolved(Normal(0.5, 1.0), Exponential(1.0 / 1.5))
+    @test pdf(d_unbounded, 2.5) ≈ pdf(ref_unbounded, 2.5) rtol = 1.0e-6
+    @test cdf(d_unbounded, 2.5) ≈ cdf(ref_unbounded, 2.5) rtol = 1.0e-6
+    @test logpdf(d_unbounded, 2.5) ≈ logpdf(ref_unbounded, 2.5) rtol = 1.0e-6
+    @test isfinite(ConvolvedDistributions._window_quantile(DuckExponential(1.5), 1.0e-8))
 end
 
 @testitem "test_component_interface separates required from optional" begin
@@ -1013,10 +1044,13 @@ end
         @test pdf(d, k) ≈ pdf(Poisson(5.0), k) rtol = 1.0e-10
     end
 
-    # The silent leaf types `Continuous` and is integrated by
-    # quadrature, which cannot see a comb of point masses.
-    d_silent = convolved(SilentDuckPoisson(), Poisson(2.0))
+    # The silent leaf types `Continuous`, so the pair would be integrated
+    # by quadrature, which cannot see the real `Poisson`'s comb of point
+    # masses: the public constructor refuses it rather than returning a
+    # density of zero.
+    d_silent = CD.Convolved((SilentDuckPoisson(), Poisson(2.0)))
     @test Distributions.value_support(typeof(d_silent)) === Continuous
+    @test_throws ArgumentError convolved(SilentDuckPoisson(), Poisson(2.0))
 
     # The verifier names the gap rather than leaving it to be found in
     # the answers.
@@ -1065,3 +1099,10 @@ end
 # through the component parameters) is covered by the multi-backend AD suite in
 # `test/ADFixtures`, which has the AD backends as dependencies; the main test
 # env does not.
+
+@testitem "convolve_series and delay_masses are removed from ConvolvedDistributions" begin
+    @test !isdefined(ConvolvedDistributions, :convolve_series)
+    @test !isdefined(ConvolvedDistributions, :delay_masses)
+    @test !isdefined(ConvolvedDistributions, :_accepts_kwargs)
+    @test !(:convolve_series in names(ConvolvedDistributions))
+end

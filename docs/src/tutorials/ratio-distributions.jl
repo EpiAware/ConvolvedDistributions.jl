@@ -147,4 +147,4 @@ maximum(abs, residual_df.residual)
 # - The `Gamma`/`Gamma` pair is exactly a scaled Beta-Prime, so its mean and CDF come from the closed form while the [`NumericSolver`](@ref) reproduces it.
 # - Forcing the [`NumericSolver`](@ref) on an analytic `Gamma`/`Gamma` pair reproduces the closed-form CDF to a few parts in ten billion.
 #
-# See also: [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions), [The product of two delays](@ref product-distributions), [Convolving a timeseries](@ref timeseries-convolution).
+# See also: [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions), [The product of two delays](@ref product-distributions).

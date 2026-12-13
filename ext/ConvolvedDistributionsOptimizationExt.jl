@@ -17,7 +17,7 @@ module ConvolvedDistributionsOptimizationExt
 # see #116 for a dedicated lattice-scan quantile.
 
 using ConvolvedDistributions: ConvolvedDistributions, Convolved, Difference,
-    Product, Ratio, NumericSolver, _validate_quantile_p
+    Product, Ratio, NumericSolver, FourierSolver, _validate_quantile_p
 import ConvolvedDistributions: quantile_by_optimization,
     quantile_initial_guess
 import Distributions
@@ -102,6 +102,12 @@ function ConvolvedDistributions.convolved_quantile(
     return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
 end
 
+function ConvolvedDistributions.convolved_quantile(
+        d::Convolved, components::Tuple, p::Real, method::FourierSolver
+    )
+    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
+end
+
 @doc "
 
 `NumericSolver` arm of [`difference_quantile`](@ref): invert the numeric
@@ -116,6 +122,12 @@ quantile and inverse-CDF sampler from the base `quantile`.
 "
 function ConvolvedDistributions.difference_quantile(
         d::Difference, components::Tuple, p::Real, method::NumericSolver
+    )
+    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
+end
+
+function ConvolvedDistributions.difference_quantile(
+        d::Difference, components::Tuple, p::Real, method::FourierSolver
     )
     return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
 end

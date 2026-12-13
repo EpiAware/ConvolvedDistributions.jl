@@ -10,7 +10,7 @@ algebraic combination can verify it against the
 code. Public but not exported.
 
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 using ConvolvedDistributions.TestUtils: test_convolved_interface
 

@@ -7,7 +7,7 @@
 # `Difference`, `Product`, and `Ratio` densities and CDFs on both the
 # analytic and the numeric Gauss-Legendre quadrature backends (scalar
 # broadcast vs the batched vector methods that share quadrature nodes
-# across evaluation points), the timeseries convolution, and `quantile`
+# across evaluation points) and `quantile`
 # via the Optimization extension. Groups follow the
 # CensoredDistributions.jl convention: `SUITE[<group>][<variant>][<operation>]`.
 
@@ -50,7 +50,7 @@ end
 
 for group in (
         "src/baseline.jl", "src/convolved.jl", "src/difference.jl",
-        "src/product.jl", "src/ratio.jl", "src/timeseries.jl",
+        "src/product.jl", "src/ratio.jl",
         "src/quantile.jl", "src/ad_gradients.jl",
     )
     _include_group(group)

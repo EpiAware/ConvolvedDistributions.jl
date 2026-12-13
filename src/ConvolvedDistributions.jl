@@ -13,10 +13,13 @@ function primitive `pgf`. Operates on any
 `Distributions.UnivariateDistribution`; no censoring. A combination whose
 components are all integer-lattice discrete distributions is itself
 discrete and evaluates exactly (an integer-lattice fold replaces
-quadrature; see [`is_exact`](@ref)).
+quadrature; see [`is_exact`](@ref)), and a finite-support
+`DiscreteNonParametric` component (a discretised delay on any grid)
+combines exactly in closed form with another such component or with a
+continuous one.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Sum of two independent delays
@@ -34,6 +37,10 @@ mean(w)
 # A rate: an independent count over an independent exposure time
 r = ratio(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
 mean(r)
+
+# output
+
+3.0
 ```
 """
 module ConvolvedDistributions
@@ -47,11 +54,12 @@ import Base: minimum, maximum
 
 # Types, constructors, and helpers used without method extension.
 using Distributions: Distributions, UnivariateDistribution,
-    DiscreteUnivariateDistribution, DiscreteNonParametric,
-    Continuous, Discrete, BetaPrime, Cauchy, Chisq,
-    Exponential, FDist, Gamma, LogNormal, Normal, Poisson,
-    Bernoulli, Binomial, Geometric, NegativeBinomial,
-    Uniform, Weibull, succprob, scale, shape, meanlogx,
+    DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
+    DiscreteNonParametric, UnivariateMixture,
+    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
+    Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy, LogNormal,
+    Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
+    TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
     stdlogx, quantile, support, probs, partype
 
 using LogExpFunctions: log1mexp, logsubexp
@@ -82,11 +90,10 @@ include("docstrings.jl")
 # multiplicative product constructor (`Product` itself is public, not
 # exported, to avoid clashing with Distributions' deprecated `Product`),
 # and the quotient ratio constructor.
-export convolved, convolve_series, Difference, difference, product,
-    Ratio, ratio
+export convolved, Difference, difference, product, Ratio, ratio
 
 # Solver methods for choosing the analytic-vs-numeric backend.
-export AnalyticalSolver, NumericSolver
+export AnalyticalSolver, NumericSolver, FourierSolver
 
 include("integration.jl")
 include("solvers.jl")
@@ -122,17 +129,20 @@ include("Ratio.jl")
 # Difference.jl, Product.jl, and Ratio.jl, whose numeric quadrature
 # helpers and structs the `NumericSolver` arms reuse.
 include("solver_dispatch.jl")
+include("fourier.jl")
+include("tilted_window.jl")
 include("uniform_window.jl")
+# Exact closed forms for finite-support discrete components
+# (`DiscreteNonParametric`): two atom sets collapse to one, and an atom
+# set next to a continuous component is a finite mixture of shifted or
+# scaled copies. After solver_dispatch.jl, whose `*_pair` hooks these
+# are methods of.
+include("discrete_nonparametric.jl")
 # The probability generating function primitive (#90): closed forms for
 # the standard count families, a truncated-series fallback for any other
 # `DiscreteUnivariateDistribution`, and the structural `Convolved` product.
 # After Convolved.jl since the structural method dispatches on `Convolved`.
 include("pgf.jl")
-# The timeseries form `convolve_series`: a numeric series convolved with
-# a delay PMF on the unit lag grid — direct for a discrete delay, via a
-# caller-supplied PMF (e.g. from CensoredDistributions.jl) for a
-# continuous one (#6, #31, #68).
-include("convolve_with_vector.jl")
 
 # Public stub for the shared numeric quantile inversion (#112); the
 # method itself lives in the ConvolvedDistributionsOptimizationExt

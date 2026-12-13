@@ -1,8 +1,8 @@
 module ConvolvedDistributionsMooncakeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
-    _accepts_kwargs, AbstractSolverMethod, _resolve_closed_form
-using Distributions: UnivariateDistribution
+    AbstractSolverMethod, _resolve_closed_form,
+    _check_atoms_visible, AbstractConvolvedDistribution
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -24,11 +24,13 @@ using Mooncake: Mooncake
 # forward `Difference` whose subtrahend is the differentiated,
 # unbounded-above integration component (its upper window bound is always
 # a quantile of that component) returning a `NaN` on Mooncake forward.
-# This also hardens the `Convolved` numeric path. The gamma-CDF
+# This also hardens the `Convolved` numeric path; the `Any` first
+# slot matches `_lattice_quantile` below so duck-typed components (not
+# subtyping `UnivariateDistribution`) are shielded too. The gamma-CDF
 # `@from_chainrules` lift that used to live here now ships in
 # EpiAwareADTools' Mooncake extension.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_window_quantile), UnivariateDistribution, Real,
+    typeof(_window_quantile), Any, Real,
 }
 
 # `_lattice_quantile` returns an `Int` lattice point via a summation
@@ -41,14 +43,6 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_lattice_quantile), Any, Real,
 }
 
-# `_accepts_kwargs` asks the method table whether a delay's
-# `convolve_series` declares a keyword. The answer depends only on
-# argument types, and the lookup underneath is the same reflection
-# primitive Mooncake cannot trace, so shield it too.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_accepts_kwargs), Any, Any, Any,
-}
-
 # `_resolve_closed_form(components, method)` answers, once at
 # construction, which quantities resolve to a closed form for
 # `components`. It probes method availability with `which()` (a pure
@@ -59,6 +53,15 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # Mark it zero-derivative so construction stays off the tape.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_resolve_closed_form), Tuple, AbstractSolverMethod,
+}
+
+# `_check_atoms_visible(d)` is a construction-time guard that either
+# throws or returns `nothing`; the residual scan behind it folds
+# component pairs into tuples of varying type, which the reverse pass
+# would otherwise have to reconcile across a type-unstable loop. No
+# value flows out of it, so it carries no derivative.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_atoms_visible), AbstractConvolvedDistribution,
 }
 
 end
