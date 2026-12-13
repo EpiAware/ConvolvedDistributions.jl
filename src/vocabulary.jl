@@ -35,7 +35,8 @@ The fallback returns `d` unchanged, so an unwrapped distribution is its own
 wrapped distribution.
 Methods for the `Distributions` wrappers live here: a `Truncated` returns its
 `untruncated` distribution, a `Censored` its `uncensored` distribution, and a
-`Product` the vector of its component distributions.
+`Product` or vector-valued `product_distribution` of univariate distributions the
+vector of its component distributions.
 Wrapper packages add a method for their own types only.
 The combination types of this package unwrap to their components, so
 `get_dist_recursive` of a `Convolved` is the vector of its innermost components.
@@ -59,6 +60,7 @@ get_dist(d) = d
 get_dist(d::Distributions.Truncated) = d.untruncated
 get_dist(d::Distributions.Censored) = d.uncensored
 get_dist(d::Distributions.Product) = collect(d.v)
+get_dist(d::Distributions.ProductDistribution{1, 0}) = collect(d.dists)
 
 @doc raw"""
     get_dist_recursive(d)
