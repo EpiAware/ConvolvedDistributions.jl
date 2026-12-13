@@ -531,7 +531,7 @@ end
         catch e
             if e isa DomainError
                 NaN
-            elseif e isa MethodError
+            elseif e isa MethodError && e.f === quantile
                 _cdf_bracket_quantile(comp, p)
             else
                 rethrow()
@@ -640,8 +640,11 @@ end
 # computed on AD-stripped params (`_window_quantile`) so the window stays
 # a non-differentiated constant across every AD backend.
 function _finite_window(last_comp, lower::Real, upper::Real)
-    lo = isfinite(lower) ? lower : _window_quantile(last_comp, _CONVOLVED_TAIL)
-    hi = isfinite(upper) ? upper :
+    # `+ 0.0` widens a `Float32` bound to the `Float64` the quantile bound
+    # always is, so the ternaries infer one type.
+    lo = isfinite(lower) ? lower + 0.0 :
+        _window_quantile(last_comp, _CONVOLVED_TAIL)
+    hi = isfinite(upper) ? upper + 0.0 :
         _window_quantile(last_comp, 1 - _CONVOLVED_TAIL)
     return lo, hi
 end
@@ -722,17 +725,17 @@ function _panel_integrate_custom(solver, f::F, lo, hi, comp) where {F}
     return acc
 end
 
-# Quantile-panelled integration honouring a `Convolved`-family distribution's
-# solver payload: the native `_panel_integrate` path for the default payload,
-# the custom per-panel `_panel_integrate_custom` path otherwise. Shared by
-# `Convolved`, `Difference`, `Product`, and `Ratio` numeric quadrature.
 # Result type of the numeric quadrature at a point of type `T`: the Gauss
 # nodes and weights are `Float64`, so a `Float16`/`Float32` point widens to
 # `Float64`. The early returns (NaN, outside the support, empty window) use
 # the same type so a numeric `cdf`/`pdf` infers one concrete type instead of
-# `Union{Float32, Float64}`; a `Dual`/tracked point is unchanged.
+# `Union{Float32, Float64}`; a `Dual`/tracked point keeps its own type.
 _quad_float(::Type{T}) where {T <: Real} = float(promote_type(T, Float64))
 
+# Quantile-panelled integration honouring a `Convolved`-family distribution's
+# solver payload: the native `_panel_integrate` path for the default payload,
+# the custom per-panel `_panel_integrate_custom` path otherwise. Shared by
+# `Convolved`, `Difference`, `Product`, and `Ratio` numeric quadrature.
 function _solver_integrate(d, f::F, lo, hi, comp) where {F}
     return _native_quadrature(d) ?
         _panel_integrate(f, lo, hi, comp) :
@@ -897,6 +900,15 @@ function _pdf_point_window(last_comp, rest, x::Real)
     return _finite_window(last_comp, lower, upper)
 end
 
+# Zero for the empty `saturated` branch, typed as `cdf_ad_safe` itself
+# returns so both branches infer one type for `Float32` input. When
+# inference gives no concrete type (a duck component whose `cdf` return type
+# depends on its input), use the quadrature float type instead.
+@inline function _empty_cdf_zero(comp, cut, x)
+    T = Base.promote_op(cdf_ad_safe, typeof(comp), typeof(cut))
+    return isconcretetype(T) ? zero(T) : zero(_quad_float(typeof(x)))
+end
+
 # Per-point CDF integration window plus the saturated constant, shared by
 # the scalar and batched paths: F_R(x - t) = 1 below `cut = x - max(R)`,
 # so the mass of C below the cut is a constant term and the quadrature
@@ -909,7 +921,7 @@ function _cdf_point_window(last_comp, rest, x::Real)
     # The empty branch's zero takes the type `cdf_ad_safe` itself returns,
     # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
-        zero(Base.promote_op(cdf_ad_safe, typeof(last_comp), typeof(cut)))
+        _empty_cdf_zero(last_comp, cut, x)
     upper <= lower && return lower, lower, saturated
     lower, upper = _finite_window(last_comp, lower, upper)
     return lower, upper, saturated
@@ -1136,7 +1148,7 @@ function _convolved_lattice_cdf(d::Convolved, x::Real)
     # The empty branch's zero takes the type `cdf_ad_safe` itself returns,
     # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
-        zero(Base.promote_op(cdf_ad_safe, typeof(last_comp), typeof(cut)))
+        _empty_cdf_zero(last_comp, cut, x)
     lower, upper = _finite_window(last_comp, _max2(cmin, cut), upper)
 
     t0, t1 = cut > cmin ? _lattice_range_above(cut, upper) :

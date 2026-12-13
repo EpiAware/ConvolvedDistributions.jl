@@ -51,3 +51,44 @@ end
             quantile(Normal(3.0, 2.0), p) rtol = 1.0e-8
     end
 end
+
+@testitem "Duck-typed components work inside a numeric convolved" begin
+    using Distributions, Test
+
+    struct CdfPdfGamma
+        d::Gamma{Float64}
+    end
+    Distributions.cdf(x::CdfPdfGamma, t::Real) = cdf(x.d, t)
+    Distributions.pdf(x::CdfPdfGamma, t::Real) = pdf(x.d, t)
+    Distributions.logpdf(x::CdfPdfGamma, t::Real) = logpdf(x.d, t)
+    Base.minimum(::CdfPdfGamma) = 0.0
+    Base.maximum(::CdfPdfGamma) = Inf
+
+    real_g = Gamma(2.0, 1.0)
+    duck_g = CdfPdfGamma(real_g)
+    other = LogNormal(0.5, 0.5)
+    solver = NumericSolver()
+
+    d_real = convolved(other, real_g; method = solver)
+    d_duck = convolved(other, duck_g; method = solver)
+    for x in (1.0, 3.0, 8.0)
+        @test cdf(d_duck, x) ≈ cdf(d_real, x) rtol = 1.0e-6
+        @test pdf(d_duck, x) ≈ pdf(d_real, x) rtol = 1.0e-6
+    end
+end
+
+@testitem "_window_quantile bracketing keeps non-quantile errors and handles unstable cdf" begin
+    using Distributions, Test
+    import ConvolvedDistributions: _window_quantile
+
+    # An invalid probability is still an error, not a bracketed bound.
+    @test_throws ArgumentError _window_quantile(Gamma(2.0, 1.5), NaN)
+
+    # A `cdf` whose return type depends on its input (Float32 below the
+    # median, Float64 above) must not break the bracketing.
+    struct UnstableCdf end
+    Distributions.cdf(::UnstableCdf, t::Real) =
+        t < 1 ? Float32(cdf(Normal(1.0, 1.0), t)) : cdf(Normal(1.0, 1.0), t)
+    q = _window_quantile(UnstableCdf(), 0.9)
+    @test q ≈ quantile(Normal(1.0, 1.0), 0.9) atol = 1.0e-4
+end
