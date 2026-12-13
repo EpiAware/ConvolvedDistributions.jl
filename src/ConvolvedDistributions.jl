@@ -41,7 +41,11 @@ mean(r)
 
 # A random sum: a Poisson number of clusters, each Poisson-sized
 c = compound(Poisson(3.0), Poisson(2.0))
-mean(c), pdf(c, 4)
+mean(c), round(pdf(c, 4); digits = 4)
+
+# output
+
+(6.0, 0.0991)
 ```
 """
 module ConvolvedDistributions

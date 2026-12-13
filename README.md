@@ -17,7 +17,7 @@ Raw-distribution convolution and shared numeric quadrature for any `Distribution
 - A convolution is usually only available in closed form for a few matching distribution families; `convolved` builds the distribution of a sum of independent delays from any two or more `Distributions.jl` distributions, not just those pairs.
 - Closed-form convolutions (`Normal` + `Normal`, equal-scale `Gamma`, equal-rate `Exponential`) are used where they exist, with an AD-safe Gauss-Legendre quadrature fallback for every other pair.
 - Beyond sums, `difference` builds the `X - Y` signed gap between independent events, `product` the `X * Y` Mellin convolution for a scaled delay, and `ratio` the `X / Y` quotient for a rate, proportion, or normalised measurement.
-- A sum of a random number of pieces (cluster sizes, aggregate claims, total secondary cases) is a compound distribution; `compound` builds `X_1 + ... + X_N` from a count law and a summand law and evaluates it exactly, by the Panjer recursion on the lattice or a mixture of n-fold closed forms, never by quadrature.
+- A sum of a random number of pieces, such as cluster sizes or aggregate claims, is a compound distribution that `compound` evaluates exactly with the Panjer recursion or n-fold closed forms.
 
 ## Getting started
 
