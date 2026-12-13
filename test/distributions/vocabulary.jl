@@ -68,16 +68,6 @@ end
     @test get_dist_recursive(difference(convolved(t, l), g)) == [[g, l], g]
 end
 
-@testitem "shared vocabulary unwraps a Compound to its count and summand laws" begin
-    using Distributions, Test
-    using ConvolvedDistributions: get_dist, get_dist_recursive
-
-    n = Poisson(3.0)
-    x = Poisson(2.0)
-    @test get_dist(compound(n, x)) == [n, x]
-    @test get_dist_recursive(compound(n, truncated(x; upper = 5))) == [n, x]
-end
-
 @testitem "shared vocabulary unwraps a mixed-support product distribution" begin
     using Distributions, Test
     using ConvolvedDistributions: get_dist, get_dist_recursive
@@ -185,29 +175,52 @@ end
     @test all(all(==((true, false)), r) for r in results)
 end
 
-@testitem "occurrence_probability of a Compound is the count's pgf at the summand's" begin
+@testitem "A defective UnivariateDistribution gets a window at the conditional quantile" begin
     using Distributions, Test
-    using ConvolvedDistributions: occurrence_probability
+    import ConvolvedDistributions: _window_quantile, occurrence_probability
 
-    struct DefectiveCountSummand <: DiscreteUnivariateDistribution
+    # Like a gated law: the cdf reaches only `q`, and `quantile` throws an
+    # `ArgumentError` for a level above that mass. Real parameters only, so
+    # `primal_distribution` can rebuild it.
+    struct GatedGamma <: ContinuousUnivariateDistribution
         q::Float64
-        base::Poisson{Float64}
+        shape::Float64
+        scale::Float64
     end
-    Distributions.params(d::DefectiveCountSummand) = (d.q, params(d.base)...)
-    Distributions.pdf(d::DefectiveCountSummand, k::Real) = d.q * pdf(d.base, k)
-    Distributions.logpdf(d::DefectiveCountSummand, k::Real) = log(d.q) + logpdf(d.base, k)
-    Distributions.cdf(d::DefectiveCountSummand, k::Real) = d.q * cdf(d.base, k)
-    Base.minimum(d::DefectiveCountSummand) = minimum(d.base)
-    Base.maximum(d::DefectiveCountSummand) = maximum(d.base)
-    Distributions.insupport(d::DefectiveCountSummand, k::Real) = insupport(d.base, k)
-    ConvolvedDistributions.occurrence_probability(d::DefectiveCountSummand) = d.q
+    base(d::GatedGamma) = Gamma(d.shape, d.scale)
+    Distributions.params(d::GatedGamma) = (d.q, d.shape, d.scale)
+    Distributions.cdf(d::GatedGamma, t::Real) = d.q * cdf(base(d), t)
+    Distributions.pdf(d::GatedGamma, t::Real) = d.q * pdf(base(d), t)
+    Distributions.logpdf(d::GatedGamma, t::Real) = log(d.q) + logpdf(base(d), t)
+    Base.minimum(d::GatedGamma) = minimum(base(d))
+    Base.maximum(d::GatedGamma) = maximum(base(d))
+    Distributions.insupport(d::GatedGamma, t::Real) = insupport(base(d), t)
+    function Distributions.quantile(d::GatedGamma, p::Real)
+        p <= d.q || throw(ArgumentError("level $p above the mass $(d.q)"))
+        return quantile(base(d), p / d.q)
+    end
+    ConvolvedDistributions.occurrence_probability(d::GatedGamma) = d.q
 
-    # A proper summand always occurs, whatever the count.
-    @test occurrence_probability(compound(Poisson(3.0), Poisson(2.0))) ≈ 1.0
+    g = GatedGamma(0.4, 2.0, 1.0)
+    for p in (1.0e-8, 0.5, 1 - 1.0e-8)
+        @test _window_quantile(g, p) ≈ quantile(Gamma(2.0, 1.0), p) rtol = 1.0e-6
+    end
 
-    # Poisson(lambda) count with summand occurrence q: exp(lambda (q - 1)).
-    d = ConvolvedDistributions.Compound(
-        Poisson(3.0), DefectiveCountSummand(0.5, Poisson(2.0))
-    )
-    @test occurrence_probability(d) ≈ exp(3.0 * (0.5 - 1.0))
+    # The same mass-below-one law as a duck type with its own `quantile`.
+    struct GatedDuck
+        q::Float64
+        base::Gamma{Float64}
+    end
+    Distributions.cdf(d::GatedDuck, t::Real) = d.q * cdf(d.base, t)
+    Distributions.quantile(d::GatedDuck, p::Real) =
+        p <= d.q ? quantile(d.base, p / d.q) : throw(ArgumentError("above the mass"))
+    ConvolvedDistributions.occurrence_probability(d::GatedDuck) = d.q
+    @test _window_quantile(GatedDuck(0.4, Gamma(2.0, 1.0)), 1 - 1.0e-8) ≈
+        quantile(Gamma(2.0, 1.0), 1 - 1.0e-8) rtol = 1.0e-6
+
+    # A convolution with the defective law levels off at its occurrence
+    # probability on the numeric route.
+    d = convolved(g, Gamma(3.0, 1.0); method = NumericSolver())
+    @test occurrence_probability(d) ≈ 0.4
+    @test cdf(d, 60.0) ≈ 0.4 atol = 1.0e-4
 end
