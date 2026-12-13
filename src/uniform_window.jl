@@ -195,6 +195,20 @@ function partial_expectation(component::InverseGamma)
     end
 end
 
+# `LogLogistic(α, β)` (needs β > 1, a finite mean `m`). With
+# ``z = F(t) = (t/α)^β / (1 + (t/α)^β)`` the substitution
+# ``u = α (w/(1-w))^{1/β}`` gives ``∫₀ᵗ u f(u) du = m · I_z(1 + 1/β, 1 - 1/β)``:
+# the mean times the `Beta(1 + 1/β, 1 - 1/β)` CDF at the component's own CDF.
+function partial_expectation(component::LogLogistic)
+    β = _window_shape(component)
+    primal(β) > 1 || throw(
+        DomainError(β, "partial_expectation(::LogLogistic) requires shape > 1")
+    )
+    m = mean(component)
+    b = Beta(1 + inv(β), 1 - inv(β); check_args = false)
+    return t -> t <= 0 ? zero(m) : m * cdf_ad_safe(b, cdf_ad_safe(component, t))
+end
+
 function partial_expectation(component::Pareto)
     α, xm = shape(component), minimum(component)
     primal(α) > 1 || throw(
@@ -327,6 +341,18 @@ function upper_partial_expectation(component::InverseGamma)
     end
 end
 
+# The survival mirror, via I_z(a, b) = 1 - I_{1-z}(b, a) so the upper tail
+# stays accurate once the CDF rounds to one: ``N(t) = m · I_{S(t)}(1 - 1/β, 1 + 1/β)``.
+function upper_partial_expectation(component::LogLogistic)
+    β = _window_shape(component)
+    primal(β) > 1 || throw(
+        DomainError(β, "upper_partial_expectation(::LogLogistic) requires shape > 1")
+    )
+    m = mean(component)
+    b = Beta(1 - inv(β), 1 + inv(β); check_args = false)
+    return t -> t <= 0 ? m : m * cdf_ad_safe(b, ccdf_ad_safe(component, t))
+end
+
 function upper_partial_expectation(component::Pareto)
     α, xm = shape(component), minimum(component)
     primal(α) > 1 || throw(
@@ -455,20 +481,24 @@ end
 const _WINDOW_FAMILIES = Union{
     Gamma, LogNormal, Weibull, Exponential, Normal, Beta, Erlang, Chisq,
 }
-const _SPECIAL_WINDOW_FAMILIES = Union{Pareto, InverseGamma}
+const _SPECIAL_WINDOW_FAMILIES = Union{Pareto, InverseGamma, LogLogistic}
+
+# A closed form that exists only above a parameter threshold: an
+# `InverseGamma` needs `shape > 1` and a `LogLogistic` needs `shape > 1`
+# (a finite mean), otherwise the pair falls back to the numeric route.
+@inline _window_needs_numeric(::Any) = false
+@inline _window_needs_numeric(c::Union{InverseGamma, LogLogistic}) =
+    primal(_window_shape(c)) <= 1
+
+# `Distributions` defines no `shape` for `LogLogistic`; its shape is the
+# second parameter.
+@inline _window_shape(c::InverseGamma) = shape(c)
+@inline _window_shape(c::LogLogistic) = params(c)[2]
 
 @inline function _special_window_cdf(
         ::Convolved, comp::Pareto, window::Uniform, x::Real, ::AnalyticalSolver
     )
     return _pareto_uniform_cdf(comp, window, x)
-end
-@inline function _special_window_cdf(
-        d::Convolved, comp::InverseGamma, window::Uniform, x::Real, m::AnalyticalSolver
-    )
-    primal(shape(comp)) > 1 || return convolved_cdf(
-        d, (comp, window), x, NumericSolver(m.solver)
-    )
-    return _invgamma_uniform_cdf(comp, window, x)
 end
 function _special_window_cdf(
         ::Convolved, comp::Pareto, window::Uniform,
@@ -476,14 +506,39 @@ function _special_window_cdf(
     )
     return map(xi -> _pareto_uniform_cdf(comp, window, xi), x)
 end
-function _special_window_cdf(
-        d::Convolved, comp::InverseGamma, window::Uniform,
-        x::AbstractVector{<:Real}, m::AnalyticalSolver
+# The two parameter-gated families share one set of methods: a shape at or
+# below 1 has no finite mean, so the pair takes the numeric route.
+@inline _gated_window_cdf(comp::InverseGamma, window, x, _) =
+    _invgamma_uniform_cdf(comp, window, x)
+@inline _gated_window_cdf(comp::LogLogistic, window, x, pe) =
+    uniform_window_cdf(comp, window, x, pe)
+@inline _gated_window_ccdf(comp::InverseGamma, window, x, _, _) =
+    _invgamma_uniform_ccdf(comp, window, x)
+@inline _gated_window_ccdf(comp::LogLogistic, window, x, pe, upe) =
+    uniform_window_ccdf(comp, window, x, pe, upe)
+@inline _gated_pe(::InverseGamma) = nothing
+@inline _gated_pe(c::LogLogistic) = partial_expectation(c)
+@inline _gated_upe(::InverseGamma) = nothing
+@inline _gated_upe(c::LogLogistic) = upper_partial_expectation(c)
+
+@inline function _special_window_cdf(
+        d::Convolved, comp::Union{InverseGamma, LogLogistic}, window::Uniform,
+        x::Real, m::AnalyticalSolver
     )
-    primal(shape(comp)) > 1 || return convolved_cdf(
+    _window_needs_numeric(comp) && return convolved_cdf(
         d, (comp, window), x, NumericSolver(m.solver)
     )
-    return map(xi -> _invgamma_uniform_cdf(comp, window, xi), x)
+    return _gated_window_cdf(comp, window, x, _gated_pe(comp))
+end
+function _special_window_cdf(
+        d::Convolved, comp::Union{InverseGamma, LogLogistic}, window::Uniform,
+        x::AbstractVector{<:Real}, m::AnalyticalSolver
+    )
+    _window_needs_numeric(comp) && return convolved_cdf(
+        d, (comp, window), x, NumericSolver(m.solver)
+    )
+    pe = _gated_pe(comp)
+    return map(xi -> _gated_window_cdf(comp, window, xi, pe), x)
 end
 
 @inline function _special_window_ccdf(
@@ -492,21 +547,29 @@ end
     return _pareto_uniform_ccdf(comp, window, x)
 end
 @inline function _special_window_ccdf(
-        d::Convolved, comp::InverseGamma, window::Uniform, x::Real, m::AnalyticalSolver
+        d::Convolved, comp::Union{InverseGamma, LogLogistic}, window::Uniform,
+        x::Real, m::AnalyticalSolver
     )
-    primal(shape(comp)) > 1 || return convolved_ccdf(
+    _window_needs_numeric(comp) && return convolved_ccdf(
         d, (comp, window), x, NumericSolver(m.solver)
     )
-    return _invgamma_uniform_ccdf(comp, window, x)
+    return _gated_window_ccdf(
+        comp, window, x, _gated_pe(comp), _gated_upe(comp)
+    )
 end
 
-# Closed-form check for parameter-gated uniform-window pairs (InverseGamma needs shape > 1).
+# Closed-form check for parameter-gated uniform-window pairs (`InverseGamma`
+# and `LogLogistic` need shape > 1).
 @inline _uniform_window_cdf_supported(c1, c2) = true
-@inline function _uniform_window_cdf_supported(c1::InverseGamma, ::Uniform)
-    return primal(shape(c1)) > 1
+@inline function _uniform_window_cdf_supported(
+        c1::Union{InverseGamma, LogLogistic}, ::Uniform
+    )
+    return !_window_needs_numeric(c1)
 end
-@inline function _uniform_window_cdf_supported(::Uniform, c2::InverseGamma)
-    return primal(shape(c2)) > 1
+@inline function _uniform_window_cdf_supported(
+        ::Uniform, c2::Union{InverseGamma, LogLogistic}
+    )
+    return !_window_needs_numeric(c2)
 end
 @inline function _uniform_window_cdf_supported(::Uniform, ::Uniform)
     return true
@@ -710,7 +773,7 @@ function convolved_logcdf(
         m::AnalyticalSolver
     )
     comp = components[1]
-    if comp isa InverseGamma && primal(shape(comp)) <= 1
+    if _window_needs_numeric(comp)
         return convolved_logcdf(d, components, x, NumericSolver(m.solver))
     end
     return _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
@@ -812,7 +875,7 @@ function convolved_logccdf(
         m::AnalyticalSolver
     )
     comp = components[1]
-    if comp isa InverseGamma && primal(shape(comp)) <= 1
+    if _window_needs_numeric(comp)
         return convolved_logccdf(d, components, x, NumericSolver(m.solver))
     end
     q = _special_window_ccdf(d, comp, components[2], x, m)

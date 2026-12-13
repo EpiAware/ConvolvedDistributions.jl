@@ -34,6 +34,7 @@ pages = [
         "Convolving distributions" => "tutorials/convolving-distributions.md",
         "The difference of two delays" => "tutorials/difference-distributions.md",
         "The product of two delays" => "tutorials/product-distributions.md",
+        "The ratio of two delays" => "tutorials/ratio-distributions.md",
         "Compound distributions" => "tutorials/compound-distributions.md",
     ],
     "How-to guides" => [

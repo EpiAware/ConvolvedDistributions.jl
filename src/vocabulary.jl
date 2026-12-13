@@ -7,8 +7,14 @@
 Total probability that the event described by `d` ever occurs.
 
 A proper distribution always produces an outcome, so the fallback returns `1.0`.
+The result lies in ``[0, 1]``, and it is the limit of the `cdf` as the argument
+grows.
 Wrapper packages add methods for types that can fail to occur, for example a
 censored or competing-risk distribution whose total mass is below one.
+
+A combination of independent events occurs exactly when every part occurs, so
+a [`Convolved`](@ref) has the product of its components' occurrence
+probabilities, and a `Difference`, `Product` or `Ratio` the product of its pair.
 
 # Arguments
 - `d`: a distribution, or a wrapper around one.
@@ -31,8 +37,8 @@ occurrence_probability(d) = 1.0
 
 The distribution that `d` immediately wraps.
 
-The fallback returns `d` unchanged, so an unwrapped distribution is its own
-wrapped distribution.
+The fallback returns `d` itself (`===`) when nothing is wrapped, so an
+unwrapped distribution is its own wrapped distribution.
 Methods for the `Distributions` wrappers live here: a `Truncated` returns its
 `untruncated` distribution, a `Censored` its `uncensored` distribution, and a
 `Product` or vector-valued `product_distribution` of univariate distributions the
@@ -97,8 +103,20 @@ end
 
 # The combination types unwrap to their components: one `Distribution` per
 # component for `Convolved` (any number), and the `X`/`Y` pair for the rest.
+occurrence_probability(d::Convolved) = prod(occurrence_probability, d.components)
+function occurrence_probability(d::Union{Difference, Product, Ratio})
+    return occurrence_probability(d.x) * occurrence_probability(d.y)
+end
+
 get_dist(d::Convolved) = collect(d.components)
 get_dist(d::Difference) = [d.x, d.y]
 get_dist(d::Product) = [d.x, d.y]
 get_dist(d::Ratio) = [d.x, d.y]
 get_dist(d::Compound) = [d.count, d.summand]
+
+# A compound sum occurs when each of its `N` summands does, and `N = 0` counts
+# as occurring: ``E[q^N]``, the count's probability generating function at the
+# summand's occurrence probability `q`.
+function occurrence_probability(d::Compound)
+    return pgf(d.count, occurrence_probability(d.summand))
+end
