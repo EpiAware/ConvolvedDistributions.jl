@@ -76,4 +76,17 @@ end
     x = Poisson(2.0)
     @test get_dist(compound(n, x)) == [n, x]
     @test get_dist_recursive(compound(n, truncated(x; upper = 5))) == [n, x]
+
+@testitem "shared vocabulary unwraps a mixed-support product distribution" begin
+    using Distributions, Test
+    using ConvolvedDistributions: get_dist, get_dist_recursive
+
+    p = product_distribution([Normal(), Poisson(2.0)])
+    @test p isa Distributions.ProductDistribution{1, 0}
+    @test get_dist(p) == [Normal(), Poisson(2.0)]
+    @test get_dist_recursive(p) == [Normal(), Poisson(2.0)]
+
+    t = truncated(Gamma(2.0, 1.5); upper = 4.0)
+    q = product_distribution([t, Poisson(2.0)])
+    @test get_dist_recursive(q) == [Gamma(2.0, 1.5), Poisson(2.0)]
 end
