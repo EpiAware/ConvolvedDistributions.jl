@@ -541,9 +541,9 @@ function convolved_logpdf(
         d::Convolved, components::Tuple,
         x::Real, method::NumericSolver
     )
-    insupport(d, x) || return oftype(float(x), -Inf)
+    insupport(d, x) || return convert(_quad_float(typeof(x)), -Inf)
     p = _convolved_pdf_route(d, x)
-    return p <= 0 ? oftype(float(x), -Inf) : log(p)
+    return p <= 0 ? convert(_quad_float(typeof(x)), -Inf) : log(p)
 end
 
 function convolved_logpdf(
@@ -1054,9 +1054,9 @@ function difference_logpdf(
         d::Difference, components::Tuple,
         z::Real, method::NumericSolver
     )
-    insupport(d, z) || return oftype(float(z), -Inf)
+    insupport(d, z) || return convert(_quad_float(typeof(z)), -Inf)
     p = _difference_pdf_route(d, z)
-    return p <= 0 ? oftype(float(z), -Inf) : log(p)
+    return p <= 0 ? convert(_quad_float(typeof(z)), -Inf) : log(p)
 end
 
 function difference_logpdf(
@@ -1338,9 +1338,9 @@ function product_logpdf(
         d::Product, components::Tuple,
         z::Real, method::NumericSolver
     )
-    insupport(d, z) || return oftype(float(z), -Inf)
+    insupport(d, z) || return convert(_quad_float(typeof(z)), -Inf)
     p = _product_pdf_route(d, z)
-    return p <= 0 ? oftype(float(z), -Inf) : log(p)
+    return p <= 0 ? convert(_quad_float(typeof(z)), -Inf) : log(p)
 end
 
 @doc "
@@ -1637,9 +1637,9 @@ function ratio_logpdf(
         d::Ratio, components::Tuple,
         z::Real, method::NumericSolver
     )
-    insupport(d, z) || return oftype(float(z), -Inf)
+    insupport(d, z) || return convert(_quad_float(typeof(z)), -Inf)
     p = _ratio_numeric_pdf(d, z)
-    return p <= 0 ? oftype(float(z), -Inf) : log(p)
+    return p <= 0 ? convert(_quad_float(typeof(z)), -Inf) : log(p)
 end
 
 @doc "

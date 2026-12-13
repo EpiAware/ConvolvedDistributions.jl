@@ -325,11 +325,11 @@ end
 # with Convolved) so a heavy-tailed Y cannot stretch the window away
 # from the integrand's mass (issue #49).
 function _difference_numeric_pdf(d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(float(typeof(z)))
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
 
     lower, upper = _difference_window(d)
-    upper <= lower && return zero(float(typeof(z)))
+    upper <= lower && return zero(_quad_float(typeof(z)))
 
     result = _solver_integrate(
         d,
@@ -343,12 +343,12 @@ end
 #   F_Z(z) = P(X - Y ≤ z) = ∫ F_X(z + y) f_Y(y) dy   over y ∈ support(Y),
 # quantile-panelled on Y like the density above (issue #49).
 function _difference_numeric_cdf(d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    z <= minimum(d) && return zero(_quad_float(typeof(z)))
+    z >= maximum(d) && return one(_quad_float(typeof(z)))
 
     lower, upper = _difference_window(d)
-    upper <= lower && return zero(float(typeof(z)))
+    upper <= lower && return zero(_quad_float(typeof(z)))
 
     result = _solver_integrate(
         d,
