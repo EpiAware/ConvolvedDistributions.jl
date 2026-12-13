@@ -72,7 +72,7 @@ using LogExpFunctions: log1mexp, logsubexp
 # the analytic gamma-CDF derivative rules on every supported backend).
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
-    logccdf_ad_safe, cdf_bracket_quantile
+    logccdf_ad_safe
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
 import Statistics        # `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
@@ -107,6 +107,7 @@ include("interface.jl")
 # the Product divisor fold. Type-agnostic, so it sits before the members
 # that use it.
 include("lattice.jl")
+include("cdf_bracket_quantile.jl")
 include("Convolved.jl")
 # Difference (Z = X - Y), the dual of Convolved. After Convolved.jl since it
 # reuses `_window_quantile` / `_CONVOLVED_TAIL` for the quadrature window
