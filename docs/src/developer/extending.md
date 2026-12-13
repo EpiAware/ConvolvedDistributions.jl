@@ -161,6 +161,36 @@ test_discrete_pmf(convolved(Poisson(2.0), Poisson(3.0));
 `test_discrete_pmf(d; support)` is the verifier for any `Discrete`-typed family member: it asserts `value_support(typeof(d)) === Discrete`, non-negative masses summing to `≈ 1` over `support`, `cdf` matching the running mass sum, an off-lattice point carrying no mass, and `is_exact(d)`; that last assertion is what catches a `Discrete`-typed member that forgot to ship an exact route (see the checklist item above).
 A downstream package defining its own member calls `test_convolved_interface` (and, when discrete, `test_discrete_pmf`) on its instances directly.
 
+## Shared vocabulary
+
+This package owns three small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
+They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
+
+- `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped.
+  A wrapper over several distributions returns a vector of them.
+- `get_dist_recursive(d)` is the fixed point of `get_dist`: it unwraps one layer at a time, applying itself to each element when a layer unwraps to a vector.
+  Define `get_dist` for your wrapper only; `get_dist_recursive` follows.
+- `occurrence_probability(d)` is the probability that the event `d` describes ever occurs, in ``[0, 1]`` and equal to the limit of `cdf(d, x)` as `x` grows.
+  The fallback is `1.0` for a proper distribution.
+  Define a method for a type whose total mass can fall below one, for example a defective or censored distribution.
+
+The built-in members follow these rules.
+`get_dist` of a `Convolved`, `Difference`, `Product` or `Ratio` is the vector of its components.
+`occurrence_probability` of a combination is the product of its parts, because independent events combine only when every part occurs.
+A new family member that holds other distributions should add a `get_dist` method and, when its parts can be defective, an `occurrence_probability` method.
+
+```julia
+import ConvolvedDistributions
+
+struct Shifted{D}
+    inner::D
+    shift::Float64
+end
+ConvolvedDistributions.get_dist(d::Shifted) = d.inner
+ConvolvedDistributions.occurrence_probability(d::Shifted) =
+    ConvolvedDistributions.occurrence_probability(d.inner)
+```
+
 ## Checklist
 
 - [ ] Struct subtyping `AbstractConvolvedDistribution{Univariate, S}` with `S` DERIVED via `_components_support(...)` in the inner constructor (not hardcoded `Continuous`), and a validated inner constructor (throw an `ArgumentError` naming the restriction for out-of-scope components, as `Product` does for sign-crossing supports)
