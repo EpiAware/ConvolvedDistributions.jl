@@ -72,7 +72,10 @@ function _should_auto_fourier(d, method::AnalyticalSolver)
     return method.solver isa GaussLegendre &&
         method.solver == _default_solver_payload() &&
         _additive_leaf_count(d) >= 3 &&
-        _supports_fourier(d)
+        _supports_fourier(d) &&
+        # The COS expansion assumes a proper law, so a defective component
+        # (total mass below one) keeps the quadrature route.
+        occurrence_probability(d) == 1
 end
 
 # ---------------------------------------------------------------------------

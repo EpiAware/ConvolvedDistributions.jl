@@ -22,6 +22,8 @@ const HEAVY_TUTORIALS = [
     "convolving-distributions.jl",
     "difference-distributions.jl",
     "product-distributions.jl",
+    "ratio-distributions.jl",
+    "compound-distributions.jl",
 ]
 
 # Where the tutorial `.jl` sources and rendered `.md` pages live, relative to
@@ -36,6 +38,8 @@ const TUTORIAL_STUBS = [
     "convolving-distributions.md" => "# [Convolving distributions](@id convolving-distributions)",
     "difference-distributions.md" => "# [The difference of two delays](@id difference-distributions)",
     "product-distributions.md" => "# [The product of two delays](@id product-distributions)",
+    "ratio-distributions.md" => "# [The ratio of two delays](@id ratio-distributions)",
+    "compound-distributions.md" => "# [Compound distributions](@id compound-distributions)",
 ]
 
 # Heavy tutorials that always render from their `TUTORIAL_STUBS` heading and
@@ -101,6 +105,8 @@ const TUTORIALS = [
     "Convolving distributions" => "convolving-distributions.md",
     "The difference of two delays" => "difference-distributions.md",
     "The product of two delays" => "product-distributions.md",
+    "The ratio of two delays" => "ratio-distributions.md",
+    "Compound distributions" => "compound-distributions.md",
 ]
 
 const HOW_TO_GUIDES = [

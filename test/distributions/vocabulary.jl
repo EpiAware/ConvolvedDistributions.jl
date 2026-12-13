@@ -68,6 +68,16 @@ end
     @test get_dist_recursive(difference(convolved(t, l), g)) == [[g, l], g]
 end
 
+@testitem "shared vocabulary unwraps a Compound to its count and summand laws" begin
+    using Distributions, Test
+    using ConvolvedDistributions: get_dist, get_dist_recursive
+
+    n = Poisson(3.0)
+    x = Poisson(2.0)
+    @test get_dist(compound(n, x)) == [n, x]
+    @test get_dist_recursive(compound(n, truncated(x; upper = 5))) == [n, x]
+end
+
 @testitem "shared vocabulary unwraps a mixed-support product distribution" begin
     using Distributions, Test
     using ConvolvedDistributions: get_dist, get_dist_recursive
@@ -80,4 +90,103 @@ end
     t = truncated(Gamma(2.0, 1.5); upper = 4.0)
     q = product_distribution([t, Poisson(2.0)])
     @test get_dist_recursive(q) == [Gamma(2.0, 1.5), Poisson(2.0)]
+end
+
+@testitem "occurrence_probability of combinations is the product of the parts" begin
+    using Distributions, Test
+    using ConvolvedDistributions: occurrence_probability
+
+    # A defective duck-typed component: the event occurs with probability `q`,
+    # so its cdf levels off at `q`.
+    struct DefectiveExp
+        q::Float64
+        rate::Float64
+    end
+    Distributions.cdf(d::DefectiveExp, t::Real) = t <= 0 ? zero(t / 1) : d.q * -expm1(-d.rate * t)
+    Distributions.pdf(d::DefectiveExp, t::Real) = t < 0 ? zero(t / 1) : d.q * d.rate * exp(-d.rate * t)
+    Distributions.logpdf(d::DefectiveExp, t::Real) = log(pdf(d, t))
+    Base.minimum(::DefectiveExp) = 0.0
+    Base.maximum(::DefectiveExp) = Inf
+    ConvolvedDistributions.occurrence_probability(d::DefectiveExp) = d.q
+
+    a = DefectiveExp(0.4, 1.0)
+    b = DefectiveExp(0.5, 0.7)
+    g = Gamma(2.0, 1.0)
+
+    @test occurrence_probability(a) == 0.4
+    @test occurrence_probability(convolved(g, g)) == 1.0
+
+    d = convolved(a, g)
+    @test occurrence_probability(d) ≈ 0.4
+    @test cdf(d, 60.0) ≈ occurrence_probability(d) atol = 1.0e-4
+
+    d2 = convolved(a, b, g)
+    @test occurrence_probability(d2) ≈ 0.2
+    @test cdf(d2, 80.0) ≈ occurrence_probability(d2) atol = 1.0e-4
+end
+
+@testitem "occurrence_probability of Difference, Product and Ratio multiplies the pair" begin
+    using Distributions, Test
+    using ConvolvedDistributions: occurrence_probability
+
+    # A defective `UnivariateDistribution`: an Exponential that occurs with
+    # probability `q`.
+    struct DefectiveGamma <: ContinuousUnivariateDistribution
+        q::Float64
+        base::Gamma{Float64}
+    end
+    Distributions.params(d::DefectiveGamma) = (d.q, params(d.base)...)
+    Distributions.cdf(d::DefectiveGamma, t::Real) = d.q * cdf(d.base, t)
+    Distributions.pdf(d::DefectiveGamma, t::Real) = d.q * pdf(d.base, t)
+    Distributions.logpdf(d::DefectiveGamma, t::Real) = log(d.q) + logpdf(d.base, t)
+    Base.minimum(d::DefectiveGamma) = minimum(d.base)
+    Base.maximum(d::DefectiveGamma) = maximum(d.base)
+    Distributions.insupport(d::DefectiveGamma, t::Real) = insupport(d.base, t)
+    ConvolvedDistributions.occurrence_probability(d::DefectiveGamma) = d.q
+
+    x = DefectiveGamma(0.6, Gamma(2.0, 1.0))
+    y = Gamma(3.0, 1.0)
+    @test occurrence_probability(difference(x, y)) ≈ 0.6
+    @test occurrence_probability(product(x, y)) ≈ 0.6
+    @test occurrence_probability(ratio(x, y)) ≈ 0.6
+    @test occurrence_probability(product(x, DefectiveGamma(0.5, y))) ≈ 0.3
+    @test occurrence_probability(difference(y, y)) == 1.0
+end
+
+@testitem "_has_own_quantile is cheap, inferred and follows later definitions" begin
+    using Distributions, Test
+    using ConvolvedDistributions: _has_own_quantile
+
+    struct LateQuantile end
+    @test !_has_own_quantile(LateQuantile(), 0.5)
+    Distributions.quantile(::LateQuantile, p::Real) = p
+    @test _has_own_quantile(LateQuantile(), 0.5)
+    @test (@inferred _has_own_quantile(LateQuantile(), 0.5)) isa Bool
+end
+
+@testitem "occurrence_probability of a Compound is the count's pgf at the summand's" begin
+    using Distributions, Test
+    using ConvolvedDistributions: occurrence_probability
+
+    struct DefectiveCountSummand <: DiscreteUnivariateDistribution
+        q::Float64
+        base::Poisson{Float64}
+    end
+    Distributions.params(d::DefectiveCountSummand) = (d.q, params(d.base)...)
+    Distributions.pdf(d::DefectiveCountSummand, k::Real) = d.q * pdf(d.base, k)
+    Distributions.logpdf(d::DefectiveCountSummand, k::Real) = log(d.q) + logpdf(d.base, k)
+    Distributions.cdf(d::DefectiveCountSummand, k::Real) = d.q * cdf(d.base, k)
+    Base.minimum(d::DefectiveCountSummand) = minimum(d.base)
+    Base.maximum(d::DefectiveCountSummand) = maximum(d.base)
+    Distributions.insupport(d::DefectiveCountSummand, k::Real) = insupport(d.base, k)
+    ConvolvedDistributions.occurrence_probability(d::DefectiveCountSummand) = d.q
+
+    # A proper summand always occurs, whatever the count.
+    @test occurrence_probability(compound(Poisson(3.0), Poisson(2.0))) ≈ 1.0
+
+    # Poisson(lambda) count with summand occurrence q: exp(lambda (q - 1)).
+    d = ConvolvedDistributions.Compound(
+        Poisson(3.0), DefectiveCountSummand(0.5, Poisson(2.0))
+    )
+    @test occurrence_probability(d) ≈ exp(3.0 * (0.5 - 1.0))
 end

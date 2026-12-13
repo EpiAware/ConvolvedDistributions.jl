@@ -17,6 +17,7 @@ Raw-distribution convolution and shared numeric quadrature for any `Distribution
 - A convolution is usually only available in closed form for a few matching distribution families; `convolved` builds the distribution of a sum of independent delays from any two or more `Distributions.jl` distributions, not just those pairs.
 - Closed-form convolutions (`Normal` + `Normal`, equal-scale `Gamma`, equal-rate `Exponential`) are used where they exist, with an AD-safe Gauss-Legendre quadrature fallback for every other pair.
 - Beyond sums, `difference` builds the `X - Y` signed gap between independent events, `product` the `X * Y` Mellin convolution for a scaled delay, and `ratio` the `X / Y` quotient for a rate, proportion, or normalised measurement.
+- A sum of a random number of pieces, such as cluster sizes or aggregate claims, is a compound distribution that `compound` evaluates exactly with the Panjer recursion or n-fold closed forms.
 
 ## Getting started
 
@@ -93,6 +94,7 @@ Distributions.jl ships a `convolve` function, but it only covers pairs with a cl
 | **Differences** | Not supported | `difference` builds the `X - Y` dual |
 | **Products** | Not supported | `product` builds the `X * Y` Mellin convolution |
 | **Ratios** | Not supported | `ratio` builds the `X / Y` Mellin-quotient form |
+| **Random sums** | Not supported | `compound` builds the `X_1 + ... + X_N` compound distribution, exactly |
 
 For example, `Distributions.convolve(Gamma(2, 1), LogNormal(0, 1))` throws a `MethodError` and `Distributions.convolve(Gamma(2, 1), Gamma(3, 2))` throws an `ArgumentError` because the scales differ, whereas `convolved` handles both via quadrature.
 When a closed form does exist, `convolved` uses it.

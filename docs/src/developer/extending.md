@@ -1,7 +1,7 @@
 # [Adding a new combination](@id extending)
 
 A combined distribution is a type built from two or more base distributions joined by an algebraic operation.
-The package ships four members, [`Convolved`](@ref ConvolvedDistributions.Convolved) (the sum `X + Y + ...`), [`Difference`](@ref) (`Z = X - Y`), [`Product`](@ref ConvolvedDistributions.Product) (`Z = X * Y`, the Mellin convolution), and [`Ratio`](@ref) (`Z = X / Y`, the Mellin-quotient form), and the family is designed to grow (a min or max order statistic is the natural next member).
+The package ships five members, [`Convolved`](@ref ConvolvedDistributions.Convolved) (the sum `X + Y + ...`), [`Difference`](@ref) (`Z = X - Y`), [`Product`](@ref ConvolvedDistributions.Product) (`Z = X * Y`, the Mellin convolution), [`Ratio`](@ref) (`Z = X / Y`, the Mellin-quotient form), and [`Compound`](@ref) (`Z = X_1 + ... + X_N`, the random-length sum, evaluated by exact recursion rather than quadrature), and the family is designed to grow (a min or max order statistic is the natural next member).
 This page documents the contract a new member implements and the conventions the built-in members follow, using them as worked examples.
 
 ## The family supertype
@@ -30,7 +30,7 @@ The documented interface contract on the abstract type requires of a concrete su
 
 ## Conventions the built-ins follow
 
-Beyond the minimal contract, `Convolved`, `Difference`, `Product`, and `Ratio` share conventions a new member should copy so the family behaves uniformly.
+Beyond the minimal contract, `Convolved`, `Difference`, `Product`, `Ratio`, and `Compound` share conventions a new member should copy so the family behaves uniformly.
 
 **A solver-method field.**
 Each type carries a `method::AbstractSolverMethod` field, defaulting to `AnalyticalSolver()`.
@@ -45,7 +45,7 @@ Infinite integration bounds are clamped to extreme quantiles of the integration 
 `cdf` values are clamped to `[0, 1]`, `pdf` values to non-negative, and `logpdf` returns `-Inf` outside the support and for non-positive densities, so quadrature noise never produces an invalid probability.
 
 **Exact moments where they exist.**
-`mean`, `var`, and `std` use the exact algebra of the operation (sums of component moments for `Convolved`, differences and sums for `Difference`), not quadrature.
+`mean`, `var`, and `std` use the exact algebra of the operation (sums of component moments for `Convolved`, differences and sums for `Difference`, the laws of total expectation and total variance for `Compound`), not quadrature.
 A component without an analytic moment errors from its own `mean`/`var`; there is no numeric fallback.
 
 **Support, sampling, and element type.**
@@ -58,6 +58,7 @@ Optional, but worth copying for any member whose numeric path dominates.
 **Quantiles stay in the extension.**
 There is no closed-form inverse CDF for a generic combination, so `quantile` methods live in `ext/ConvolvedDistributionsOptimizationExt.jl` and invert `cdf` numerically.
 A new member adds a `quantile` method and a starting-guess helper there, not in `src/`.
+The exception is a `Discrete`-typed member, whose `quantile` is the exact lattice scan (`_lattice_quantile` in `src/lattice.jl`) in core; `Compound` follows both patterns, one per value support.
 
 ## A worked sketch
 
@@ -160,6 +161,86 @@ test_discrete_pmf(convolved(Poisson(2.0), Poisson(3.0));
 `test_abstract_membership` asserts the built-in members sit in the right place in the hierarchy; when adding a member to this package, add your type to its tuple in `src/TestUtils.jl` so the meta-test covers it.
 `test_discrete_pmf(d; support)` is the verifier for any `Discrete`-typed family member: it asserts `value_support(typeof(d)) === Discrete`, non-negative masses summing to `≈ 1` over `support`, `cdf` matching the running mass sum, an off-lattice point carrying no mass, and `is_exact(d)`; that last assertion is what catches a `Discrete`-typed member that forgot to ship an exact route (see the checklist item above).
 A downstream package defining its own member calls `test_convolved_interface` (and, when discrete, `test_discrete_pmf`) on its instances directly.
+
+## Verifying a duck-typed component
+
+A component is not required to subtype `Distributions.UnivariateDistribution`. A *duck-typed* leaf implements the univariate interface `convolved` calls on it — the densities, the CDF quantities, the moments, sampling and element type — without any distribution supertype, so a downstream author can use their own `Uniform`-ish type as a component of `convolved`, `difference`, `product`, or `ratio` without filing it in the package's type system. A duck-typed component has no registered closed form, so it always evaluates through numeric quadrature rather than an analytic fast path; it may sit in any position, including the integration slot ("last"), where the CDF quantities route through it.
+
+Construction deliberately checks **no method list**. Which methods a component needs depends on where it sits and which quantity is asked for, so any fixed list is both too strict (it rejects a type that dispatches through a supertype, or gains the method later) and too incomplete. A missing method instead fails on the call itself, naming what to define — so it is only discovered mid-fold, in a `MethodError` the user has to interpret. `TestUtils.test_component_interface(c; x)` is the opt-in verifier that checks a leaf against those requirements before any fold runs, splitting core density/support methods (and `integration_slot = true` CDF methods when last) from optional quantity-specific methods that warn by default and fail under `strict = true` — see `?TestUtils.test_component_interface` for the full per-tier method list.
+
+For a discrete leaf on an integer lattice, defining `Base.eltype` as an `Integer` type is essential: `convolved` reads support from `eltype` alone, so Base's `Any` fallback quietly routes it to quadrature instead of the exact discrete fold.
+
+One check the verifier does NOT make: a discrete leaf used as a [`ratio`](@ref) *denominator* must also define `Distributions.insupport` for the construction-time atom-at-zero check to apply. Without it the leaf is admitted and the check is skipped — deliberate, since `Distributions` defines `insupport` only for `UnivariateDistribution` subtypes and a raw `MethodError` at construction would be worse.
+
+```julia
+using Distributions
+using ConvolvedDistributions.TestUtils: test_component_interface
+
+# A Uniform on [a, b], implementing the univariate interface without
+# subtyping `UnivariateDistribution`.
+struct DuckUniform
+    a::Float64
+    b::Float64
+end
+
+Distributions.logpdf(d::DuckUniform, x::Real) =
+    d.a <= x <= d.b ? -log(d.b - d.a) : -Inf
+Distributions.pdf(d::DuckUniform, x::Real) =
+    d.a <= x <= d.b ? 1 / (d.b - d.a) : 0.0
+Distributions.cdf(d::DuckUniform, x::Real) =
+    clamp((x - d.a) / (d.b - d.a), 0.0, 1.0)
+Distributions.ccdf(d::DuckUniform, x::Real) = 1 - cdf(d, x)
+Distributions.logcdf(d::DuckUniform, x::Real) = log(cdf(d, x))
+Distributions.logccdf(d::DuckUniform, x::Real) = log(ccdf(d, x))
+Distributions.quantile(d::DuckUniform, p::Real) = d.a + p * (d.b - d.a)
+Distributions.params(d::DuckUniform) = (d.a, d.b)
+Distributions.minimum(d::DuckUniform) = d.a
+Distributions.maximum(d::DuckUniform) = d.b
+Distributions.mean(d::DuckUniform) = (d.a + d.b) / 2
+Distributions.var(d::DuckUniform) = (d.b - d.a)^2 / 12
+Base.rand(rng::AbstractRNG, d::DuckUniform) = d.a + rand(rng) * (d.b - d.a)
+Base.eltype(::Type{DuckUniform}) = Float64
+
+duck = DuckUniform(0.0, 1.0)
+
+# A complete leaf passes even in strict mode; `integration_slot = true`
+# is right here because the leaf may be folded last (quadrature's
+# integration variable), which also demands the CDF quantities.
+test_component_interface(duck; x = 0.5, integration_slot = true,
+    strict = true)
+```
+
+Where the family-member verifier `test_convolved_interface` in Verifying the new member above checks a *family member* (something subtyping `AbstractConvolvedDistribution`), `test_component_interface` checks a *component*, the leaf such a member folds over. `test_convolved_interface` verifies the member you build; `test_component_interface` verifies each leaf you pass it, before the first density computation ever runs.
+
+## Shared vocabulary
+
+This package owns three small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
+They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
+
+- `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped.
+  A wrapper over several distributions returns a vector of them.
+- `get_dist_recursive(d)` is the fixed point of `get_dist`: it unwraps one layer at a time, applying itself to each element when a layer unwraps to a vector.
+  Define `get_dist` for your wrapper only; `get_dist_recursive` follows.
+- `occurrence_probability(d)` is the probability that the event `d` describes ever occurs, in ``[0, 1]`` and equal to the limit of `cdf(d, x)` as `x` grows.
+  The fallback is `1.0` for a proper distribution.
+  Define a method for a type whose total mass can fall below one, for example a defective or censored distribution.
+
+The built-in members follow these rules.
+`get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components.
+`occurrence_probability` of a combination is the product of its parts, because independent events combine only when every part occurs; a `Compound` is the probability generating function of its count evaluated at the summand's occurrence probability, so a count of zero occurs.
+A new family member that holds other distributions should add a `get_dist` method and, when its parts can be defective, an `occurrence_probability` method.
+
+```julia
+import ConvolvedDistributions
+
+struct Shifted{D}
+    inner::D
+    shift::Float64
+end
+ConvolvedDistributions.get_dist(d::Shifted) = d.inner
+ConvolvedDistributions.occurrence_probability(d::Shifted) =
+    ConvolvedDistributions.occurrence_probability(d.inner)
+```
 
 ## Checklist
 

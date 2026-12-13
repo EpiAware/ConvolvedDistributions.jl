@@ -125,32 +125,6 @@ struct Convolved{
     end
 end
 
-# A component is not checked against a method list. Which methods it
-# needs depends on where it sits and which quantity is asked for, so any
-# fixed list is both too strict and incomplete. A component missing one
-# fails on the call, naming the method. `TestUtils.test_component_interface`
-# is the opt-in verifier.
-#
-# `Number` is the exception, and rejected. Base and Statistics define
-# `minimum`, `maximum` and `mean` on numbers, so a scalar passed by
-# mistake satisfies enough of the interface to fold silently: it does not
-# throw, it returns `pdf` 0, `cdf` 0 and a `mean` shifted by its own
-# value. A wrong number is worse than either error, and no real component
-# is a `Number`.
-function _check_components(components::Tuple)
-    length(components) >= 1 ||
-        throw(ArgumentError("Convolved needs at least one component"))
-    any(c -> c isa Number, components) &&
-        throw(
-        ArgumentError(
-            "A component cannot be a Number: it is not a distribution, " *
-                "but satisfies enough of the univariate interface to " *
-                "fold silently and return a wrong answer"
-        )
-    )
-    return nothing
-end
-
 const _DiscreteConvolved = Convolved{<:Tuple, <:AbstractSolverMethod, Discrete}
 
 const _MixedableConvolved = Convolved{
@@ -520,8 +494,12 @@ end
     # `Statistics.quantile(itr, p)`, so bracket the quantile through `cdf`
     # instead; otherwise invert through `quantile`, rebuilding on primal
     # parameters when the duck type has `params`.
-    _has_own_quantile(comp, p) ||
-        return _window_bound(cdf_bracket_quantile(comp, p), p)
+    # A defective component's `cdf` levels off at its occurrence probability
+    # `q`, so the quantile of the law conditional on occurrence is where the
+    # `cdf` reaches `p * q`; without this the bracket never closes for large `p`.
+    _has_own_quantile(comp, p) || return _window_bound(
+        cdf_bracket_quantile(comp, p * occurrence_probability(comp)), p
+    )
     pd = try
         primal_distribution(comp)
     catch e
@@ -536,10 +514,32 @@ end
 end
 
 # Whether `quantile(comp, p)` resolves to a method other than the generic
-# `Statistics.quantile(itr, p)` fallback, which any duck type matches.
-function _has_own_quantile(comp, p)
-    return parentmodule(which(quantile, Tuple{typeof(comp), typeof(p)})) !==
-        Statistics
+# `Statistics.quantile(itr, p)` fallback, which any duck type matches. The
+# method lookup (`which`, about 20 microseconds) cannot run inside a generated
+# function, so the answer is cached per type pair and refreshed when the world
+# counter moves, so a `quantile` method defined later is still seen. The
+# cached read is a few tens of nanoseconds and allocation free.
+const _OWN_QUANTILE_CACHE = Dict{Tuple{DataType, DataType}, Tuple{UInt, Bool}}()
+const _OWN_QUANTILE_LOCK = ReentrantLock()
+
+function _has_own_quantile(comp, p)::Bool
+    key = (typeof(comp), typeof(p))
+    world = Base.get_world_counter()
+    lock(_OWN_QUANTILE_LOCK)
+    hit = try
+        get(_OWN_QUANTILE_CACHE, key, nothing)
+    finally
+        unlock(_OWN_QUANTILE_LOCK)
+    end
+    hit !== nothing && hit[1] == world && return hit[2]
+    own = parentmodule(which(quantile, Tuple{key[1], key[2]})) !== Statistics
+    lock(_OWN_QUANTILE_LOCK)
+    try
+        _OWN_QUANTILE_CACHE[key] = (world, own)
+    finally
+        unlock(_OWN_QUANTILE_LOCK)
+    end
+    return own
 end
 
 @noinline function _window_quantile(comp::UnivariateDistribution, p::Real)
