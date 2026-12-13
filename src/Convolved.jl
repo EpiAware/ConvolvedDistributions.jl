@@ -524,7 +524,7 @@ end
     # `q`, so the quantile of the law conditional on occurrence is where the
     # `cdf` reaches `p * q`; without this the bracket never closes for large
     # `p`, and a `quantile` above the mass may throw.
-    occ = occurrence_probability(comp)
+    occ = primal(occurrence_probability(comp))
     level = occ == 1 ? p : p * occ
     _has_own_quantile(comp, p) ||
         return _window_bound(cdf_bracket_quantile(comp, level), p)
@@ -556,7 +556,7 @@ const _OWN_QUANTILE_LOCK = ReentrantLock()
 
 function _has_own_quantile(comp, p)::Bool
     key = (typeof(comp), typeof(p))
-    world = Base.get_world_counter()
+    world = Base.tls_world_age()
     lock(_OWN_QUANTILE_LOCK)
     hit = try
         get(_OWN_QUANTILE_CACHE, key, nothing)
@@ -580,7 +580,7 @@ end
     # `cdf` equals `p * q`. A level above `q` is never asked for (some
     # defective laws throw above their mass), and defectiveness comes from
     # `occurrence_probability`, not from catching an error.
-    occ = occurrence_probability(comp)
+    occ = primal(occurrence_probability(comp))
     level = occ == 1 ? p : p * occ
     q = try
         float(quantile(primal_distribution(comp), level))
@@ -728,6 +728,13 @@ function _panel_integrate_custom(solver, f::F, lo, hi, comp) where {F}
     acc += integrate(solver, f, last(breaks), hi)
     return acc
 end
+
+# `q` (an occurrence probability) as the working float type `T`: the mass a
+# defective law's cdf saturates at. A plain `Float64` is converted to `T` so
+# `Float32` routes keep one concrete type; an AD number (a defective
+# parameter carrying a `Dual`) is kept as it is, so the gradient survives.
+@inline _occ_as(::Type{T}, q::AbstractFloat) where {T <: AbstractFloat} = T(q)
+@inline _occ_as(::Type{T}, q::Real) where {T} = q * one(T)
 
 # Result type of the numeric quadrature at a point of type `T`: the Gauss
 # nodes and weights are `Float64`, so a `Float16`/`Float32` point widens to
@@ -926,6 +933,9 @@ function _cdf_point_window(last_comp, rest, x::Real)
     # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
         _empty_cdf_zero(last_comp, cut, x)
+    # Where `x - t` is past the support of `rest` the remaining sum has
+    # occurred with probability `occurrence_probability(rest)`, not one.
+    saturated *= _occ_as(typeof(saturated), occurrence_probability(rest))
     upper <= lower && return lower + 0.0, lower + 0.0, saturated
     lower, upper = _finite_window(last_comp, lower, upper)
     return lower, upper, saturated
@@ -1040,7 +1050,7 @@ end
 function _convolved_numeric_cdf(d::Convolved, x::Real)
     isnan(x) && return convert(_quad_float(typeof(x)), NaN)
     x <= minimum(d) && return zero(_quad_float(typeof(x)))
-    x >= maximum(d) && return one(_quad_float(typeof(x)))
+    x >= maximum(d) && return _occ_as(_quad_float(typeof(x)), occurrence_probability(d))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
@@ -1145,7 +1155,7 @@ end
 function _convolved_lattice_cdf(d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return one(float(typeof(x)))
+    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
@@ -1157,6 +1167,7 @@ function _convolved_lattice_cdf(d::Convolved, x::Real)
     # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
         _empty_cdf_zero(last_comp, cut, x)
+    saturated *= _occ_as(typeof(saturated), occurrence_probability(rest))
     lower, upper = _finite_window(last_comp, _max2(cmin, cut), upper)
 
     t0, t1 = cut > cmin ? _lattice_range_above(cut, upper) :
@@ -1260,7 +1271,7 @@ _convolved_mixed_pdf(::Nothing, d::Convolved, x::Real) = _convolved_numeric_pdf(
 function _convolved_mixed_cdf(::Val{1}, d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return one(float(typeof(x)))
+    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
     D, C = d.components
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     t1 < t0 && return zero(float(typeof(x)))
@@ -1272,7 +1283,7 @@ end
 function _convolved_mixed_cdf(::Val{2}, d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return one(float(typeof(x)))
+    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
     C, D = d.components
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     t1 < t0 && return zero(float(typeof(x)))
@@ -1471,7 +1482,7 @@ function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
         if xi <= dmin
             zero(Tr)
         elseif xi >= dmax
-            one(Tr)
+            _occ_as(Tr, occurrence_probability(d))
         else
             clamp(Tr(wi[3] + ri), zero(Tr), one(Tr))
         end

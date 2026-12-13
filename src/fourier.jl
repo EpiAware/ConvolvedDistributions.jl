@@ -360,7 +360,8 @@ function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
     su, cu = sincos(u)
     ck = one(cu)
     sk = zero(su)
-    acc = invL
+    # The constant term is the total mass, not one, for a defective law.
+    acc = _occ_as(T, occurrence_probability(d)) * invL
     two_invL = 2 * invL
     for k in eachindex(Ak)
         ck_next = ck * cu - sk * su
@@ -375,19 +376,20 @@ function _fourier_cdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
     T = promote_type(float(typeof(x)), float(_safe_partype(d)), eltype(Ak))
     isnan(x) && return convert(T, NaN)
     x <= minimum(d) && return zero(T)
-    x >= maximum(d) && return one(T)
+    mass = _occ_as(T, occurrence_probability(d))
+    x >= maximum(d) && return mass
     L = b - a
     if !(L > eps(Float64))
-        return x < a ? zero(T) : one(T)
+        return x < a ? zero(T) : mass
     end
     x <= a && return zero(T)
-    x >= b && return one(T)
+    x >= b && return mass
     invL = inv(T(L))
     u = T(pi) * (T(x) - T(a)) * invL
     su, cu = sincos(u)
     ck = one(cu)
     sk = zero(su)
-    acc = (T(x) - T(a)) * invL
+    acc = mass * (T(x) - T(a)) * invL
     two_over_pi = 2 / T(pi)
     for k in eachindex(Ak)
         ck_next = ck * cu - sk * su
