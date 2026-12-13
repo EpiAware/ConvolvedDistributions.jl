@@ -496,17 +496,19 @@ end
     # parameters when the duck type has `params`.
     # A defective component's `cdf` levels off at its occurrence probability
     # `q`, so the quantile of the law conditional on occurrence is where the
-    # `cdf` reaches `p * q`; without this the bracket never closes for large `p`.
-    _has_own_quantile(comp, p) || return _window_bound(
-        cdf_bracket_quantile(comp, p * occurrence_probability(comp)), p
-    )
+    # `cdf` reaches `p * q`; without this the bracket never closes for large
+    # `p`, and a `quantile` above the mass may throw.
+    occ = occurrence_probability(comp)
+    level = occ == 1 ? p : p * occ
+    _has_own_quantile(comp, p) ||
+        return _window_bound(cdf_bracket_quantile(comp, level), p)
     pd = try
         primal_distribution(comp)
     catch e
         e isa ArgumentError ? comp : rethrow()
     end
     q = try
-        float(quantile(pd, p))
+        float(quantile(pd, level))
     catch e
         e isa DomainError ? NaN : rethrow()
     end
@@ -547,8 +549,15 @@ function _has_own_quantile(comp, p)::Bool
 end
 
 @noinline function _window_quantile(comp::UnivariateDistribution, p::Real)
+    # A defective law reaches only its occurrence probability `q`, so the
+    # quantile of the law conditional on occurrence is where the defective
+    # `cdf` equals `p * q`. A level above `q` is never asked for (some
+    # defective laws throw above their mass), and defectiveness comes from
+    # `occurrence_probability`, not from catching an error.
+    occ = occurrence_probability(comp)
+    level = occ == 1 ? p : p * occ
     q = try
-        float(quantile(primal_distribution(comp), p))
+        float(quantile(primal_distribution(comp), level))
     catch e
         e isa DomainError ? NaN : rethrow()
     end
