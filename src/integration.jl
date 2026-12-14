@@ -200,6 +200,12 @@ function gl_integrate(f::F, lo, hi, rule::_GL = _CONVOLVED_GL) where {F}
     return h * _gl_reduce(s -> f(m + h * s), rule)
 end
 
+# Interior split points of an adaptive quadrature over `[lower, upper]`, found on
+# primal values; the Integrals.jl extension adds the method for `QuadGKJL`. A
+# fixed hyperparameter of the quadrature, so every AD backend treats it as a
+# constant.
+function _adaptive_breaks end
+
 @doc "
 
 Integrate a scalar function `f` over `[lower, upper]` using `solver`.
