@@ -386,6 +386,54 @@ function convolved_ccdf(
         d::Convolved, components::Tuple,
         x::Real, method::NumericSolver
     )
+    return _numeric_ccdf(d, components, x, method)
+end
+
+# Numeric survival of a continuous two-component sum. `1 - cdf` cancels to
+# zero once the survival falls below `eps` (about 1e-16, `log` near -36), so
+# the upper tail is computed directly instead, by reflection:
+# ``P(A + B > x) = P((-A) + (-B) < -x)``, the CDF of the reflected components
+# at `-x`. The reflected CDF of a component is its survival function, read from
+# `logccdf_ad_safe` so it stays accurate in the far tail, and the existing
+# quantile-panelled quadrature then integrates the survival side itself.
+# Proper, plain components only: a defective component's survival is not
+# `1 - cdf`, a duck-typed component may not define `logccdf`, and a composite
+# component (itself a `Convolved`-family distribution) has no reflected window
+# quantile, so each of those keeps `1 - cdf`.
+struct _Reflected{D}
+    d::D
+end
+
+Base.eltype(::Type{_Reflected{D}}) where {D} = eltype(D)
+Base.minimum(r::_Reflected) = -maximum(r.d)
+Base.maximum(r::_Reflected) = -minimum(r.d)
+Distributions.insupport(r::_Reflected, x::Real) = insupport(r.d, -x)
+Distributions.cdf(r::_Reflected, x::Real) = _survival(r.d, -x)
+Distributions.pdf(r::_Reflected, x::Real) = pdf(r.d, -x)
+Distributions.quantile(r::_Reflected, p::Real) = -quantile(r.d, 1 - p)
+EpiAwareADTools.cdf_ad_safe(r::_Reflected, x::Real) = _survival(r.d, -x)
+EpiAwareADTools.pdf_ad_safe(r::_Reflected, x::Real) = pdf_ad_safe(r.d, -x)
+EpiAwareADTools.primal_distribution(r::_Reflected) = _Reflected(primal_distribution(r.d))
+
+# Component types the reflection applies to: plain continuous distributions.
+_is_reflectable(::Type{<:AbstractConvolvedDistribution}) = false
+_is_reflectable(::Type{<:ContinuousUnivariateDistribution}) = true
+_is_reflectable(::Type) = false
+
+function _numeric_ccdf(
+        d::Convolved, components::Tuple{U, V}, x::Real, method::NumericSolver
+    ) where {U, V}
+    a, b = components
+    if _is_reflectable(U) && _is_reflectable(V) &&
+            isone(occurrence_probability(a)) && isone(occurrence_probability(b))
+        return convolved_cdf(
+            Convolved((_Reflected(a), _Reflected(b)), method), (_Reflected(a), _Reflected(b)), -x, method
+        )
+    end
+    return 1 - convolved_cdf(d, components, x, method)
+end
+
+function _numeric_ccdf(d::Convolved, components::Tuple, x::Real, method::NumericSolver)
     return 1 - convolved_cdf(d, components, x, method)
 end
 
@@ -425,6 +473,26 @@ function convolved_logccdf(
         d::Convolved, components::Tuple,
         x::Real, method::NumericSolver
     )
+    return _numeric_logccdf(d, components, x, method)
+end
+
+function _numeric_logccdf(
+        d::Convolved, components::Tuple{U, V}, x::Real, method::NumericSolver
+    ) where {U, V}
+    a, b = components
+    if _is_reflectable(U) && _is_reflectable(V) &&
+            isone(occurrence_probability(a)) && isone(occurrence_probability(b))
+        q = _numeric_ccdf(d, components, x, method)
+        return q > 0 ? log(q) : oftype(q, -Inf)
+    end
+    return _numeric_logccdf_complement(d, components, x, method)
+end
+
+function _numeric_logccdf(d::Convolved, components::Tuple, x::Real, method::NumericSolver)
+    return _numeric_logccdf_complement(d, components, x, method)
+end
+
+function _numeric_logccdf_complement(d, components, x, method)
     l = convolved_logcdf(d, components, x, method)
     l == -Inf && return zero(l)
     l >= 0 && return oftype(l, -Inf)
