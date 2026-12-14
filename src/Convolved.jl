@@ -747,6 +747,50 @@ end
 _rest_distribution(c::Tuple{Any}) = c[1]
 _rest_distribution(c::Tuple) = Convolved(c)
 
+# Interior kinks of the integrand `F_R(x - t) f_C(t)` (or `f_R(x - t) f_C(t)`).
+# A component whose density jumps at a support edge (a `Uniform` at both ends,
+# an `Exponential` at zero) makes the density of a sum of such components
+# non-smooth at every sum of those edges. A smooth component convolved in
+# smooths the sum, so a sum has singular points only when every component has
+# them. A single component's edges sit on the integration window ends, so only
+# a sum of two or more can put one inside the window. `nothing` means smooth.
+_singular_points(::Any) = nothing
+_singular_points(d::Uniform) = (Float64(primal(minimum(d))), Float64(primal(maximum(d))))
+_singular_points(::Exponential) = (0.0,)
+function _singular_points(d::Convolved)
+    pts = map(_singular_points, d.components)
+    any(isnothing, pts) && return nothing
+    sums = [0.0]
+    for p in pts
+        sums = [s + e for s in sums for e in p]
+    end
+    return sort!(unique!(sums))
+end
+
+# Integrate over `[lower, upper]` with `segment(a, b)`, splitting at the
+# interior kinks `x - s` for the singular offsets `s` of `rest`, so each
+# integrated piece is smooth and the panel rule converges spectrally. The
+# kink positions are primal constants in the split decision but keep the live
+# `x`, so the gradient w.r.t. `x` flows through the segment ends.
+function _integrate_split(segment::F, x, rest, lower, upper) where {F}
+    kinks = _singular_points(rest)
+    kinks === nothing && return segment(lower, upper)
+    xp = Float64(primal(x))
+    lop = Float64(primal(lower))
+    hip = Float64(primal(upper))
+    left = lower
+    acc = nothing
+    for s in Iterators.reverse(kinks)
+        lop < xp - s < hip || continue
+        t = x - s
+        part = segment(left, t)
+        acc = acc === nothing ? part : acc + part
+        left = t
+    end
+    tail = segment(left, upper)
+    return acc === nothing ? tail : acc + tail
+end
+
 # Scalar min/max helpers, promoting to a common type first. Every
 # continuous-only call site historically had `a` and `b` already the
 # same type (Float64 bounds on both sides), so a bare `a < b ? a : b`
@@ -1050,15 +1094,15 @@ function _convolved_numeric_cdf_impl(d::Convolved, x::Real)
         return clamp(sat, zero(sat), one(sat))
     end
 
-    result = _native_quadrature(d) ?
-        saturated + _convolved_quadrature(
-            last_comp, rest, _convolution_cdf, x, lower, upper
-        ) :
-        saturated + _panel_integrate_custom(
-            d.method.solver,
-            t -> _convolution_cdf(rest, x - t) * pdf_ad_safe(last_comp, t),
-            lower, upper, last_comp
-        )
+    result = saturated + _integrate_split(x, rest, lower, upper) do a, b
+        _native_quadrature(d) ?
+            _convolved_quadrature(last_comp, rest, _convolution_cdf, x, a, b) :
+            _panel_integrate_custom(
+                d.method.solver,
+                t -> _convolution_cdf(rest, x - t) * pdf_ad_safe(last_comp, t),
+                a, b, last_comp
+            )
+    end
     return clamp(result, zero(result), one(result))
 end
 
@@ -1083,15 +1127,15 @@ function _convolved_numeric_pdf_impl(d::Convolved, x::Real)
 
     upper <= lower && return zero(_quad_float(typeof(x)))
 
-    result = _native_quadrature(d) ?
-        _convolved_quadrature(
-            last_comp, rest, _convolution_pdf, x, lower, upper
-        ) :
-        _panel_integrate_custom(
-            d.method.solver,
-            t -> _convolution_pdf(rest, x - t) * pdf_ad_safe(last_comp, t),
-            lower, upper, last_comp
-        )
+    result = _integrate_split(x, rest, lower, upper) do a, b
+        _native_quadrature(d) ?
+            _convolved_quadrature(last_comp, rest, _convolution_pdf, x, a, b) :
+            _panel_integrate_custom(
+                d.method.solver,
+                t -> _convolution_pdf(rest, x - t) * pdf_ad_safe(last_comp, t),
+                a, b, last_comp
+            )
+    end
     return max(result, zero(result))
 end
 
@@ -1448,6 +1492,11 @@ function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
     dmin = minimum(d)
     dmax = maximum(d)
 
+    # A kinked `rest` splits each point's window at its own kinks, which the
+    # shared panel grid cannot do: solve those points one by one.
+    _singular_points(rest) === nothing ||
+        return map(xi -> _convolved_numeric_cdf(d, T(xi)), x)
+
     wins = map(xi -> _cdf_point_window(last_comp, rest, xi), x)
     L, U = _window_union(wins)
 
@@ -1486,6 +1535,11 @@ function _convolved_numeric_pdf_batched(d::Convolved, x::AbstractVector{<:Real})
 
     dmin = minimum(d)
     dmax = maximum(d)
+
+    # A kinked `rest` splits each point's window at its own kinks, which the
+    # shared panel grid cannot do: solve those points one by one.
+    _singular_points(rest) === nothing ||
+        return map(xi -> _convolved_numeric_pdf(d, T(xi)), x)
 
     wins = map(xi -> _pdf_point_window(last_comp, rest, xi), x)
     L, U = _window_union(wins)

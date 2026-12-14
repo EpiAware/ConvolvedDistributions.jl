@@ -110,22 +110,13 @@ end
 "Scenario names broken on every backend."
 broken_scenario_names() = String[]
 
-# Name of the Integrals.jl-backed solver scenario (shared with
-# `backend_broken_scenarios` below). Measured: Mooncake's reverse mode and
-# Enzyme (both modes) cannot build a derivative rule through QuadGK's
-# adaptive control flow and raise a clear error rather than a silently
-# wrong gradient; ForwardDiff, ReverseDiff, and Mooncake's forward mode
-# differentiate it correctly.
+# Name of the Integrals.jl-backed solver scenario. Every backend
+# differentiates it: the adaptive QuadGK pass only locates segment edges on
+# primal values, and the integral is a fixed-node sum on those segments.
 const _QUADGKJL_SCENARIO = "Convolved Gamma+LogNormal QuadGKJL numerical"
 
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
-function backend_broken_scenarios()
-    return Dict(
-        "Mooncake reverse" => Set([_QUADGKJL_SCENARIO]),
-        "Enzyme reverse" => Set([_QUADGKJL_SCENARIO]),
-        "Enzyme forward" => Set([_QUADGKJL_SCENARIO])
-    )
-end
+backend_broken_scenarios() = Dict{String, Set{String}}()
 
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
@@ -205,8 +196,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
     # An Integrals.jl-backed solver routes the integration window through
-    # `IntegralProblem`/`solve` instead. See `_QUADGKJL_SCENARIO` and
-    # `backend_broken_scenarios` for which backends differentiate it.
+    # adaptive QuadGK breakpoints and a fixed-node sum on each segment.
     _push!(
         _QUADGKJL_SCENARIO,
         (θ, obs) -> sum(
@@ -812,6 +802,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             end
         end,
         [0.4, 1.5, 2.5], (Constant(obs_discrete),)
+    )
+
+    # A kinked remainder: `Uniform + Uniform` has a triangular density whose
+    # apex sits inside the integration window, so the quadrature splits there.
+    _push!(
+        "Convolved Uniform+Uniform+Gamma numerical cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(
+                    Uniform(0.0, 1.0), Uniform(0.0, 1.0), Gamma(θ[1], θ[2]);
+                    method = NumericSolver()
+                ), x
+            ), obs
+        ),
+        [2.0, 1.0], (Constant(obs),)
     )
 
     # A nested convolution under the default solver: three leaves, so the
