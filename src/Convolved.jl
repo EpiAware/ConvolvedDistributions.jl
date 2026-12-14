@@ -77,10 +77,9 @@ numeric path is quadrature; for a `Discrete`-typed one it is the exact
 integer-lattice fold, never quadrature — `NumericSolver` means "skip the
 closed form", not "run Gauss-Legendre".
 
-The `_closed_form` field caches [`evaluation_path`](@ref)'s per-quantity
-answer, resolved once here at construction rather than on every
-`pdf`/`cdf` call (#92); it is private and carries no public meaning of
-its own.
+[`evaluation_path`](@ref)'s per-quantity answer is resolved when it is asked
+for (#92), from the component and method types, and cached per type
+combination. Construction does no method-table lookup.
 
 # See also
 - [`convolved`](@ref): Constructor function
@@ -94,10 +93,6 @@ struct Convolved{
     components::C
     "Solver method choosing the analytic vs numeric quadrature backend."
     method::M
-    "Per-quantity closed-form answer, resolved once here (#92, review B)."
-    _closed_form::NamedTuple{
-        (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf), NTuple{6, Bool},
-    }
 
     function Convolved(
             components::C;
@@ -107,8 +102,7 @@ struct Convolved{
         }
         _check_components(components)
         S = _components_support(components)
-        closed_form = _resolve_closed_form(components, method)
-        return new{C, typeof(method), S}(components, method, closed_form)
+        return new{C, typeof(method), S}(components, method)
     end
 
     function Convolved(components::C, method::M) where {
@@ -116,12 +110,7 @@ struct Convolved{
         }
         _check_components(components)
         S = _components_support(components)
-        closed_form = NamedTuple{
-            (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf),
-        }(
-            ntuple(_ -> false, 6)
-        )
-        return new{C, M, S}(components, method, closed_form)
+        return new{C, M, S}(components, method)
     end
 end
 
@@ -314,9 +303,8 @@ convolved(LogNormal(0.0, 0.5), Val(4))
 
 Convolved distribution
 Parameters:
-  components   = (LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5))
-  method       = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
-  _closed_form = (pdf = false, logpdf = false, cdf = false, logcdf = false, ccdf = false, logccdf = false)
+  components = (LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5))
+  method     = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
 ```
 
 # See also
