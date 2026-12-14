@@ -654,12 +654,19 @@ end
 # they are computed on AD-stripped params (`_window_quantile`) and stay
 # non-differentiated constants across every AD backend.
 function _panel_breaks(comp, lo::Float64, hi::Float64)
-    breaks = Float64[]
+    # Sized once for every probability and shrunk to the interior count, so
+    # the scalar quadrature allocates one small vector per call instead of
+    # growing one `push!` at a time.
+    breaks = Vector{Float64}(undef, length(_PANEL_PROBS))
+    n = 0
     for p in _PANEL_PROBS
         b = Float64(_window_quantile(comp, p))
-        lo < b < hi && push!(breaks, b)
+        if lo < b < hi
+            n += 1
+            @inbounds breaks[n] = b
+        end
     end
-    return breaks
+    return resize!(breaks, n)
 end
 
 # Quantile-panelled scalar quadrature: integrate `f` over `[lo, hi]` by

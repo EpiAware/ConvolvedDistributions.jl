@@ -531,8 +531,12 @@ function _ratio_branch_cdf(d::Ratio, is_pos::Bool, a, b, z::Real, xlo, xhi)
 
     upper <= lower && return sat
 
-    kernel = is_pos ? (y -> cdf_ad_safe(d.x, z * y)) :
-        (y -> ccdf_ad_safe(d.x, z * y) - (1 - occ_x))
+    # One closure for both branches (a runtime `is_pos` test inside) rather
+    # than a ternary over two closures: the ternary has a `Union` of closure
+    # types, which forces the closures built from it onto the heap on every
+    # call.
+    kernel = y -> is_pos ? cdf_ad_safe(d.x, z * y) :
+        ccdf_ad_safe(d.x, z * y) - (1 - occ_x)
     y_near = abs(lower) <= abs(upper) ? lower : upper
     c = kernel(y_near)
     base = c * (cdf_ad_safe(d.y, upper) - cdf_ad_safe(d.y, lower))
