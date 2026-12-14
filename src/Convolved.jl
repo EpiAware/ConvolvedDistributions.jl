@@ -640,7 +640,7 @@ end
 # breaks are quadrature hyperparameters — just *where* to split — so
 # they are computed on AD-stripped params (`_window_quantile`) and stay
 # non-differentiated constants across every AD backend.
-function _panel_breaks(comp, lo::Float64, hi::Float64)
+@noinline function _panel_breaks(comp, lo::Float64, hi::Float64)
     # Sized once for every probability and shrunk to the interior count, so
     # the scalar quadrature allocates one small vector per call instead of
     # growing one `push!` at a time.

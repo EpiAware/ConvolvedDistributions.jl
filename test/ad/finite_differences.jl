@@ -8,7 +8,7 @@
 
 @testsnippet EnzymeFiniteDifferences begin
     using ADTypes: AutoEnzyme
-    using ConvolvedDistributions: convolved
+    using ConvolvedDistributions: NumericSolver, convolved, difference
     using DifferentiationInterface: gradient
     using Distributions: Gamma, LogNormal, Normal, Uniform, cdf, logcdf, logpdf,
         truncated
@@ -16,7 +16,10 @@
     using FiniteDifferences: central_fdm, grad
     using Test: @test
 
-    const FD_XS = [0.5, 1.5, 3.0]
+    # A plain global, not a `const`: with a `const` array folded into the
+    # compiled kernel Enzyme reverse crashes LLVM's ADCE pass on Julia 1.13
+    # (EpiAwarePackageTools#640) for the truncated case below.
+    FD_XS = [0.5, 1.5, 3.0]
 
     function fd_cases()
         return (
@@ -37,6 +40,30 @@
                     ), FD_XS
                 ),
                 [1.0, 0.5, 2.0],
+            ),
+            (
+                "numeric Gamma + Gamma cdf",
+                θ -> sum(
+                    x -> cdf(
+                        convolved(
+                            Gamma(θ[1], 1.5), Gamma(3.0, θ[2]);
+                            method = NumericSolver()
+                        ), x
+                    ), FD_XS
+                ),
+                [2.0, 1.0],
+            ),
+            (
+                "numeric Difference cdf",
+                θ -> sum(
+                    x -> cdf(
+                        difference(
+                            Gamma(θ[1], 1.0), Gamma(2.0, θ[2]);
+                            method = NumericSolver()
+                        ), x - 2.0
+                    ), FD_XS
+                ),
+                [3.0, 1.5],
             ),
             (
                 "truncated component with a parameter bound",

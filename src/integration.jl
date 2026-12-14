@@ -58,6 +58,8 @@ struct GaussLegendre{R}
     n::Int
     "The reference Gauss-Legendre rule (nodes/weights on `[-1, 1]`)."
     rule::R
+    "Whether this is the payload an argument-free `AnalyticalSolver()` or `NumericSolver()` holds, as opposed to one a caller built."
+    default::Bool
 end
 
 # Fixed Gauss-Legendre rule carrying its own reference nodes/weights on
@@ -134,7 +136,52 @@ end
 
 # Build the solver with its reference rule resolved once, here at
 # construction, so `integrate` only reads `solver.rule`.
-GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre(n, _gl_rule(n))
+GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre(n, _gl_rule(n), false)
+
+# The payload the argument-free solver constructors hold: the same 64-node rule
+# an explicit `GaussLegendre(; n = 64)` builds, marked as the default.
+_default_gl_payload() = GaussLegendre(_DEFAULT_NODES, _DEFAULT_GL, true)
+
+# Two solvers are equal when they integrate the same way, whether or not one
+# was marked as the default, so an explicit `GaussLegendre(; n = 64)` still takes
+# the native numeric path; `is_default_payload` is what tells them apart.
+Base.:(==)(a::GaussLegendre, b::GaussLegendre) = a.n == b.n && a.rule === b.rule
+Base.hash(a::GaussLegendre, h::UInt) = hash(a.n, hash(objectid(a.rule), h))
+
+@doc "
+
+    is_default_payload(solver)
+
+Whether `solver` is the quadrature payload held by an argument-free
+[`AnalyticalSolver`](@ref)`()` or [`NumericSolver`](@ref)`()`, rather than one
+the caller chose. An explicit `GaussLegendre(; n = 64)` has the same rule and
+numerics as the default but is not the default payload, so a package that
+substitutes its own default quadrature can leave a caller's explicit choice
+alone.
+
+# Arguments
+- `solver`: A solver payload, such as a [`GaussLegendre`](@ref).
+
+# Returns
+- `true` for the default payload, `false` for any other payload.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions
+
+default = AnalyticalSolver().solver
+explicit = ConvolvedDistributions.GaussLegendre(; n = 64)
+
+(ConvolvedDistributions.is_default_payload(default),
+    ConvolvedDistributions.is_default_payload(explicit),
+    default == explicit)
+
+# output
+
+(true, false, true)
+```
+"
+is_default_payload(solver) = solver isa GaussLegendre && solver.default
 
 # Show a Gauss-Legendre solver as its type and node count, never its node and
 # weight arrays, so a distribution holding a solver prints compactly.

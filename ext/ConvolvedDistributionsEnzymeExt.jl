@@ -2,7 +2,7 @@ module ConvolvedDistributionsEnzymeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
-    _components_support
+    _components_support, _panel_breaks
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -41,5 +41,10 @@ EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
 EnzymeRules.inactive(::typeof(_resolve_closed_form), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_components), args...) = nothing
 EnzymeRules.inactive(::typeof(_components_support), args...) = nothing
+
+# `_panel_breaks` returns the quadrature's panel break locations: primal
+# `Float64` quantiles of the integration component, fixed hyperparameters of the
+# rule (like `_window_quantile`), with no tangent or cotangent.
+EnzymeRules.inactive(::typeof(_panel_breaks), args...) = nothing
 
 end
