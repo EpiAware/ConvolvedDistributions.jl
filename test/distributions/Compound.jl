@@ -301,8 +301,8 @@ end
         (Poisson(2.0), Bernoulli(0.3)) => Poisson(0.6),
         (Binomial(10, 0.4), Bernoulli(0.5)) => Binomial(10, 0.2),
         (NegativeBinomial(3.0, 0.4), Bernoulli(0.6)) =>
-            NegativeBinomial(3.0, 0.4 / (1 - 0.6 * 0.4)),
-        (Geometric(0.3), Bernoulli(0.5)) => Geometric(0.3 / (1 - 0.7 * 0.5)),
+            NegativeBinomial(3.0, 0.4 / (0.4 + 0.6 * (1 - 0.4))),
+        (Geometric(0.3), Bernoulli(0.5)) => Geometric(0.3 / (0.3 + 0.5 * (1 - 0.3))),
     )
     for ((count, summand), ref) in pairs
         d = compound(count, summand)
@@ -322,6 +322,28 @@ end
             @test cdf(dn, k) ≈ cdf(ref, k) atol = 1.0e-12
             @test logpdf(d, k) == logpdf(ref, k)
         end
+    end
+end
+
+@testitem "Compound thinning at the survival endpoints" begin
+    using ConvolvedDistributions: evaluation_path
+    using Distributions
+
+    # `q = 0` thins every offspring away (a point mass at zero) and `q = 1`
+    # keeps the count unchanged.
+    for count in (NegativeBinomial(0.5, 0.2), NegativeBinomial(3.0, 0.4), Geometric(0.3))
+        none = compound(count, Bernoulli(0.0))
+        @test evaluation_path(none) === :analytic
+        @test pdf(none, 0) == 1.0
+        @test pdf(none, 1) == 0.0
+        @test cdf(none, 0) == 1.0
+        @test mean(none) == 0.0
+
+        all_kept = compound(count, Bernoulli(1.0))
+        for k in 0:6
+            @test pdf(all_kept, k) ≈ pdf(count, k) atol = 1.0e-14
+        end
+        @test mean(all_kept) ≈ mean(count)
     end
 end
 
