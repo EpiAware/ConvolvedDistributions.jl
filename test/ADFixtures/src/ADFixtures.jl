@@ -5,7 +5,7 @@ Shared AD gradient scenarios and backend metadata for ConvolvedDistributions.
 Used by `test/ad/runtests.jl`. Covers the `Convolved`, `Difference`,
 `Product`, `Ratio`, and `Compound` densities and moments on the analytic,
 numeric (Gauss-Legendre quadrature), exact discrete lattice/divisor fold
-(#85, #89), and exact compound recursion/mixture paths, plus custom
+, and exact compound recursion/mixture paths, plus custom
 solver payloads (a non-default
 `GaussLegendre` node count and an Integrals.jl-backed solver), across the
 ForwardDiff / ReverseDiff / Enzyme / Mooncake backend matrix.
@@ -244,12 +244,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [0.5, 1.5], (Constant(obs),)
     )
-    # Batched vector logpdf (issues #43/#44): one composite-quadrature
+    # Batched vector logpdf: one composite-quadrature
     # solve for the whole batch, differentiated through the VECTOR
     # method rather than a scalar sum. W.r.t. parameters the final
-    # clamp/convert must promote with the quadrature result type (#43);
+    # clamp/convert must promote with the quadrature result type;
     # w.r.t. the evaluation points the accumulator must not mutate
-    # tracked storage (#44).
+    # tracked storage.
     _push!(
         "Convolved Gamma+LogNormal batched logpdf wrt params",
         (θ, obs) -> sum(
@@ -286,7 +286,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5, -0.5, 0.8], (Constant(obs),)
     )
 
-    # Uniform-window closed form (#77): `AnalyticalSolver` is the default,
+    # Uniform-window closed form: `AnalyticalSolver` is the default,
     # so these exercise the `convolved_cdf`/`convolved_pdf`/
     # `convolved_logpdf` methods in src/uniform_window.jl (Gamma/
     # LogNormal/Weibull + Uniform for cdf; any delay + Uniform for
@@ -332,7 +332,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.5], (Constant(cdf_obs),)
     )
-    # The generic uniform-window density (S3.2): `convolved_pdf`/
+    # The generic uniform-window density: `convolved_pdf`/
     # `convolved_logpdf` dispatch on any delay + `Uniform`. Gamma+Uniform
     # exercises the cancellation-guarded density; Normal+Uniform exercises
     # the density alongside its closed-form CDF below.
@@ -562,7 +562,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [3.0, 1.5, 0.5, 0.4], (Constant(obs),)
     )
 
-    # Exact discrete lattice fold (#85, #89): integer observation points
+    # Exact discrete lattice fold: integer observation points
     # select the lattice route rather than quadrature. Poisson+Geometric
     # has no registered analytic pair, so it exercises the lattice fold
     # with a gradient in the Poisson rate (the differentiated
@@ -576,7 +576,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0], (Constant(obs_discrete),)
     )
-    # The #85 object itself: NegativeBinomial+Poisson, both differentiated
+    # NegativeBinomial+Poisson, both differentiated
     # (one parameter per component), on the lattice route.
     _push!(
         "Convolved NegativeBinomial+Poisson lattice (#85)",
@@ -588,7 +588,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [0.5, 2.0], (Constant(obs_discrete),)
     )
-    # Poisson+Poisson is newly analytic (#89): the closed-form Poisson
+    # Poisson+Poisson is newly analytic: the closed-form Poisson
     # convolution differentiates through both rates.
     _push!(
         "Convolved Poisson+Poisson analytical (#89)",
@@ -618,7 +618,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5], (Constant(obs_discrete),)
     )
 
-    # Mixed discrete/continuous fold (#115): exactly one component
+    # Mixed discrete/continuous fold: exactly one component
     # (Poisson) is integer-lattice discrete, the other (Normal)
     # genuinely continuous, so the combination is typed `Continuous`
     # (`_component_support`) but folds exactly by summing the Normal
@@ -740,7 +740,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # the tape as every quadrature window does. The lattice vectors are
     # plain `Vector`s filled by `setindex!` on freshly allocated storage,
     # never on tracked storage, so ReverseDiff's `TrackedArray` trap
-    # (#44) cannot arise.
+    # cannot arise.
     _push!(
         "Compound Poisson∘Poisson Panjer lattice",
         (θ, ks) -> sum(
@@ -819,7 +819,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
-    # pgf primitive (#90): the closed-form Poisson pgf differentiated
+    # A nested convolution under the default solver: three leaves, so the
+    # default `AnalyticalSolver` arm picks the Fourier route, and the
+    # `LogNormal` location moves the quantile panel breaks of its
+    # characteristic-function quadrature. Value and gradient match the
+    # `NumericSolver` route (see the tail-accuracy test items).
+    _push!(
+        "Convolved Uniform+(Gamma+LogNormal) nested default cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(
+                    Uniform(0.0, 1.0), convolved(Gamma(2.0, 1.0), LogNormal(θ[1], 0.4))
+                ), x
+            ), obs
+        ),
+        [0.5], (Constant(obs),)
+    )
+
+    # pgf primitive: the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.
     _push!(

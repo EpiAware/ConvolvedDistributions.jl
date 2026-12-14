@@ -74,7 +74,7 @@ for that case — use [`test_discrete_pmf`](@ref) instead. Returns the
 
 # See also
 - `ConvolvedDistributions.evaluation_path`: the queryable predicate this
-  guards (#92).
+  guards.
 - [`test_discrete_pmf`](@ref): the verifier for an exact discrete
   combination.
 "

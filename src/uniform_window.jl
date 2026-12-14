@@ -92,6 +92,24 @@ Uniform-window closed form by defining a method here and calling
 from a [`convolved_cdf`](@ref) method. A family that also wants
 [`convolved_ccdf`](@ref)/`convolved_logccdf` closed forms adds the
 survival-side companion, [`upper_partial_expectation`](@ref), too.
+
+# Arguments
+- `component`: The distribution whose partial first moment is wanted.
+
+# Returns
+- A function `t -> ∫₀ᵗ u f(u) du` closing over the parameters of `component`.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+pe = ConvolvedDistributions.partial_expectation(Exponential(2.0))
+pe(1.0)
+
+# output
+
+0.18040802086209973
+```
 "
 function partial_expectation end
 
@@ -264,6 +282,24 @@ The survival-side companion to [`partial_expectation`](@ref) that
 [`uniform_window_ccdf`](@ref) needs: computing it as `mean(component) -
 partial_expectation(component)(t)` would cancel to nothing in the upper
 tail, where both terms approach the mean.
+
+# Arguments
+- `component`: The distribution whose upper partial first moment is wanted.
+
+# Returns
+- A function `t -> ∫ₜ^∞ u f(u) du` closing over the parameters of `component`.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+upe = ConvolvedDistributions.upper_partial_expectation(Exponential(2.0))
+upe(1.0)
+
+# output
+
+1.8195919791379003
+```
 "
 function upper_partial_expectation end
 
@@ -614,7 +650,7 @@ function convolved_cdf(
     return uniform_window_cdf(base, window, x, partial_expectation(base))
 end
 
-# Mirrored component order (S1.5): dispatch, not a runtime route lookup,
+# Mirrored component order: dispatch, not a runtime route lookup,
 # picks the right side to call `uniform_window_cdf` on.
 function convolved_cdf(
         d::Convolved, components::Tuple{Uniform, _WINDOW_FAMILIES},
@@ -645,7 +681,7 @@ function convolved_cdf(
     return convolved_cdf(d, reverse(components), x, m)
 end
 
-# Vector-`x` form (S1.4): `partial_expectation` is built once and shared
+# Vector-`x` form: `partial_expectation` is built once and shared
 # across points, so `Convolved`'s batched `cdf` keeps the closed form's
 # speed instead of falling back to quadrature (solver_dispatch.jl).
 function convolved_cdf(
@@ -965,7 +1001,7 @@ function convolved_pdf(
     return _uniform_window_pdf(component, window, x)
 end
 
-# Mirrored component order (S1.5). `component` ranges over every
+# Mirrored component order. `component` ranges over every
 # `UnivariateDistribution`, including `Uniform` itself, so the mirror
 # collides with the method above at `(Uniform, Uniform)`; the tie-break
 # below resolves it (Aqua-clean, and the window is symmetric anyway).
@@ -985,7 +1021,7 @@ function convolved_pdf(
     return _uniform_window_pdf(component, window, x)
 end
 
-# Vector-`x` forms (S1.4), mirrored and tie-broken as the scalar methods
+# Vector-`x` forms, mirrored and tie-broken as the scalar methods
 # above -- see `convolved_cdf`'s vector form for the batching rationale.
 function convolved_pdf(
         d::Convolved,
@@ -1044,7 +1080,7 @@ function convolved_logpdf(
     return _uniform_window_logpdf(component, window, x)
 end
 
-# Mirrored component order (S1.5), with the same `(Uniform, Uniform)`
+# Mirrored component order, with the same `(Uniform, Uniform)`
 # tie-break as `convolved_pdf` above.
 function convolved_logpdf(
         d::Convolved,
@@ -1062,7 +1098,7 @@ function convolved_logpdf(
     return _uniform_window_logpdf(component, window, x)
 end
 
-# Vector-`x` forms (S1.4), mirrored and tie-broken as the scalar methods
+# Vector-`x` forms, mirrored and tie-broken as the scalar methods
 # above.
 function convolved_logpdf(
         d::Convolved,

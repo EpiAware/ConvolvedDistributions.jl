@@ -160,3 +160,32 @@ end
         @test_throws ArgumentError cdf(d_bad, 2.0)
     end
 end
+
+@testitem "Default solver on a nested convolution matches the numeric route" begin
+    using Distributions
+    using ForwardDiff
+
+    # Uniform + (Gamma + LogNormal) has three leaves, so the default
+    # `AnalyticalSolver` takes the Fourier route. The LogNormal leaf has no
+    # closed-form characteristic function, so its quadrature must cover the
+    # whole window, tails included, and its quantile panels move with the
+    # location.
+    inner(θ) = convolved(Gamma(2.0, 1.0), LogNormal(θ, 0.4))
+    mk(θ, m) = convolved(Uniform(0.0, 1.0), inner(θ); method = m)
+    ref_value = 0.2180166577159912
+    ref_gradient = -0.3907320607
+
+    f(m) = θ -> cdf(mk(θ, m), 3.0)
+    @test f(AnalyticalSolver())(0.5) ≈ ref_value atol = 1.0e-10
+    @test f(NumericSolver())(0.5) ≈ ref_value atol = 1.0e-10
+    @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈ ref_gradient atol =
+        1.0e-9
+    @test ForwardDiff.derivative(f(NumericSolver()), 0.5) ≈ ref_gradient atol =
+        1.0e-9
+
+    # Automatic differentiation agrees with finite differences of the same
+    # default-solver function.
+    h = 1.0e-5
+    fd = (f(AnalyticalSolver())(0.5 + h) - f(AnalyticalSolver())(0.5 - h)) / (2h)
+    @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈ fd atol = 1.0e-8
+end

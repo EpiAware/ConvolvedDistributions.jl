@@ -53,7 +53,7 @@ abstract type AbstractConvolvedDistribution{
 } <: Distributions.Distribution{F, S} end
 
 # ---------------------------------------------------------------------------
-# Derived value support (#85)
+# Derived value support
 # ---------------------------------------------------------------------------
 #
 # A member's `S` type parameter is DERIVED from its components rather than
@@ -62,12 +62,12 @@ abstract type AbstractConvolvedDistribution{
 # discrete component on a non-integer grid (e.g. a `DiscreteNonParametric`
 # on halves) reports `Continuous`: the exact discrete routes below scan the
 # integer lattice, and typing a combination `Discrete` with no route that
-# can actually evaluate it is exactly what #85 was about (a discrete⊛discrete
-# combination mistyped `Continuous` and silently zeroed under quadrature —
-# the inverse failure mode). See #117 for extending the exact route to a
-# non-integer grid. Dispatch (not a runtime `if`) computes this so
-# it folds to a compile-time constant inside each inner constructor; see
-# Risk 1 in the PR description for why that matters (`@code_warntype`/JET).
+# can actually evaluate it is the failure mode to avoid (a discrete⊛discrete
+# combination mistyped `Continuous` would be silently zeroed under
+# quadrature; the inverse mistyping is no better). Extending the exact route
+# to a non-integer grid would lift the restriction. Dispatch (not a runtime
+# `if`) computes this so it folds to a compile-time constant inside each
+# inner constructor, which keeps `@code_warntype` and JET clean.
 
 function _component_support(::Type{D}) where {D <: UnivariateDistribution}
     return _component_support(
@@ -106,7 +106,7 @@ function _components_support(c::Tuple)
 end
 
 # ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold trait (#115)
+# Mixed discrete/continuous fold trait
 # ---------------------------------------------------------------------------
 #
 # A two-component combination with exactly one integer-lattice discrete
@@ -142,7 +142,7 @@ _mixed_discrete_component(::Nothing, x, y) = nothing
 
 # Whether `d` is a two-component combination with exactly one
 # integer-lattice discrete side -- the mixed discrete/continuous fold's
-# applicability condition (#115). `d`'s own value-support type parameter
+# applicability condition. `d`'s own value-support type parameter
 # is `Continuous` for this case (see `_mixed_slot` above), so
 # `_exact_discrete_route` cannot detect it from that alone; each
 # concrete family member below overrides this with its OWN component
@@ -199,7 +199,7 @@ function _on_lattice(
 end
 
 # ---------------------------------------------------------------------------
-# Queryable evaluation path (#92): no silent numeric fallback
+# Queryable evaluation path: no silent numeric fallback
 # ---------------------------------------------------------------------------
 #
 # `evaluation_path`/`has_closed_form` answer per quantity without
@@ -209,8 +209,7 @@ end
 # is not evaluating the quantity, and every quantity is analytic
 # together (a genuine `Distributions.jl` object answers all of them), so
 # one check covers `pdf`/`cdf`/... alike. `Convolved` overrides this
-# with a construction-time-resolved answer instead (solver_dispatch.jl,
-# review B on #137): its pair-specific closed forms (e.g. the
+# with a per-type answer instead (solver_dispatch.jl): its pair-specific closed forms (e.g. the
 # Gamma+Uniform uniform-window forms) are NOT `_maybe_analytic`-visible
 # (they compute a quantity directly, with no analytic distribution
 # object behind them), so it needs a per-quantity answer this generic
@@ -240,7 +239,7 @@ quadrature for a continuous combination, and the exact discrete fold
 (`src/lattice.jl`, or the `Product` divisor fold) for an all-discrete
 integer-lattice combination. `evaluation_path` does not distinguish
 them — widening its two-valued contract would break downstream code
-that branches on it (#92) — so use [`is_exact`](@ref) when the
+that branches on it — so use [`is_exact`](@ref) when the
 distinction matters (whether evaluating `d` carries any quadrature
 error at all).
 
@@ -415,7 +414,7 @@ end
 # constructor function (`convolved`/`difference`/`product`/`ratio`)
 # after building `d`. Errors, naming the component families, rather than
 # silently returning an object that would fall back to quadrature —
-# `strict = true` promises an exact route (#92), and gates on
+# `strict = true` promises an exact route, and gates on
 # `is_exact`, NOT `evaluation_path`, so the exact discrete fold (which
 # reports `:numeric`) is accepted rather than wrongly rejected.
 # ---------------------------------------------------------------------------

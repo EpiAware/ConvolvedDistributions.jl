@@ -206,7 +206,9 @@ end
 # strictly constant wrt AD parameters.
 function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
     lo, hi = _fourier_leaf_bounds(d)
-    breaks = _panel_breaks(d, lo, hi)
+    # The outer panels run from the window ends to the outermost quantile
+    # breaks, so the 1e-6 tails beyond those breaks are not dropped.
+    breaks = vcat(lo, _panel_breaks(d, lo, hi), hi)
     nodes = _PANEL_GL.nodes
     weights = _PANEL_GL.weights
     wmax = isempty(ws) ? 0.0 : Float64(ws[end])
