@@ -304,7 +304,7 @@ convolved(LogNormal(0.0, 0.5), Val(4))
 Convolved distribution
 Parameters:
   components = (LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5))
-  method     = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
+  method     = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{NTuple{64, Float64}, NTuple{64, Float64}}}}(GaussLegendre(64))
 ```
 
 # See also
@@ -1023,7 +1023,7 @@ end
 # Node locations of the shared panel grid: primal `Float64`s, a fixed
 # hyperparameter of the rule (like `_panel_breaks`), so no AD backend
 # differentiates through them. `@noinline` so the per-backend shields attach.
-@noinline function _panel_nodes(bounds::Vector{Float64}, nd::AbstractVector)
+@noinline function _panel_nodes(bounds::Vector{Float64}, nd)
     np = length(nd)
     npan = length(bounds) - 1
     return [
