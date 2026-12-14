@@ -11,7 +11,7 @@ using ChainRulesCore: ChainRulesCore
 # `gamma_inc_inv` path for a `Gamma` integration component. The tape-strip
 # `primal` inside `_window_quantile` carries the matching mark in
 # EpiAwareADTools' ChainRulesCore extension, alongside the gamma-CDF
-# rrule/frule that used to live here.
+# rrule/frule.
 ChainRulesCore.@non_differentiable _window_quantile(::Any, ::Any)
 
 # `_lattice_quantile` returns an `Int` lattice point via a summation

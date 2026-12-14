@@ -46,7 +46,7 @@ fold over the integer lattice instead of quadrature (see
 
 A `Difference` with exactly one integer-lattice discrete side (`x` or
 `y`, not both) also evaluates exactly, folding the other side's
-density/CDF over the discrete component's own lattice window (#115);
+density/CDF over the discrete component's own lattice window;
 the two argument orders reflect differently since subtraction is not
 commutative (see the mixed fold in `src/Difference.jl`).
 
@@ -125,7 +125,7 @@ const _DiscreteDifference = Difference{
     <:Any, <:Any, <:AbstractSolverMethod, Discrete,
 }
 
-# Continuous-typed alias (#115): matches every `Difference` with no
+# Continuous-typed alias: matches every `Difference` with no
 # closed form, both the genuinely mixed pairs (one integer-lattice
 # discrete side) and the ordinary all-continuous pairs. `_mixed_slot`
 # (interface.jl) narrows further, by dispatch, on the component types
@@ -295,8 +295,8 @@ end
 # Numeric cross-correlation (AD-safe Gauss-Legendre dot product)
 # ---------------------------------------------------------------------------
 
-# Composite window quantile for a `Difference` component (issue #45;
-# see the `Convolved` method in `src/Convolved.jl`). The minuend
+# Composite window quantile for a `Difference` component (see
+# the `Convolved` method in `src/Convolved.jl`). The minuend
 # quantile at `p` minus the subtrahend quantile at the opposing tail
 # bounds the difference quantile on either side by a union bound,
 # trimming at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the exact
@@ -344,7 +344,7 @@ end
 #   f_Z(z) = ∫ f_X(z + y) f_Y(y) dy   over y ∈ support(Y).
 # The quadrature is quantile-panelled on Y (`_panel_integrate`, shared
 # with Convolved) so a heavy-tailed Y cannot stretch the window away
-# from the integrand's mass (issue #49).
+# from the integrand's mass.
 function _difference_numeric_pdf(d::Difference, z::Real)
     return _narrow(_quad_eltype(d, z), _difference_numeric_pdf_impl(d, z))
 end
@@ -366,7 +366,7 @@ end
 
 # Numeric difference CDF:
 #   F_Z(z) = P(X - Y ≤ z) = ∫ F_X(z + y) f_Y(y) dy   over y ∈ support(Y),
-# quantile-panelled on Y like the density above (issue #49).
+# quantile-panelled on Y like the density above.
 function _difference_numeric_cdf(d::Difference, z::Real)
     return _narrow(_quad_eltype(d, z), _difference_numeric_cdf_impl(d, z))
 end
@@ -388,7 +388,7 @@ function _difference_numeric_cdf_impl(d::Difference, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Exact discrete lattice cross-correlation (#85, #89)
+# Exact discrete lattice cross-correlation
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_DiscreteDifference` (both `x` and `y`
@@ -429,7 +429,7 @@ function _difference_lattice_cdf(d::Difference, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold (#115)
+# Mixed discrete/continuous fold
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_MixedableDifference` whose `_mixed_slot`
@@ -514,7 +514,7 @@ _difference_pdf_route(d::_DiscreteDifference, z::Real) = _difference_lattice_pdf
 _difference_cdf_route(d::Difference, z::Real) = _difference_numeric_cdf(d, z)
 _difference_cdf_route(d::_DiscreteDifference, z::Real) = _difference_lattice_cdf(d, z)
 
-# Mixed route (#115): more specific than the bare `Difference` method
+# Mixed route: more specific than the bare `Difference` method
 # above, so it wins for any `Continuous`-typed pair.
 function _difference_pdf_route(d::_MixedableDifference, z::Real)
     return _difference_mixed_pdf(

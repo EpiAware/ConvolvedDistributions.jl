@@ -27,8 +27,7 @@ using Mooncake: Mooncake
 # This also hardens the `Convolved` numeric path; the `Any` first
 # slot matches `_lattice_quantile` below so duck-typed components (not
 # subtyping `UnivariateDistribution`) are shielded too. The gamma-CDF
-# `@from_chainrules` lift that used to live here now ships in
-# EpiAwareADTools' Mooncake extension.
+# `@from_chainrules` lift ships in EpiAwareADTools' Mooncake extension.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_window_quantile), Any, Real,
 }

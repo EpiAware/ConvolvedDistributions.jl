@@ -264,6 +264,15 @@ closed-form exponential-moment transforms for `Normal`, `Exponential`,
 `Uniform`, `Gamma`, `Erlang`, and `Chisq` (when `-r < 1 / scale`), and falls
 back to `method`'s quadrature solver otherwise.
 
+# Arguments
+- `component`: The distribution added to the window.
+- `pmin`, `pmax`: Ends of the tilted window.
+- `r`: Exponential tilting parameter of the window density.
+- `x`: Evaluation point.
+
+# Keyword Arguments
+- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
@@ -311,6 +320,23 @@ end
 
 Log CDF at `x` of `component` convolved with an exponentially tilted window
 on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
+
+# Arguments
+- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
+
+# Keyword Arguments
+- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.tilted_window_logcdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+
+# output
+
+-0.5583392364122911
+```
 "
 function tilted_window_logcdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real;
@@ -327,6 +353,23 @@ end
 
 Complementary CDF at `x` of `component` convolved with an exponentially tilted
 window on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
+
+# Arguments
+- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
+
+# Keyword Arguments
+- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.tilted_window_ccdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+
+# output
+
+0.42784150476465954
+```
 "
 function tilted_window_ccdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real;
@@ -346,6 +389,23 @@ where ``w = p_{\\max} - p_{\\min}``, ``d = x - p_{\\min}``, and
 ``q = \\max(d - w, \\min(\\mathrm{component}))``, evaluated via segment
 transforms for `Normal`, `Exponential`, `Uniform`, `Gamma`, `Erlang`, and
 `Chisq` (when `-r < 1 / scale`), and via quadrature otherwise.
+
+# Arguments
+- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
+
+# Keyword Arguments
+- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.tilted_window_pdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+
+# output
+
+0.1839541653736991
+```
 "
 function tilted_window_pdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real;

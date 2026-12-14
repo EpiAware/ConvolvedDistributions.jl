@@ -1,5 +1,5 @@
 # ============================================================================
-# Probability generating function (issue #90)
+# Probability generating function
 # ============================================================================
 #
 # pgf(d, s) = E[s^X] for a discrete univariate distribution, mirroring
@@ -261,12 +261,16 @@ and the truncated-series fallback covers any count family without a
 closed form.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 d = compound(Poisson(2.0), Bernoulli(0.3))
 ConvolvedDistributions.pgf(d, 0.5) ≈
     ConvolvedDistributions.pgf(Poisson(0.6), 0.5)
+
+# output
+
+true
 ```
 "
 function pgf(d::Compound, s::Real)

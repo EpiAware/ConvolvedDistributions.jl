@@ -89,7 +89,7 @@ const _CONVOLVED_NODES = 192
 const _CONVOLVED_GL = _GL(_CONVOLVED_NODES)
 
 # Interior split probabilities for the quantile-panelled quadrature
-# (issue #49). Integration windows are split at the integration
+#. Integration windows are split at the integration
 # component's quantiles so node density follows its mass: a heavy tail
 # stretches the window to the 1 - 1e-8 quantile (~4.5e3 for
 # LogNormal(0, 1.5)) while the integrand's mass sits near O(1), and a
@@ -98,7 +98,7 @@ const _CONVOLVED_GL = _GL(_CONVOLVED_NODES)
 # The probabilities step geometrically toward each tail so no outer
 # panel spans orders of magnitude of density; the bulk breaks give
 # panels of roughly equal mass. A full-support window yields 12 panels
-# x 16 nodes = 192 evaluations, the cost of the old single window.
+# x 16 nodes = 192 evaluations, the cost of one 192-node window.
 const _PANEL_PROBS = (
     1.0e-6, 1.0e-4, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99,
     1 - 1.0e-4, 1 - 1.0e-6,
@@ -109,7 +109,7 @@ const _PANEL_PROBS = (
 # references, 16 nodes per quantile panel hold the worst scalar case at
 # ~5e-11 (machine precision in the bulk) and keep the batched-vs-scalar
 # gap below ~1e-8 even for batches spanning a 40x range, at roughly the
-# cost of the old fixed grids.
+# cost of a single fixed grid.
 const _PANEL_GL = _GL(16)
 
 # Number of Gauss-Legendre nodes for the default solver used by the solver

@@ -33,13 +33,13 @@ const QA_CONFIG = (
 
     # Extra docstring-format options, e.g.
     # (; exported_only_examples = true, require_field_docs = true).
-    # `require_arg_sections`/`require_examples` off: the solver-method
-    # dispatch family (src/solver_dispatch.jl) is many public functions,
-    # one per quantity per combination type, sharing the same
-    # self-evident argument names (`d`/`components`/`x`/`p`/`method`) and
-    # one worked example on `convolved_cdf`, per the S7 prose-budget rule
-    # that a name already saying what it is does not also need an
-    # `# Arguments` section repeated on every sibling.
+    # `require_arg_sections`/`require_examples` off: only the solver-method
+    # dispatch family (`convolved_*`, `difference_*`, `product_*`, `ratio_*`
+    # and `compound_*` per quantity) still needs it. Those are many public
+    # functions sharing the same self-evident argument names
+    # (`d`/`components`/`x`/`p`/`method`), with one worked example on
+    # `convolved_cdf`. The kit's flags apply to every symbol, so every other
+    # public symbol carries its sections anyway.
     docstring = (; require_arg_sections = false, require_examples = false),
 
     # README section-structure check. `path` is the package root (its

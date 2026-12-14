@@ -3,7 +3,7 @@
 # quantile in general, so their `Distributions.quantile` methods invert
 # `cdf` numerically; other EpiAware packages facing the same problem
 # (e.g. CensoredDistributions' `PrimaryCensored`/`IntervalCensored`) can
-# reuse the same solve instead of each carrying their own copy (#112).
+# reuse the same solve instead of each carrying their own copy.
 #
 # The stub is declared here so the name is public and documented from
 # the core package, but the method itself -- and the Optimization.jl /
@@ -21,7 +21,7 @@ clamped-logit-transformed residual between `cdf(d, q)` and `p` with a
 Nelder-Mead solve, started from the caller-supplied `initial_guess`. The
 logit transform keeps the objective steep in the far tails, where a
 plain squared residual on `cdf` is nearly flat in `q` and lets the
-solve stop early (issue #48).
+solve stop early.
 
 # Arguments
 - `d`: The distribution to invert.

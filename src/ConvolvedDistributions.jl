@@ -85,8 +85,7 @@ import Statistics        # `Statistics.quantile`, the generic fallback `_has_own
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
 
 # DocStringExtensions symbols for the @template conventions registered by
-# src/docstrings.jl (all module-scope using/import live in this file,
-# kit #105).
+# src/docstrings.jl (all module-scope using/import live in this file).
 using DocStringExtensions: @template, DOCSTRING, EXPORTS, IMPORTS, TYPEDEF,
     TYPEDFIELDS, TYPEDSIGNATURES
 
@@ -110,7 +109,7 @@ include("solvers.jl")
 # The abstract family supertype `Convolved`/`Difference` subtype, carrying
 # the documented interface contract (verified by `TestUtils`).
 include("interface.jl")
-# Shared exact-discrete-fold helpers (#85, #89): the integer-lattice sum
+# Shared exact-discrete-fold helpers: the integer-lattice sum
 # used by the additive members (Convolved/Difference) and, indirectly,
 # the Product divisor fold. Type-agnostic, so it sits before the members
 # that use it.
@@ -161,20 +160,20 @@ include("uniform_window.jl")
 # scaled copies. After solver_dispatch.jl, whose `*_pair` hooks these
 # are methods of.
 include("discrete_nonparametric.jl")
-# The probability generating function primitive (#90): closed forms for
+# The probability generating function primitive: closed forms for
 # the standard count families, a truncated-series fallback for any other
 # `DiscreteUnivariateDistribution`, the structural `Convolved` product,
 # and the structural `Compound` composition. After Convolved.jl and
 # Compound.jl since the structural methods dispatch on those types.
 include("pgf.jl")
 
-# Public stub for the shared numeric quantile inversion (#112); the
+# Public stub for the shared numeric quantile inversion; the
 # method itself lives in the ConvolvedDistributionsOptimizationExt
 # extension, loaded when both Optimization.jl and OptimizationOptimJL.jl
 # are present, so the core package carries no solver dependency.
 include("quantile.jl")
 
-# `quantile` (inverse CDF) for a fully analytic `Convolved` fold (S2.4)
+# `quantile` (inverse CDF) for a fully analytic `Convolved` fold
 # lives in core and needs no solver, built on `convolved_quantile`
 # above. Everything else -- the numeric `Convolved` fallback, and
 # `Difference`/`Product` `quantile` entirely -- lives in the

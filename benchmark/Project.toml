@@ -25,7 +25,6 @@ OptimizationOptimJL = "36348300-93cb-4f02-beb5-3c3902f8871e"
 ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
 [sources]
-# Temporary pin: drop when EpiAwareADTools 0.2.5 is registered.
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "0369a684bc7cc733f53a404d01b2ec9d98d24858"}  # pragma: allowlist secret
 ADFixtures = {path = "../test/ADFixtures"}
 ConvolvedDistributions = {path = ".."}

@@ -1,4 +1,4 @@
-# Shared, type-agnostic exact-discrete-fold helpers (#85, #89).
+# Shared, type-agnostic exact-discrete-fold helpers.
 #
 # `Convolved`, `Difference`, and `Product` each compute an exact pmf/cdf
 # by summing over the integer lattice when every component is
@@ -48,7 +48,7 @@ end
 # element type comes from the integrand and component `Dual`s / tracked
 # reals propagate. Nothing is mutated and no lattice index reaches the
 # tape (they are primal `Int`s), so ReverseDiff's `TrackedArray`
-# `setindex!` trap (#44) cannot arise.
+# `setindex!` trap cannot arise.
 function _lattice_sum(f::F, t0::Int, t1::Int) where {F}
     acc = f(t0)
     for t in (t0 + 1):t1
