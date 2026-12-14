@@ -2,7 +2,7 @@ module ConvolvedDistributionsEnzymeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
-    _components_support, _adaptive_breaks
+    _components_support, _adaptive_breaks, _panel_breaks
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -48,5 +48,10 @@ EnzymeRules.inactive(::typeof(_components_support), args...) = nothing
 # quadrature hyperparameter, so Enzyme must not trace the adaptive QuadGK
 # control flow.
 EnzymeRules.inactive(::typeof(_adaptive_breaks), args...) = nothing
+
+# `_panel_breaks` returns the quadrature's panel break locations: primal
+# `Float64` quantiles of the integration component, fixed hyperparameters of the
+# rule (like `_window_quantile`), with no tangent or cotangent.
+EnzymeRules.inactive(::typeof(_panel_breaks), args...) = nothing
 
 end
