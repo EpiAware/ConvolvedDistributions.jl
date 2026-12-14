@@ -63,7 +63,7 @@ struct GaussLegendre{R}
 end
 
 # Fixed Gauss-Legendre rule carrying its own reference nodes/weights on
-# `[-1, 1]`. Holding the nodes/weights directly (and calling the integrand
+# `[-1, 1]`. Holding the nodes/weights directly, as tuples, (and calling the integrand
 # inline in `_gl_reduce`) rather than going through an Integrals.jl
 # `IntegralProblem`/`solve` boundary lets Julia specialise on the
 # integrand's concrete return type, so `Dual`s and AD tangents propagate
@@ -74,7 +74,16 @@ struct _GL{N, W}
     weights::W
 end
 
-_GL(n::Int) = _GL(FastGaussQuadrature.gausslegendre(n)...)
+# The nodes and weights are held as `NTuple`s, so a rule is `isbits`: stored in
+# a law that an AD backend differentiates, it is plain data and not a pointer to
+# constant memory that Enzyme would need runtime activity to accept. The tuple
+# length is part of the type, so the constructor is type-unstable in `n`; it
+# runs once, when a solver is built, and every integration below specialises on
+# the concrete rule.
+function _GL(n::Int)
+    nodes, weights = FastGaussQuadrature.gausslegendre(n)
+    return _GL(Tuple(nodes), Tuple(weights))
+end
 
 # Number of Gauss-Legendre nodes for the scalar convolution quadrature's
 # single-window fallback. A window containing none of the `_PANEL_PROBS`
