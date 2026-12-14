@@ -175,3 +175,26 @@ end
         @test cdf(d_q, 1.0e6) > 0.99
     end
 end
+
+@testitem "GaussLegendre holds an isbits rule" begin
+    using ConvolvedDistributions: GaussLegendre, integrate
+    using Distributions
+
+    # Tuples of nodes and weights make the rule plain data, so a solver held in
+    # a law that an AD backend differentiates is not a pointer to constant
+    # memory.
+    for n in (4, 8, 16, 64, 192)
+        solver = GaussLegendre(; n)
+        @test isbitstype(typeof(solver))
+        @test solver.rule.nodes isa NTuple{n, Float64}
+        @test solver.rule.weights isa NTuple{n, Float64}
+        @test integrate(solver, x -> x^3, 0.0, 2.0) ≈ 4.0 atol = 1.0e-12
+    end
+
+    @test isbitstype(typeof(NumericSolver().solver))
+    @test isbitstype(typeof(AnalyticalSolver().solver))
+
+    # An explicit 64-node rule still equals the default one.
+    @test GaussLegendre(; n = 64) == NumericSolver().solver
+    @test hash(GaussLegendre(; n = 64)) == hash(NumericSolver().solver)
+end

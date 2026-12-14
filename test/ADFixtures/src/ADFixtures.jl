@@ -857,6 +857,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
+    # A solver payload built outside the differentiated function and passed in
+    # as a constant: the `GaussLegendre` rule it holds is stored in the law the
+    # backends differentiate, so it must be plain `isbits` data.
+    _push!(
+        "Convolved Gamma+LogNormal solver payload held in the law",
+        (θ, obs, method) -> sum(
+            x -> logpdf(
+                convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4); method = method), x
+            ), obs
+        ),
+        [2.0, 1.0],
+        (Constant(obs), Constant(NumericSolver(GaussLegendre(; n = 8))))
+    )
+
     # pgf primitive: the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.
