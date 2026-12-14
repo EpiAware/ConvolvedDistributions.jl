@@ -215,10 +215,8 @@ function _convolved_analytic_arm(
         return generic(d, components, x, NumericSolver(method.solver))
     end
     length(reduced) == 1 && return direct(reduced[1], x)
-    # `Convolved(reduced, method)` -- the two-positional-argument form --
-    # skips `_resolve_closed_form`'s which() probe: `d2` is transient,
-    # discarded once this call returns, and its `_closed_form` is never
-    # read (only `generic` continuing the fold on `reduced` matters).
+    # `d2` is transient: built to continue the fold on `reduced`, never
+    # queried for its evaluation path.
     d2 = Convolved(reduced, method)
     return generic(d2, reduced, x, method)
 end
@@ -649,7 +647,7 @@ end
 # A): one skeleton covers every component count.
 
 # ---------------------------------------------------------------------------
-# Construction-time closed-form resolution
+# Closed-form resolution
 # ---------------------------------------------------------------------------
 #
 # `evaluation_path`/`has_closed_form`/`is_exact` must answer without a
@@ -660,16 +658,12 @@ end
 # `Tuple` fallback IS still how the family-specific pair closed forms
 # (uncollapsible via `convolve_pair`, e.g. the Gamma+Uniform
 # uniform-window forms) get detected for `evaluation_path`'s per-quantity
-# report, but it runs only from the *public* inner constructor (the
-# one-positional-plus-`method`-keyword form), and the six-quantity
-# answer is cached on `Convolved._closed_form`. Every later
-# `evaluation_path`/`has_closed_form` query is then a plain field read.
-# The transient `Convolved` wrappers `_convolved_analytic_arm` builds
-# mid pairwise-collapse recursion use the *other* inner constructor (the
-# two-positional-argument form, no closed-form probe) instead, precisely
-# because their `_closed_form` is never queried -- so a `pdf`/`cdf` call
-# on a 3-or-more-component `Convolved` never runs `which()` at all, only
-# the outer, user-facing construction does.
+# report. It runs only when `evaluation_path`/`has_closed_form`/`is_exact`
+# is asked, from `_is_analytic` below, and its answer is cached per type
+# combination (`_MORE_SPECIFIC_PAIR_CACHE`). Construction and evaluation never
+# run it: building a `Convolved` inside a differentiated function (every
+# gradient evaluation of a model) costs a field copy, not six lock-and-`Dict`
+# lookups.
 
 # Whether `generic`'s `AnalyticalSolver` method for `components` resolves
 # to something more specific than the untyped-`Tuple` fallback -- i.e. a
@@ -757,16 +751,16 @@ function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(flags)
 end
 
-# `Convolved`'s `evaluation_path` route check (#92): a plain field read
-# against the answer `_resolve_closed_form` computed once at
-# construction -- never a per-call probe. Three-or-more components,
+# `Convolved`'s `evaluation_path` route check (#92): the answer
+# `_resolve_closed_form` gives for the component and method types, looked
+# up when asked and never on a `pdf`/`cdf` call. Three-or-more components,
 # `Difference`, `Product`, and `Ratio` answer via
 # `interface.jl`'s generic `_maybe_analytic`-based fallback instead,
 # unaffected by this override.
 function _is_analytic(d::Convolved, f::F) where {F}
     i = findfirst(==(nameof(f)), _CONVOLVED_QUANTITY_KEYS)
     i === nothing && return _maybe_analytic(d) !== nothing
-    return d._closed_form[i]
+    return _resolve_closed_form(d.components, d.method)[i]
 end
 
 # ---------------------------------------------------------------------------

@@ -59,11 +59,12 @@ function uniform_window_cdf(
     isinf(h) && return one(T)
     l = max(h - w, dmin)
     F_h = cdf_ad_safe(component, h)
-    M_h = partial_expectation(h)
+    M_h = _partial_expectation_at(partial_expectation, h, F_h)
     val = if l > dmin
+        F_l = cdf_ad_safe(component, l)
         _uniform_window_ibp(
-            h, l, F_h, cdf_ad_safe(component, l),
-            M_h, partial_expectation(l), w
+            h, l, F_h, F_l,
+            M_h, _partial_expectation_at(partial_expectation, l, F_l), w
         )
     else
         (h * F_h - M_h) / w
@@ -91,15 +92,38 @@ function partial_expectation end
 # Computed in log space: `gamma(k+1)` overflows before `loggamma(k+1)`
 # does, so this stays finite (and correctly underflows to `0`) for
 # shapes where the linear-space product would hit `Inf * 0`.
-function partial_expectation(component::Gamma)
-    k, θ = shape(component), scale(component)
-    log_g = SpecialFunctions.loggamma(k + 1)
-    return function (t)
-        y = t / θ
-        rem = exp(k * log(y) - y - log_g)
-        return k * θ * (cdf_ad_safe(component, t) - rem)
-    end
+#
+# A callable struct rather than a closure so `uniform_window_cdf` can hand it
+# the CDF value it has already computed at the same point: `(g)(t, F)` reuses
+# `F = cdf(component, t)` instead of evaluating the incomplete gamma a second
+# time, and `(g)(t)` computes it, so the public one-argument contract holds.
+struct _GammaPartialExpectation{C <: Gamma, L <: Real}
+    component::C
+    log_g::L
 end
+
+function (g::_GammaPartialExpectation)(t, F)
+    k, θ = shape(g.component), scale(g.component)
+    y = t / θ
+    rem = exp(k * log(y) - y - g.log_g)
+    return k * θ * (F - rem)
+end
+
+function (g::_GammaPartialExpectation)(t)
+    return g(t, cdf_ad_safe(g.component, t))
+end
+
+function partial_expectation(component::Gamma)
+    return _GammaPartialExpectation(
+        component, SpecialFunctions.loggamma(shape(component) + 1)
+    )
+end
+
+# `partial_expectation(pe)(t)` given `F = cdf(component, t)` the caller has
+# already computed: only the Gamma form can use it, any other closure
+# recomputes what it needs.
+@inline _partial_expectation_at(pe, t, F) = pe(t)
+@inline _partial_expectation_at(pe::_GammaPartialExpectation, t, F) = pe(t, F)
 
 # The partial expectation is the mean times the CDF of the
 # parameter-shifted LogNormal(μ + σ², σ).
