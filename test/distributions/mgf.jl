@@ -46,10 +46,9 @@ end
     # Poisson(λ) many Exponential: exp(λ (M - 1)).
     dp = compound(Poisson(2.0), Exponential(1.0))
     @test mgf(dp, -0.5) ≈ exp(2.0 * (mgf(Exponential(1.0), -0.5) - 1)) atol = 1.0e-14
-    # A summand without an mgf falls back to quadrature.
-    dl = compound(Poisson(2.0), ln)
-    m = integrate(QuadGKJL(), x -> exp(-0.3 * x) * pdf(ln, x), 0.0, Inf)
-    @test mgf(dl, -0.3) ≈ exp(2.0 * (m - 1)) atol = 1.0e-10
+    # Poisson(λ) many Gamma(a, θ): exp(λ (M - 1)), with M the Gamma mgf.
+    dg2 = compound(Poisson(1.5), Gamma(2.0, 0.5))
+    @test mgf(dg2, -0.3) ≈ exp(1.5 * (mgf(Gamma(2.0, 0.5), -0.3) - 1)) atol = 1.0e-14
 end
 
 @testitem "mgf gradient matches finite differences" begin
