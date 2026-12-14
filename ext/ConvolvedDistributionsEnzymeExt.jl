@@ -31,8 +31,8 @@ EnzymeRules.inactive(::typeof(_lattice_quantile), args...) = nothing
 # returns `nothing`; no value flows out of it.
 EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
 
-# Construction-time bookkeeping of `Convolved(...)`, rebuilt on every call
-# inside a model. None of these returns a differentiable value:
+# Bookkeeping around `Convolved(...)`, built on every call inside a model, and
+# the `evaluation_path` query. None of these returns a differentiable value:
 # `_resolve_closed_form` gives `Bool` flags fixed by the component types (a
 # cache lookup under a lock), `_check_components` throws or returns
 # `nothing`, and `_components_support` reads only the component TYPES and

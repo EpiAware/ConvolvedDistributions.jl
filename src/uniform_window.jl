@@ -5,6 +5,14 @@
 # its partial expectation, `partial_expectation` below; the shared
 # arithmetic is `uniform_window_cdf`.
 
+# Survival function for the tail arithmetic. `ccdf_ad_safe(::Gamma)` has a 1e-16
+# absolute floor that zeroes the far upper tail, so a `Gamma` reads it from the
+# accurate `logccdf_ad_safe`; every other family's `ccdf_ad_safe` is accurate in
+# the tail and is kept (the generic `logccdf` of some, such as `LogLogistic`,
+# is `log(1 - cdf)` and would lose it).
+_survival(component, t) = ccdf_ad_safe(component, t)
+_survival(component::Gamma, t) = exp(logccdf_ad_safe(component, t))
+
 @doc "
 
     uniform_window_cdf(component, window, x, partial_expectation)
@@ -59,11 +67,12 @@ function uniform_window_cdf(
     isinf(h) && return one(T)
     l = max(h - w, dmin)
     F_h = cdf_ad_safe(component, h)
-    M_h = partial_expectation(h)
+    M_h = _partial_expectation_at(partial_expectation, h, F_h)
     val = if l > dmin
+        F_l = cdf_ad_safe(component, l)
         _uniform_window_ibp(
-            h, l, F_h, cdf_ad_safe(component, l),
-            M_h, partial_expectation(l), w
+            h, l, F_h, F_l,
+            M_h, _partial_expectation_at(partial_expectation, l, F_l), w
         )
     else
         (h * F_h - M_h) / w
@@ -109,15 +118,38 @@ function partial_expectation end
 # Computed in log space: `gamma(k+1)` overflows before `loggamma(k+1)`
 # does, so this stays finite (and correctly underflows to `0`) for
 # shapes where the linear-space product would hit `Inf * 0`.
-function partial_expectation(component::Gamma)
-    k, θ = shape(component), scale(component)
-    log_g = SpecialFunctions.loggamma(k + 1)
-    return function (t)
-        y = t / θ
-        rem = exp(k * log(y) - y - log_g)
-        return k * θ * (cdf_ad_safe(component, t) - rem)
-    end
+#
+# A callable struct rather than a closure so `uniform_window_cdf` can hand it
+# the CDF value it has already computed at the same point: `(g)(t, F)` reuses
+# `F = cdf(component, t)` instead of evaluating the incomplete gamma a second
+# time, and `(g)(t)` computes it, so the public one-argument contract holds.
+struct _GammaPartialExpectation{C <: Gamma, L <: Real}
+    component::C
+    log_g::L
 end
+
+function (g::_GammaPartialExpectation)(t, F)
+    k, θ = shape(g.component), scale(g.component)
+    y = t / θ
+    rem = exp(k * log(y) - y - g.log_g)
+    return k * θ * (F - rem)
+end
+
+function (g::_GammaPartialExpectation)(t)
+    return g(t, cdf_ad_safe(g.component, t))
+end
+
+function partial_expectation(component::Gamma)
+    return _GammaPartialExpectation(
+        component, SpecialFunctions.loggamma(shape(component) + 1)
+    )
+end
+
+# `partial_expectation(pe)(t)` given `F = cdf(component, t)` the caller has
+# already computed: only the Gamma form can use it, any other closure
+# recomputes what it needs.
+@inline _partial_expectation_at(pe, t, F) = pe(t)
+@inline _partial_expectation_at(pe::_GammaPartialExpectation, t, F) = pe(t, F)
 
 # The partial expectation is the mean times the CDF of the
 # parameter-shifted LogNormal(μ + σ², σ).
@@ -298,15 +330,13 @@ function upper_partial_expectation(component::LogNormal)
     return t -> m * ccdf_ad_safe(shifted, t)
 end
 
-# The `Gamma`/`Weibull` deep-tail survival floor here is inherited from
-# `ccdf_ad_safe(::Gamma)`, a 1e-16 absolute floor.
 function upper_partial_expectation(component::Weibull)
     k, λ = shape(component), scale(component)
     s = 1 + inv(k)
     Γs = SpecialFunctions.gamma(s)
     unit_gamma = Gamma(s, one(s))
     return t -> t <= 0 ? λ * Γs :
-        λ * Γs * ccdf_ad_safe(unit_gamma, (t / λ)^k)
+        λ * Γs * _survival(unit_gamma, (t / λ)^k)
 end
 
 function upper_partial_expectation(component::Exponential)
@@ -735,7 +765,7 @@ ConvolvedDistributions.uniform_window_ccdf(
 
 # output
 
-8.719061671793415e-8
+8.719061624331809e-8
 ```
 "
 function uniform_window_ccdf(
@@ -756,8 +786,10 @@ function uniform_window_ccdf(
         p = uniform_window_cdf(component, window, x, partial_expectation)
         return convert(T, one(p) - p)::T
     end
+    S_h = _survival(component, h)
+    S_l = _survival(component, l)
     val = (
-        h * ccdf_ad_safe(component, h) - l * ccdf_ad_safe(component, l) +
+        h * S_h - l * S_l +
             (upper_partial_expectation(l) - upper_partial_expectation(h))
     ) / w
     return convert(T, clamp(val, zero(val), one(val)))::T

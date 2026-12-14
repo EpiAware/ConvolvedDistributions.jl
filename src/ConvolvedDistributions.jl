@@ -75,6 +75,7 @@ using LogExpFunctions: log1mexp, logsubexp
 # AD-safe evaluation hooks are the sanctioned extension points wrapper
 # packages overload for their own component types (their Gamma methods carry
 # the analytic gamma-CDF derivative rules on every supported backend).
+import EpiAwareADTools  # extended below for the survival-side reflection wrapper
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
     logccdf_ad_safe

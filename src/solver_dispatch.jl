@@ -215,10 +215,8 @@ function _convolved_analytic_arm(
         return generic(d, components, x, NumericSolver(method.solver))
     end
     length(reduced) == 1 && return direct(reduced[1], x)
-    # `Convolved(reduced, method)` -- the two-positional-argument form --
-    # skips `_resolve_closed_form`'s which() probe: `d2` is transient,
-    # discarded once this call returns, and its `_closed_form` is never
-    # read (only `generic` continuing the fold on `reduced` matters).
+    # `d2` is transient: built to continue the fold on `reduced`, never
+    # queried for its evaluation path.
     d2 = Convolved(reduced, method)
     return generic(d2, reduced, x, method)
 end
@@ -388,6 +386,54 @@ function convolved_ccdf(
         d::Convolved, components::Tuple,
         x::Real, method::NumericSolver
     )
+    return _numeric_ccdf(d, components, x, method)
+end
+
+# Numeric survival of a continuous two-component sum. `1 - cdf` cancels to
+# zero once the survival falls below `eps` (about 1e-16, `log` near -36), so
+# the upper tail is computed directly instead, by reflection:
+# ``P(A + B > x) = P((-A) + (-B) < -x)``, the CDF of the reflected components
+# at `-x`. The reflected CDF of a component is its survival function, read from
+# `logccdf_ad_safe` so it stays accurate in the far tail, and the existing
+# quantile-panelled quadrature then integrates the survival side itself.
+# Proper, plain components only: a defective component's survival is not
+# `1 - cdf`, a duck-typed component may not define `logccdf`, and a composite
+# component (itself a `Convolved`-family distribution) has no reflected window
+# quantile, so each of those keeps `1 - cdf`.
+struct _Reflected{D}
+    d::D
+end
+
+Base.eltype(::Type{_Reflected{D}}) where {D} = eltype(D)
+Base.minimum(r::_Reflected) = -maximum(r.d)
+Base.maximum(r::_Reflected) = -minimum(r.d)
+Distributions.insupport(r::_Reflected, x::Real) = insupport(r.d, -x)
+Distributions.cdf(r::_Reflected, x::Real) = _survival(r.d, -x)
+Distributions.pdf(r::_Reflected, x::Real) = pdf(r.d, -x)
+Distributions.quantile(r::_Reflected, p::Real) = -quantile(r.d, 1 - p)
+EpiAwareADTools.cdf_ad_safe(r::_Reflected, x::Real) = _survival(r.d, -x)
+EpiAwareADTools.pdf_ad_safe(r::_Reflected, x::Real) = pdf_ad_safe(r.d, -x)
+EpiAwareADTools.primal_distribution(r::_Reflected) = _Reflected(primal_distribution(r.d))
+
+# Component types the reflection applies to: plain continuous distributions.
+_is_reflectable(::Type{<:AbstractConvolvedDistribution}) = false
+_is_reflectable(::Type{<:ContinuousUnivariateDistribution}) = true
+_is_reflectable(::Type) = false
+
+function _numeric_ccdf(
+        d::Convolved, components::Tuple{U, V}, x::Real, method::NumericSolver
+    ) where {U, V}
+    a, b = components
+    if _is_reflectable(U) && _is_reflectable(V) &&
+            isone(occurrence_probability(a)) && isone(occurrence_probability(b))
+        return convolved_cdf(
+            Convolved((_Reflected(a), _Reflected(b)), method), (_Reflected(a), _Reflected(b)), -x, method
+        )
+    end
+    return 1 - convolved_cdf(d, components, x, method)
+end
+
+function _numeric_ccdf(d::Convolved, components::Tuple, x::Real, method::NumericSolver)
     return 1 - convolved_cdf(d, components, x, method)
 end
 
@@ -427,6 +473,26 @@ function convolved_logccdf(
         d::Convolved, components::Tuple,
         x::Real, method::NumericSolver
     )
+    return _numeric_logccdf(d, components, x, method)
+end
+
+function _numeric_logccdf(
+        d::Convolved, components::Tuple{U, V}, x::Real, method::NumericSolver
+    ) where {U, V}
+    a, b = components
+    if _is_reflectable(U) && _is_reflectable(V) &&
+            isone(occurrence_probability(a)) && isone(occurrence_probability(b))
+        q = _numeric_ccdf(d, components, x, method)
+        return q > 0 ? log(q) : oftype(q, -Inf)
+    end
+    return _numeric_logccdf_complement(d, components, x, method)
+end
+
+function _numeric_logccdf(d::Convolved, components::Tuple, x::Real, method::NumericSolver)
+    return _numeric_logccdf_complement(d, components, x, method)
+end
+
+function _numeric_logccdf_complement(d, components, x, method)
     l = convolved_logcdf(d, components, x, method)
     l == -Inf && return zero(l)
     l >= 0 && return oftype(l, -Inf)
@@ -649,7 +715,7 @@ end
 # A): one skeleton covers every component count.
 
 # ---------------------------------------------------------------------------
-# Construction-time closed-form resolution
+# Closed-form resolution
 # ---------------------------------------------------------------------------
 #
 # `evaluation_path`/`has_closed_form`/`is_exact` must answer without a
@@ -660,16 +726,12 @@ end
 # `Tuple` fallback IS still how the family-specific pair closed forms
 # (uncollapsible via `convolve_pair`, e.g. the Gamma+Uniform
 # uniform-window forms) get detected for `evaluation_path`'s per-quantity
-# report, but it runs only from the *public* inner constructor (the
-# one-positional-plus-`method`-keyword form), and the six-quantity
-# answer is cached on `Convolved._closed_form`. Every later
-# `evaluation_path`/`has_closed_form` query is then a plain field read.
-# The transient `Convolved` wrappers `_convolved_analytic_arm` builds
-# mid pairwise-collapse recursion use the *other* inner constructor (the
-# two-positional-argument form, no closed-form probe) instead, precisely
-# because their `_closed_form` is never queried -- so a `pdf`/`cdf` call
-# on a 3-or-more-component `Convolved` never runs `which()` at all, only
-# the outer, user-facing construction does.
+# report. It runs only when `evaluation_path`/`has_closed_form`/`is_exact`
+# is asked, from `_is_analytic` below, and its answer is cached per type
+# combination (`_MORE_SPECIFIC_PAIR_CACHE`). Construction and evaluation never
+# run it: building a `Convolved` inside a differentiated function (every
+# gradient evaluation of a model) costs a field copy, not six lock-and-`Dict`
+# lookups.
 
 # Whether `generic`'s `AnalyticalSolver` method for `components` resolves
 # to something more specific than the untyped-`Tuple` fallback -- i.e. a
@@ -757,16 +819,16 @@ function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(flags)
 end
 
-# `Convolved`'s `evaluation_path` route check: a plain field read
-# against the answer `_resolve_closed_form` computed once at
-# construction -- never a per-call probe. Three-or-more components,
+# `Convolved`'s `evaluation_path` route check: the answer
+# `_resolve_closed_form` gives for the component and method types, looked
+# up when asked and never on a `pdf`/`cdf` call. Three-or-more components,
 # `Difference`, `Product`, and `Ratio` answer via
 # `interface.jl`'s generic `_maybe_analytic`-based fallback instead,
 # unaffected by this override.
 function _is_analytic(d::Convolved, f::F) where {F}
     i = findfirst(==(nameof(f)), _CONVOLVED_QUANTITY_KEYS)
     i === nothing && return _maybe_analytic(d) !== nothing
-    return d._closed_form[i]
+    return _resolve_closed_form(d.components, d.method)[i]
 end
 
 # ---------------------------------------------------------------------------
