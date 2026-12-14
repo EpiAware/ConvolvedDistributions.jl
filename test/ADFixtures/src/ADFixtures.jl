@@ -26,7 +26,7 @@ using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     tilted_window_cdf, tilted_window_pdf
 using Distributions: Distributions, Bernoulli, Binomial, DiscreteNonParametric,
     Exponential, Gamma, Geometric, LogNormal, NegativeBinomial, Normal, Poisson,
-    Uniform, Weibull, mean, var, pdf, logpdf, cdf, logcdf, ccdf, logccdf
+    Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -848,6 +848,13 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             obs
         ),
         [2.5, 2.0], (Constant(obs), Constant(LogNormal(1.6, 0.5)))
+    )
+
+    # The mgf of a sum with a LogNormal component, integrated numerically.
+    _push!(
+        "Convolved Gamma+LogNormal mgf",
+        (θ, obs) -> sum(t -> mgf(convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4)), t), -obs ./ 10),
+        [2.0, 1.0], (Constant(obs),)
     )
 
     # A solver payload built outside the differentiated function and passed in

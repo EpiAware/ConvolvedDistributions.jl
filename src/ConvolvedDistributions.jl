@@ -166,6 +166,7 @@ include("discrete_nonparametric.jl")
 # and the structural `Compound` composition. After Convolved.jl and
 # Compound.jl since the structural methods dispatch on those types.
 include("pgf.jl")
+include("mgf.jl")
 
 # Public stub for the shared numeric quantile inversion; the
 # method itself lives in the ConvolvedDistributionsOptimizationExt
