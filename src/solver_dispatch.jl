@@ -1,5 +1,5 @@
-# Solver-method dispatch (#77) for `Convolved`, generalised to any number
-# of components (#80 review A): the components travel together as a
+# Solver-method dispatch for `Convolved`, generalised to any number
+# of components: the components travel together as a
 # TUPLE, e.g. `convolved_cdf(d, components, x, method)`, so a pair
 # closed form is just a method on a two-element tuple TYPE
 # (`Tuple{Gamma, Uniform}`, plus its mirrored order) and nothing in the
@@ -11,14 +11,14 @@
 # when no pair collapses, it falls through to the `NumericSolver` arm,
 # which routes to the exact discrete lattice fold or Gauss-Legendre
 # quadrature via `_convolved_cdf_route`/`_convolved_pdf_route`
-# (Convolved.jl, #85). A registered pair-specific closed form (e.g. the
+# (Convolved.jl). A registered pair-specific closed form (e.g. the
 # Gamma+Uniform uniform-window forms in `src/uniform_window.jl`) is
 # simply a more specific method on that pair's tuple type, so ordinary
 # multiple dispatch prefers it over the generic `Tuple` fallback -- no
 # route lookup needed for evaluation itself.
 #
 # `cdf`/`pdf`/`logpdf` repeat the skeleton for `x::AbstractVector{<:Real}`
-# (S1.4), so a batched call also collapses/dispatches per component
+#, so a batched call also collapses/dispatches per component
 # tuple rather than falling back to per-point scalar solves.
 
 @doc "
@@ -129,7 +129,7 @@ function convolve_power(d::NegativeBinomial, k::Integer)
 end
 
 # ---------------------------------------------------------------------------
-# Pairwise analytic collapse (review A): the n-component fold
+# Pairwise analytic collapse: the n-component fold
 # ---------------------------------------------------------------------------
 
 @doc "
@@ -190,8 +190,8 @@ end
 
 @doc "
 
-Shared `AnalyticalSolver` arm for a `convolved_*` quantity generic
-(review A): a single remaining component evaluates directly
+Shared `AnalyticalSolver` arm for a `convolved_*` quantity generic:
+a single remaining component evaluates directly
 (`direct`); otherwise collapse one analytic pair
 ([`_collapse_analytic_pair`](@ref)) and recurse `generic` on the
 reduced `Convolved`, or -- when no pair collapses -- fall through to
@@ -274,7 +274,7 @@ function convolved_cdf(
     # `_convolved_cdf_route` dispatches on `d`'s derived value-support
     # type parameter: the exact lattice fold for an all-discrete-integer
     # pair with no named closed form (e.g. Poisson+Geometric), quadrature
-    # otherwise (#85).
+    # otherwise.
     return _convolved_cdf_route(d, x)
 end
 
@@ -285,7 +285,7 @@ function convolved_cdf(
     return _fourier_cdf(d, method.n, x)
 end
 
-# Vector-`x` skeleton (S1.4): `Convolved`'s batched `cdf` uses this so a
+# Vector-`x` skeleton: `Convolved`'s batched `cdf` uses this so a
 # pair-specific analytic method batches via its own vector method (only
 # the uniform-window pairs ship one) rather than losing the
 # composite-quadrature batch (`_convolved_numeric_cdf_batched`) that the
@@ -469,7 +469,7 @@ function convolved_pdf(
     )
     # See `convolved_cdf`'s `NumericSolver` arm: `_convolved_pdf_route`
     # picks the exact lattice fold or quadrature by `d`'s derived
-    # value-support type parameter (#85).
+    # value-support type parameter.
     return _convolved_pdf_route(d, x)
 end
 
@@ -480,7 +480,7 @@ function convolved_pdf(
     return _fourier_pdf(d, method.n, x)
 end
 
-# Vector-`x` skeleton (S1.4): see `convolved_cdf`'s.
+# Vector-`x` skeleton: see `convolved_cdf`'s.
 function convolved_pdf(
         d::AbstractConvolvedDistribution,
         components::Tuple, x::AbstractVector{<:Real},
@@ -555,7 +555,7 @@ function convolved_logpdf(
     return _fourier_logpdf(d, method.n, x)
 end
 
-# Vector-`x` skeleton (S1.4): see `convolved_cdf`'s. The `NumericSolver`
+# Vector-`x` skeleton: see `convolved_cdf`'s. The `NumericSolver`
 # arm reuses `_batched_numeric_logpdf` (Convolved.jl), the same
 # insupport-aware log of the shared composite-quadrature/lattice pdf
 # batch.
@@ -757,7 +757,7 @@ function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(flags)
 end
 
-# `Convolved`'s `evaluation_path` route check (#92): a plain field read
+# `Convolved`'s `evaluation_path` route check: a plain field read
 # against the answer `_resolve_closed_form` computed once at
 # construction -- never a per-call probe. Three-or-more components,
 # `Difference`, `Product`, and `Ratio` answer via
@@ -1104,7 +1104,7 @@ end
 # `Product`: the same per-quantity dispatch shape as `Difference` above,
 # for the multiplicative pair `Z = X * Y`. The `NumericSolver` arms call
 # `_product_cdf_route`/`_product_pdf_route` (Product.jl), which already
-# dispatch on `d`'s discrete/mixed/continuous type parameter (#85, #115)
+# dispatch on `d`'s discrete/mixed/continuous type parameter
 # -- this generic layer adds nothing to that routing, it only decides
 # whether the `AnalyticalSolver` arm short-circuits to a closed form
 # first.
@@ -1711,8 +1711,12 @@ through the generating-function composition
 or `Geometric(p)` to the same family with success probability
 `p / (1 - (1 - p)(1 - q))`.
 
+# Arguments
+- `count`: The distribution of the number of terms `N`.
+- `summand`: The distribution of each term `X_i`.
+
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 struct MyCount <: DiscreteUnivariateDistribution end

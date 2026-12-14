@@ -20,8 +20,7 @@ using Enzyme.EnzymeRules: EnzymeRules
 # treatment via the ChainRules `@non_differentiable` mark on
 # `_window_quantile` (this package) and on EpiAwareADTools' `primal`, plus
 # the Mooncake `@zero_derivative` rule in the Mooncake extension. The
-# gamma-CDF Enzyme rules that used to live here now ship in
-# EpiAwareADTools' Enzyme extension.
+# gamma-CDF Enzyme rules ship in EpiAwareADTools' Enzyme extension.
 EnzymeRules.inactive(::typeof(_window_quantile), args...) = nothing
 
 # `_lattice_quantile` is the same kind of non-differentiable step

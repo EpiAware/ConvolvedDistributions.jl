@@ -79,7 +79,7 @@ closed form", not "run Gauss-Legendre".
 
 The `_closed_form` field caches [`evaluation_path`](@ref)'s per-quantity
 answer, resolved once here at construction rather than on every
-`pdf`/`cdf` call (#92); it is private and carries no public meaning of
+`pdf`/`cdf` call; it is private and carries no public meaning of
 its own.
 
 # See also
@@ -94,7 +94,7 @@ struct Convolved{
     components::C
     "Solver method choosing the analytic vs numeric quadrature backend."
     method::M
-    "Per-quantity closed-form answer, resolved once here (#92, review B)."
+    "Per-quantity closed-form answer, resolved once here."
     _closed_form::NamedTuple{
         (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf), NTuple{6, Bool},
     }
@@ -438,7 +438,7 @@ std(d::Convolved) = sqrt(var(d))
 # just not a closed form) rather than to quadrature. Every component
 # count routes through `convolve_pair` the SAME way, via
 # `_collapse_analytic_pair`/`_fully_collapse` in solver_dispatch.jl
-# (review A): a pair need not be adjacent, or even both original
+# a pair need not be adjacent, or even both original
 # components (a partial fold's merged result can itself collapse
 # further with a remaining raw component).
 
@@ -470,8 +470,8 @@ end
 # `Gamma` integration component — only ever sees plain `Float64`s. No AD
 # backend differentiates through it, which is correct: the window choice
 # carries no gradient (it is a fixed hyperparameter of the quadrature,
-# like the node count). Previously the live `Dual`/`TrackedReal` params
-# flowed into `quantile`, and Enzyme cannot push duals through
+# like the node count). Live `Dual`/`TrackedReal` params must not reach
+# `quantile`: Enzyme cannot push duals through
 # `SpecialFunctions.gamma_inc_inv_qsmall` (`IllegalTypeAnalysisException`).
 # `@noinline` so the call survives as a call site for the per-backend AD
 # rules (the Enzyme `EnzymeRules` rule and the ChainRules
@@ -586,7 +586,7 @@ function _window_bound(q, p::Real)
     return p < 0.5 ? -1.0e100 : 1.0e100
 end
 
-# Composite window quantile for a `Convolved` component (issue #45). A
+# Composite window quantile for a `Convolved` component. A
 # composite cannot round-trip through the generic `D(params...)` rebuild
 # above, and its exact quantile needs the Optimization extension — but
 # the window clamp only needs an effective-support bound. The sum of the
@@ -628,7 +628,7 @@ function _finite_window(last_comp, lower::Real, upper::Real)
 end
 
 # The discrete factor's own effective lattice window for a mixed
-# discrete/continuous fold (#115): its own support, with an unbounded
+# discrete/continuous fold: its own support, with an unbounded
 # end clamped at the `_CONVOLVED_TAIL` quantile -- the SAME clamp
 # `_finite_window` above applies to an unbounded integration component,
 # so the mixed fold trims at most the same ~1e-8 of mass (see
@@ -646,8 +646,7 @@ function _mixed_discrete_window(D::UnivariateDistribution)
     return lo, hi
 end
 
-# Interior panel breaks for the quantile-panelled quadrature (issue
-# #49): the integration component's `_PANEL_PROBS` quantiles that fall
+# Interior panel breaks for the quantile-panelled quadrature: the integration component's `_PANEL_PROBS` quantiles that fall
 # strictly inside the primal window `(lo, hi)`, in increasing order
 # (quantiles are monotone in `p`). Like the window clamp above, the
 # breaks are quadrature hyperparameters — just *where* to split — so
@@ -666,7 +665,7 @@ end
 # splitting the window at the integration component's quantile breaks
 # and applying the `_PANEL_GL` rule per panel, so node density follows
 # the component's mass even when a heavy tail stretches the window
-# (issue #49). The interior breaks are primal constants (see
+#. The interior breaks are primal constants (see
 # `_panel_breaks`); the outermost panels keep the live `lo`/`hi`
 # endpoints, so gradient flow through the window bounds matches the old
 # single-window rule. A window with no interior breaks (within one
@@ -778,13 +777,13 @@ _max2(a, b) = ((pa, pb) = promote(a, b); pa > pb ? pa : pb)
 # quadrature otherwise. `is_exact` in `src/interface.jl` keys off the SAME
 # `_exact_discrete_route` predicate these dispatch on, so a discrete
 # combination's reported exactness cannot drift from the route actually
-# executed (#85, #89).
+# executed.
 _convolved_pdf_route(d::Convolved, x::Real) = _convolved_numeric_pdf(d, x)
 _convolved_pdf_route(d::_DiscreteConvolved, x::Real) = _convolved_lattice_pdf(d, x)
 _convolved_cdf_route(d::Convolved, x::Real) = _convolved_numeric_cdf(d, x)
 _convolved_cdf_route(d::_DiscreteConvolved, x::Real) = _convolved_lattice_cdf(d, x)
 
-# Mixed discrete/continuous route (#115): `_convolved_mixed_pdf`/
+# Mixed discrete/continuous route: `_convolved_mixed_pdf`/
 # `_convolved_mixed_cdf` (defined below, after the exact discrete
 # lattice fold) dispatch further on the `_mixed_slot` trait, falling
 # back to plain quadrature (`Nothing` method) for an all-continuous
@@ -956,18 +955,18 @@ end
 # grid. Every integrand kink (a support edge of `rest`) sits on a
 # window endpoint, i.e. on a correction boundary, so each integrated
 # piece is smooth and the small per-panel rule converges spectrally —
-# this is what removes the old shared-window tail error (issue #29).
+# so a shared window gives no tail error.
 # Quantile spacing keeps node density proportional to `f_C`'s mass, so
 # a heavy-tailed component cannot stretch any panel across orders of
-# magnitude of density (issue #49; equal spacing drifted to ~2e-5 on
-# the Gamma + LogNormal(0, 1.5) CDF). The panel grid is primal (see
+# magnitude of density (equal spacing drifts to ~2e-5 on the Gamma +
+# LogNormal(0, 1.5) CDF). The panel grid is primal (see
 # `_window_union` and `_panel_breaks`); the corrections keep the live
 # endpoints, so gradient flow through the window bounds matches the
 # scalar path. The per-point assembly is a functional `map` with a
 # scalar accumulator seeded from the integrand, so tracer element types
 # (`Dual`s, tracked reals) propagate and no tracked storage is mutated
 # — `fill` of a ReverseDiff `TrackedReal` yields a `TrackedArray`,
-# whose `setindex!` throws (issue #44).
+# whose `setindex!` throws.
 function _convolved_quadrature_composite(
         last_comp, rest, kernel::F, x::AbstractVector{<:Real},
         wins, L::Float64, U::Float64
@@ -1102,7 +1101,7 @@ function _convolved_numeric_pdf_impl(d::Convolved, x::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Exact discrete lattice convolution (#85, #89)
+# Exact discrete lattice convolution
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_DiscreteConvolved` (every component
@@ -1175,7 +1174,7 @@ function _convolved_lattice_cdf(d::Convolved, x::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold (#115)
+# Mixed discrete/continuous fold
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_MixedableConvolved` whose `_mixed_slot` resolves
@@ -1300,9 +1299,8 @@ _convolved_mixed_cdf(::Nothing, d::Convolved, x::Real) = _convolved_numeric_cdf(
 # `NumericSolver`, `_maybe_analytic` always returns `nothing`, and the
 # general fold's `_rest_distribution(d.components[1:(end - 1)])` then
 # receives an EMPTY tuple and throws from `Convolved(())`
-# ("Convolved needs at least one component") — a pre-existing bug,
-# reachable today (not only through a deferred `power` keyword; see
-# #89), fixed here with a regression test.
+# ("Convolved needs at least one component"), so a single component is
+# answered directly here.
 _convolved_numeric_pdf(d::_SingleConvolved, x::Real) = pdf(d.components[1], x)
 _convolved_numeric_cdf(d::_SingleConvolved, x::Real) = cdf(d.components[1], x)
 function _convolved_numeric_pdf_batched(
@@ -1326,7 +1324,7 @@ _convolved_lattice_cdf(d::_SingleConvolved, x::Real) = cdf(d.components[1], x)
 
 Compute the cumulative distribution function.
 
-Routes through [`convolved_cdf`](@ref) (S1, review A): an analytical
+Routes through [`convolved_cdf`](@ref) analytical
 fast path where a component pair collapses (`d1 + d2` names a
 distribution) or a component-specific method exists, otherwise AD-safe
 numeric quadrature. Any number of components is handled uniformly --
@@ -1360,7 +1358,7 @@ end
 
 Compute the probability density function.
 
-Routes through [`convolved_pdf`](@ref) (S1, review A): an analytical
+Routes through [`convolved_pdf`](@ref) analytical
 fast path where one applies, otherwise the AD-safe numeric density
 convolution ``f_X(x) = \\int f_R(x - t) f_C(t) \\, dt``. Any number of
 components is handled uniformly.
@@ -1385,7 +1383,7 @@ end
 
 Compute the quantile (inverse CDF) of the convolution.
 
-Routes through [`convolved_quantile`](@ref) (S1/S2.4, review A): exact
+Routes through [`convolved_quantile`](@ref) exact
 where the components collapse to a named distribution (e.g.
 `Normal`+`Normal`, equal-scale `Gamma`, equal-rate `Exponential`), with
 no dependency on Optimization.jl. A fold that gets stuck falls back to
@@ -1469,7 +1467,7 @@ function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
 
     # `eltype(d)` stays `Float64` when the component parameters carry AD
     # tracers (Duals, tracked reals), so promote with the quadrature
-    # result type before the clamp/convert (#43).
+    # result type before the clamp/convert.
     Tr = promote_type(T, eltype(raw))
     return map(zip(x, raw, wins)) do (xi, ri, wi)
         if xi <= dmin
@@ -1507,7 +1505,7 @@ function _convolved_numeric_pdf_batched(d::Convolved, x::AbstractVector{<:Real})
     )
 
     # Promote with the quadrature result type: `eltype(d)` misses
-    # AD tracers on the component parameters (#43).
+    # AD tracers on the component parameters.
     Tr = promote_type(T, eltype(raw))
     return map(zip(x, raw)) do (xi, ri)
         (xi <= dmin || xi >= dmax) ? zero(Tr) : max(Tr(ri), zero(Tr))
@@ -1545,8 +1543,8 @@ end
 
 # Batched numeric logpdf: log of the shared composite-quadrature pdf
 # batch (or, for a discrete-typed `d`, the exact lattice pmf batch via
-# `_convolved_pdf_route`, #85), promoted with its result type since
-# `eltype(d)` misses AD tracers on the component parameters (#43). Also
+# `_convolved_pdf_route`), promoted with its result type since
+# `eltype(d)` misses AD tracers on the component parameters. Also
 # the `NumericSolver` arm of the vector-`x` `convolved_logpdf` skeleton
 # (solver_dispatch.jl).
 function _batched_numeric_logpdf(d::Convolved, x::AbstractVector{<:Real})

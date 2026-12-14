@@ -45,7 +45,7 @@ Otherwise it is `Continuous`, as before.
 
 A `Product` with exactly one integer-lattice discrete side (`x` or `y`,
 not both) also evaluates exactly, folding the other side's density/CDF
-over the discrete component's own positive lattice window (#115). A
+over the discrete component's own positive lattice window. A
 discrete factor with mass at 0 puts an atom at 0 in `Z` mixed with a
 continuous density elsewhere -- a measure no `pdf` can represent -- so
 `product(...)` rejects that combination with an `ArgumentError` at
@@ -143,7 +143,7 @@ end
 # mass at zero puts an atom at 0 in `Z` (`P(Z = 0) = P(D = 0) > 0`)
 # alongside a continuous density elsewhere -- a mixed measure no `pdf`
 # can represent -- so construction rejects it outright rather than
-# silently dropping the atom (#115). Dispatches on the SAME
+# silently dropping the atom. Dispatches on the SAME
 # `_mixed_slot` trait the pdf/cdf route uses, so the guard cannot drift
 # from what would actually be evaluated; an all-discrete pair (its own
 # `P(XY = 0)` atom is already exact, see `_product_lattice_pdf`) or an
@@ -180,7 +180,7 @@ const _DiscreteProduct = Product{
     <:Any, <:Any, <:AbstractSolverMethod, Discrete,
 }
 
-# Continuous-typed alias (#115): matches every `Product` with no closed
+# Continuous-typed alias: matches every `Product` with no closed
 # form, both the genuinely mixed pairs (one integer-lattice discrete
 # side, construction-time guaranteed to carry no mass at 0, see
 # `_check_mixed_atom_at_zero` above) and the ordinary all-continuous
@@ -489,7 +489,7 @@ end
 # Numeric Mellin convolution (AD-safe Gauss-Legendre dot product)
 # ---------------------------------------------------------------------------
 
-# Composite window quantile for a `Product` component (issue #45; see
+# Composite window quantile for a `Product` component (see
 # the `Convolved` method in `src/Convolved.jl`). With both supports
 # non-negative the product of the component quantiles at the same `p`
 # bounds the product quantile on either side by a union bound, trimming
@@ -581,7 +581,7 @@ end
 #   f_Z(z) = ∫ f_X(z / y) f_Y(y) / y dy   over y ∈ support(Y), y > 0.
 # The quadrature is quantile-panelled on Y (`_panel_integrate`, shared
 # with Convolved) so a heavy-tailed Y cannot stretch the window away
-# from the integrand's mass (issue #49).
+# from the integrand's mass.
 function _product_numeric_pdf(d::Product, z::Real)
     return _narrow(_quad_eltype(d, z), _product_numeric_pdf_impl(d, z))
 end
@@ -608,8 +608,8 @@ end
 # (see `_product_cdf_window`). A degenerate window means the direct
 # integrand's F_X factor is 1 on all of Y's mass below `upper`, so the
 # base term alone is the answer. The quadrature is quantile-panelled on
-# Y like the density above (issue #49; a single fixed-node window
-# missed this CDF by ~1.4e-2 for a LogNormal(0, 1.5) multiplier).
+# Y like the density above (a single fixed-node window misses this CDF
+# by ~1.4e-2 for a LogNormal(0, 1.5) multiplier).
 function _product_numeric_cdf(d::Product, z::Real)
     return _narrow(_quad_eltype(d, z), _product_numeric_cdf_impl(d, z))
 end
@@ -633,7 +633,7 @@ function _product_numeric_cdf_impl(d::Product, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Exact discrete divisor fold (#85, #89)
+# Exact discrete divisor fold
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_DiscreteProduct` (both `x` and `y` integer-lattice
@@ -693,7 +693,7 @@ function _product_lattice_cdf(d::Product, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold (#115)
+# Mixed discrete/continuous fold
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_MixedableProduct` whose `_mixed_slot` resolves
@@ -790,7 +790,7 @@ _product_pdf_route(d::_DiscreteProduct, z::Real) = _product_lattice_pdf(d, z)
 _product_cdf_route(d::Product, z::Real) = _product_numeric_cdf(d, z)
 _product_cdf_route(d::_DiscreteProduct, z::Real) = _product_lattice_cdf(d, z)
 
-# Mixed route (#115): more specific than the bare `Product` method
+# Mixed route: more specific than the bare `Product` method
 # above, so it wins for any `Continuous`-typed pair.
 function _product_pdf_route(d::_MixedableProduct, z::Real)
     return _product_mixed_pdf(

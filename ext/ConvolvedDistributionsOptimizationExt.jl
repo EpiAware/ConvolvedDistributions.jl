@@ -12,9 +12,9 @@ module ConvolvedDistributionsOptimizationExt
 # sampling pull the solver. Ported from CensoredDistributions
 # `src/utils/quantile_optimization.jl`.
 #
-# For a `Discrete`-typed `d` this inverts an EXACT cdf (#85, #89) but
-# still returns a non-lattice `Float64`, not the exact integer quantile;
-# see #116 for a dedicated lattice-scan quantile.
+# For a `Discrete`-typed `d` this inverts an EXACT cdf but
+# still returns a non-lattice `Float64`, not the exact integer quantile
+# (a lattice-scan quantile would give that).
 
 using ConvolvedDistributions: ConvolvedDistributions, Convolved, Difference,
     Product, Ratio, Compound, NumericSolver, FourierSolver, _validate_quantile_p
@@ -37,7 +37,7 @@ end
 
 # Minimises the squared log-odds residual, not the plain squared residual
 # on `cdf`, because the latter is nearly flat in `q` in the far tails and
-# the solve stopped early there (#48).
+# the solve stopped early there.
 function quantile_by_optimization(
         d::UnivariateDistribution, p::Real,
         initial_guess::AbstractVector{<:Real};
@@ -94,7 +94,7 @@ end
 component quantiles (exact when the components are degenerate, a good
 guess otherwise). This is the fallback for any fold the
 `AnalyticalSolver` arm's pairwise collapse gets stuck on -- any number
-of components, not just three-or-more (review A).
+of components, not just three-or-more.
 "
 function ConvolvedDistributions.convolved_quantile(
         d::Convolved, components::Tuple, p::Real, method::NumericSolver

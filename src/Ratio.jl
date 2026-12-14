@@ -582,7 +582,7 @@ function _ratio_numeric_cdf_impl(d::Ratio, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Nesting: composite window quantile (issue #45 style)
+# Nesting: composite window quantile
 # ---------------------------------------------------------------------------
 
 # `Ratio` with a numerator confined to `[0, Inf)` and a denominator

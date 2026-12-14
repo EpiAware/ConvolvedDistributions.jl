@@ -277,12 +277,16 @@ The summands are assumed i.i.d. and independent of `N`.
   `Z = X_1 + ... + X_N`.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Total secondary cases: a Poisson number of clusters, each Poisson-sized.
 d = compound(Poisson(3.0), Poisson(2.0))
 mean(d), pdf(d, 4)
+
+# output
+
+(6.0, 0.09906118287572671)
 ```
 
 # See also
