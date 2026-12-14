@@ -24,7 +24,7 @@ abstract type AbstractSolverMethod end
 # default, and route through the pluggable `integrate(solver, …)` contract
 # otherwise (a custom `GaussLegendre(n)`, or an Integrals.jl algorithm
 # when the extension is loaded).
-_default_solver_payload() = GaussLegendre(; n = 64)
+_default_solver_payload() = _default_gl_payload()
 
 @doc "
 Solver that attempts analytical solutions when available, falling back to

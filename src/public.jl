@@ -29,7 +29,7 @@ public evaluation_path, has_closed_form, is_exact
 # quadrature helper. `GaussLegendre` stays unexported to avoid clashing with
 # `Integrals.GaussLegendre` when both are loaded; the Integrals.jl extension
 # adds an `integrate` method.
-public GaussLegendre, integrate, gl_integrate
+public GaussLegendre, integrate, gl_integrate, is_default_payload
 
 # Solver-method dispatch (#77): the per-quantity multiple-dispatch
 # extension points a downstream package (or this one) adds an analytic
