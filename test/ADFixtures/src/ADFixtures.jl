@@ -804,6 +804,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.4, 1.5, 2.5], (Constant(obs_discrete),)
     )
 
+    # A kinked remainder: `Uniform + Uniform` has a triangular density whose
+    # apex sits inside the integration window, so the quadrature splits there.
+    _push!(
+        "Convolved Uniform+Uniform+Gamma numerical cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(
+                    Uniform(0.0, 1.0), Uniform(0.0, 1.0), Gamma(θ[1], θ[2]);
+                    method = NumericSolver()
+                ), x
+            ), obs
+        ),
+        [2.0, 1.0], (Constant(obs),)
+    )
+
     # pgf primitive (#90): the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.

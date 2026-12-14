@@ -28,7 +28,7 @@ function integrate(
     return solve(prob, solver)[1]
 end
 
-# `QuadGKJL`: adaptive Gauss-Kronrod subdivision decides where to split the
+# `QuadGKJL` over a finite window: adaptive Gauss-Kronrod subdivision decides where to split the
 # window, and the integral is then summed with a fixed Gauss-Legendre rule on
 # each segment. The adaptive pass (`_adaptive_breaks`) runs on primal values
 # and carries no derivative of its own, so every AD backend differentiates
@@ -36,6 +36,13 @@ end
 # up to the adaptive tolerance. The outermost segment ends are the live
 # `lower`/`upper`, so the gradient flows through the window bounds.
 function integrate(solver::Integrals.QuadGKJL, f::F, lower, upper) where {F}
+    # An infinite end has no fixed-node rule: Integrals.jl's variable
+    # transformation handles it, as for any other algorithm.
+    isfinite(lower) && isfinite(upper) ||
+        return invoke(
+        integrate, Tuple{AbstractIntegralAlgorithm, Any, Any, Any},
+        solver, f, lower, upper
+    )
     breaks = _adaptive_breaks(solver, f, lower, upper)
     edges = vcat(lower, breaks, upper)
     return sum(i -> _segment(f, edges[i], edges[i + 1]), 1:(length(edges) - 1))
