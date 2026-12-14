@@ -99,7 +99,7 @@ include("docstrings.jl")
 # the quotient ratio constructor, and the random-length compound
 # constructor.
 export convolved, Difference, difference, product, Ratio, ratio, Compound,
-    compound
+    compound, mixed
 
 # Solver methods for choosing the analytic-vs-numeric backend.
 export AnalyticalSolver, NumericSolver, FourierSolver
@@ -167,6 +167,7 @@ include("discrete_nonparametric.jl")
 # Compound.jl since the structural methods dispatch on those types.
 include("pgf.jl")
 include("mgf.jl")
+include("mixed.jl")
 
 # Public stub for the shared numeric quantile inversion; the
 # method itself lives in the ConvolvedDistributionsOptimizationExt

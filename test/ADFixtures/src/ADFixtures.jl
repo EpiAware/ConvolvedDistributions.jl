@@ -857,6 +857,13 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
+    # A mixed Poisson law: the mass function integrates the rate law.
+    _push!(
+        "MixedPoisson LogNormal rate logpdf",
+        (θ, ks) -> sum(k -> logpdf(mixed(Poisson, LogNormal(θ[1], θ[2])), k), ks),
+        [0.5, 0.6], (Constant(obs_discrete),)
+    )
+
     # pgf primitive: the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.
