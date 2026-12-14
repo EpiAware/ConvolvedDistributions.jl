@@ -5,6 +5,14 @@
 # its partial expectation, `partial_expectation` below; the shared
 # arithmetic is `uniform_window_cdf`.
 
+# Survival function for the tail arithmetic. `ccdf_ad_safe(::Gamma)` has a 1e-16
+# absolute floor that zeroes the far upper tail, so a `Gamma` reads it from the
+# accurate `logccdf_ad_safe`; every other family's `ccdf_ad_safe` is accurate in
+# the tail and is kept (the generic `logccdf` of some, such as `LogLogistic`,
+# is `log(1 - cdf)` and would lose it).
+_survival(component, t) = ccdf_ad_safe(component, t)
+_survival(component::Gamma, t) = exp(logccdf_ad_safe(component, t))
+
 @doc "
 
     uniform_window_cdf(component, window, x, partial_expectation)
@@ -262,15 +270,13 @@ function upper_partial_expectation(component::LogNormal)
     return t -> m * ccdf_ad_safe(shifted, t)
 end
 
-# The survival is read as `exp(logccdf_ad_safe(...))`: `ccdf_ad_safe(::Gamma)`
-# has a 1e-16 absolute floor, which would zero the far tail.
 function upper_partial_expectation(component::Weibull)
     k, λ = shape(component), scale(component)
     s = 1 + inv(k)
     Γs = SpecialFunctions.gamma(s)
     unit_gamma = Gamma(s, one(s))
     return t -> t <= 0 ? λ * Γs :
-        λ * Γs * exp(logccdf_ad_safe(unit_gamma, (t / λ)^k))
+        λ * Γs * _survival(unit_gamma, (t / λ)^k)
 end
 
 function upper_partial_expectation(component::Exponential)
@@ -699,7 +705,7 @@ ConvolvedDistributions.uniform_window_ccdf(
 
 # output
 
-8.719061671793415e-8
+8.719061624331809e-8
 ```
 "
 function uniform_window_ccdf(
@@ -720,10 +726,8 @@ function uniform_window_ccdf(
         p = uniform_window_cdf(component, window, x, partial_expectation)
         return convert(T, one(p) - p)::T
     end
-    # Survival from `logccdf_ad_safe`, not `ccdf_ad_safe`, whose absolute floor
-    # zeroes the far tail (`Gamma`: 1e-16).
-    S_h = exp(logccdf_ad_safe(component, h))
-    S_l = exp(logccdf_ad_safe(component, l))
+    S_h = _survival(component, h)
+    S_l = _survival(component, l)
     val = (
         h * S_h - l * S_l +
             (upper_partial_expectation(l) - upper_partial_expectation(h))

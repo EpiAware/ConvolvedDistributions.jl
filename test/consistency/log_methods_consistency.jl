@@ -86,7 +86,11 @@
                     @test logccdf_val == -Inf
                 end
 
-                @test cdf_val + ccdf_val ≈ 1.0 atol = 1.0e-8
+                # `cdf` and `ccdf` are separate quadratures; the CDF drops up
+                # to the 1e-8 tail mass its integration window clamps away, so
+                # the pair sums to one only to about that (the survival is
+                # the accurate one in the upper tail).
+                @test cdf_val + ccdf_val ≈ 1.0 atol = 2.0e-8
                 @test cdf_val >= prev_cdf - 1.0e-9  # non-decreasing
                 prev_cdf = cdf_val
             end
