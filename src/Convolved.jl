@@ -1066,7 +1066,7 @@ end
 # One point's share of the batched composite quadrature (see
 # `_convolved_quadrature_composite`).
 function _composite_point(
-        kernel::F, rest, last_comp, xj, wl, wu, bounds, Tc, Wc, z
+        kernel::F, rest, last_comp, xj, wl, wu, bounds::Vector{Float64}, Tc, Wc, z
     ) where {F}
     wu > wl || return z
     np = size(Tc, 1)
