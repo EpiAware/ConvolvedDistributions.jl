@@ -416,7 +416,7 @@ function _fourier_pdf(d, n::Int, xs::AbstractVector{<:Real})
         typeof(primal(float(zero(eltype(xs)))))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
-    return map(xi -> _fourier_pdf_from_coeffs(a, b, Ak, d, xi), xs)
+    return _fourier_eval(_fourier_pdf_from_coeffs, a, b, Ak, d, xs)
 end
 
 function _fourier_logpdf(d, n::Int, x::Real)
@@ -430,11 +430,30 @@ end
 function _fourier_logpdf(d, n::Int, xs::AbstractVector{<:Real})
     ps = _fourier_pdf(d, n, xs)
     T = eltype(ps)
-    return map(zip(xs, ps)) do (xi, p)
-        isnan(xi) && return convert(T, NaN)
-        insupport(d, xi) || return convert(T, -Inf)
-        p <= 0 ? convert(T, -Inf) : log(p)
+    out = Vector{T}(undef, length(xs))
+    for i in eachindex(xs)
+        out[i] = _fourier_logpdf_point(d, xs[i], ps[i], T)
     end
+    return out
+end
+
+function _fourier_logpdf_point(d, xi, p, ::Type{T}) where {T}
+    isnan(xi) && return convert(T, NaN)
+    insupport(d, xi) || return convert(T, -Inf)
+    return p <= 0 ? convert(T, -Inf) : log(p)
+end
+
+# Evaluate `from_coeffs` at every point of `xs` with a plain loop, not a `map`
+# closure: the closure would hold the constant coefficient arrays next to the
+# differentiated law, which Enzyme without runtime activity rejects.
+function _fourier_eval(from_coeffs::F, a, b, Ak, d, xs) where {F}
+    isempty(xs) && return map(xi -> from_coeffs(a, b, Ak, d, xi), xs)
+    first_value = from_coeffs(a, b, Ak, d, xs[firstindex(xs)])
+    out = Vector{typeof(first_value)}(undef, length(xs))
+    for (j, i) in enumerate(eachindex(xs))
+        out[j] = from_coeffs(a, b, Ak, d, xs[i])
+    end
+    return out
 end
 
 function _fourier_cdf(d, n::Int, x::Real)
@@ -454,7 +473,7 @@ function _fourier_cdf(d, n::Int, xs::AbstractVector{<:Real})
         typeof(primal(float(zero(eltype(xs)))))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
-    return map(xi -> _fourier_cdf_from_coeffs(a, b, Ak, d, xi), xs)
+    return _fourier_eval(_fourier_cdf_from_coeffs, a, b, Ak, d, xs)
 end
 
 function _fourier_logcdf(d, n::Int, x::Real)
