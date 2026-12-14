@@ -814,6 +814,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.4, 1.5, 2.5], (Constant(obs_discrete),)
     )
 
+    # A nested convolution under the default solver: three leaves, so the
+    # default `AnalyticalSolver` arm picks the Fourier route, and the
+    # `LogNormal` location moves the quantile panel breaks of its
+    # characteristic-function quadrature. Value and gradient match the
+    # `NumericSolver` route (see the tail-accuracy test items).
+    _push!(
+        "Convolved Uniform+(Gamma+LogNormal) nested default cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(
+                    Uniform(0.0, 1.0), convolved(Gamma(2.0, 1.0), LogNormal(θ[1], 0.4))
+                ), x
+            ), obs
+        ),
+        [0.5], (Constant(obs),)
+    )
+
     # pgf primitive (#90): the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.
