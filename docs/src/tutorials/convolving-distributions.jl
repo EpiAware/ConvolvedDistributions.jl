@@ -149,6 +149,7 @@ maximum(abs, residual_df.residual)
 # Beyond the binary `AnalyticalSolver`/`NumericSolver` choice, a solver can carry a custom payload that the numeric path honours.
 # [`NumericSolver`](@ref) (or [`AnalyticalSolver`](@ref)) takes an optional quadrature solver; a non-default [`GaussLegendre`](@ref) raises the nodal accuracy.
 # With the optional [`Integrals.jl`](https://github.com/SciML/Integrals.jl) extension loaded, an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`.
+# For `QuadGKJL` on a finite window, the adaptive pass only chooses the segment edges and a fixed-node rule integrates each segment, so every automatic differentiation backend differentiates it.
 
 using ConvolvedDistributions: GaussLegendre
 using Integrals: QuadGKJL
