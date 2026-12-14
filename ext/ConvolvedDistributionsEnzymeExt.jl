@@ -1,7 +1,8 @@
 module ConvolvedDistributionsEnzymeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
-    _check_atoms_visible
+    _check_atoms_visible, _resolve_closed_form, _check_components,
+    _components_support
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -30,5 +31,16 @@ EnzymeRules.inactive(::typeof(_lattice_quantile), args...) = nothing
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
 EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
+
+# Construction-time bookkeeping of `Convolved(...)`, rebuilt on every call
+# inside a model. None of these returns a differentiable value:
+# `_resolve_closed_form` gives `Bool` flags fixed by the component types (a
+# cache lookup under a lock), `_check_components` throws or returns
+# `nothing`, and `_components_support` reads only the component TYPES and
+# returns a `ValueSupport` type used for dispatch. Marking them inactive stops
+# Enzyme tracing the lock and `Dict` machinery on every gradient evaluation.
+EnzymeRules.inactive(::typeof(_resolve_closed_form), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_components), args...) = nothing
+EnzymeRules.inactive(::typeof(_components_support), args...) = nothing
 
 end
