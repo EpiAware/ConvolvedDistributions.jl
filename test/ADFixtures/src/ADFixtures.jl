@@ -95,13 +95,13 @@ function backends()
         (
             name = "Enzyme reverse",
             backend = AutoEnzyme(
-                mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+                mode = Enzyme.Reverse
             ),
         ),
         (
             name = "Enzyme forward",
             backend = AutoEnzyme(
-                mode = Enzyme.set_runtime_activity(Enzyme.Forward)
+                mode = Enzyme.Forward
             ),
         ),
     ]

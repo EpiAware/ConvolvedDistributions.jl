@@ -1821,10 +1821,17 @@ end
 function compound_pair(count::Geometric, summand::Bernoulli)
     p, = params(count)
     q, = params(summand)
-    return Geometric(_thinned_succprob(p, q))
+    thinned = _thinned_succprob(p, q)
+    # `Geometric(1)` is a point mass at zero, but Distributions evaluates its
+    # density there as `0 * log1p(-1)`, a `NaN`. The same law as a
+    # `NegativeBinomial(1, 1)` is exact.
+    return thinned == 1 ? NegativeBinomial(one(thinned), thinned) : Geometric(thinned)
 end
 
-_thinned_succprob(p, q) = p / (1 - (1 - p) * (1 - q))
+# `p / (1 - (1 - p)(1 - q))` written as `p / (p + q (1 - p))`: the same value,
+# but exactly `1` at `q = 0`, where the first form rounds above one and
+# `NegativeBinomial`/`Geometric` reject it.
+_thinned_succprob(p, q) = p / (p + q * (1 - p))
 
 @doc "
 

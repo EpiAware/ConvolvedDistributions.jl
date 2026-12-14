@@ -115,6 +115,35 @@ get_dist(d::Product) = [d.x, d.y]
 get_dist(d::Ratio) = [d.x, d.y]
 get_dist(d::Compound) = [d.count, d.summand]
 
+# `primal_distribution` of a combination rebuilds it from the primal law of
+# each component, keeping the solver method: the generic fallback in
+# EpiAwareADTools reads `params`, which a combination does not have. Wrapper
+# packages (thinning, modification, tilting) call it on a combination base.
+function EpiAwareADTools.primal_distribution(d::Convolved)
+    return Convolved(map(primal_distribution, d.components), d.method)
+end
+function EpiAwareADTools.primal_distribution(d::Difference)
+    return Difference(
+        primal_distribution(d.x), primal_distribution(d.y); method = d.method
+    )
+end
+function EpiAwareADTools.primal_distribution(d::Product)
+    return Product(
+        primal_distribution(d.x), primal_distribution(d.y); method = d.method
+    )
+end
+function EpiAwareADTools.primal_distribution(d::Ratio)
+    return Ratio(
+        primal_distribution(d.x), primal_distribution(d.y); method = d.method
+    )
+end
+function EpiAwareADTools.primal_distribution(d::Compound)
+    return Compound(
+        primal_distribution(d.count), primal_distribution(d.summand);
+        method = d.method
+    )
+end
+
 # A compound sum occurs when each of its `N` summands does, and `N = 0` counts
 # as occurring: ``E[q^N]``, the count's probability generating function at the
 # summand's occurrence probability `q`.

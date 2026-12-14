@@ -1006,6 +1006,33 @@ end
 # (`Dual`s, tracked reals) propagate and no tracked storage is mutated
 # — `fill` of a ReverseDiff `TrackedReal` yields a `TrackedArray`,
 # whose `setindex!` throws.
+# `f_C`-weighted quadrature weights on the shared panel grid. Explicit loops
+# in a helper, rather than a comprehension: a comprehension closure would
+# hold the constant node matrix next to the differentiated component.
+function _panel_weights(last_comp, bounds, wts, Tc)
+    np, npan = size(Tc)
+    w1 = (bounds[2] - bounds[1]) / 2 * wts[1] * pdf_ad_safe(last_comp, Tc[1, 1])
+    Wc = Matrix{typeof(w1)}(undef, np, npan)
+    for p in 1:npan, k in 1:np
+        Wc[k, p] = (bounds[p + 1] - bounds[p]) / 2 * wts[k] *
+            pdf_ad_safe(last_comp, Tc[k, p])
+    end
+    return Wc
+end
+
+# Node locations of the shared panel grid: primal `Float64`s, a fixed
+# hyperparameter of the rule (like `_panel_breaks`), so no AD backend
+# differentiates through them. `@noinline` so the per-backend shields attach.
+@noinline function _panel_nodes(bounds::Vector{Float64}, nd::AbstractVector)
+    np = length(nd)
+    npan = length(bounds) - 1
+    return [
+        (bounds[p] + bounds[p + 1]) / 2 +
+            (bounds[p + 1] - bounds[p]) / 2 * nd[k]
+            for k in 1:np, p in 1:npan
+    ]
+end
+
 function _convolved_quadrature_composite(
         last_comp, rest, kernel::F, x::AbstractVector{<:Real},
         wins, L::Float64, U::Float64
@@ -1019,44 +1046,50 @@ function _convolved_quadrature_composite(
     # comprehensions seed the element types from the values so component
     # `Dual`s propagate. Panels are quantile-spaced, so each carries its
     # own half-width.
-    Tc = [
-        (bounds[p] + bounds[p + 1]) / 2 +
-            (bounds[p + 1] - bounds[p]) / 2 * nd[k]
-            for k in 1:np, p in 1:npan
-    ]
-    Wc = [
-        (bounds[p + 1] - bounds[p]) / 2 * wts[k] *
-            pdf_ad_safe(last_comp, Tc[k, p])
-            for k in 1:np, p in 1:npan
-    ]
+    Tc = _panel_nodes(bounds, nd)
+    Wc = _panel_weights(last_comp, bounds, wts, Tc)
 
     z = zero(kernel(rest, first(x) - Tc[1, 1]) * Wc[1, 1])
-    return map(eachindex(x)) do j
-        wl, wu = wins[j][1], wins[j][2]
-        wu > wl || return z
-        wlp = Float64(primal(wl))
-        wup = Float64(primal(wu))
-        ilo = searchsortedfirst(bounds, wlp)
-        ihi = searchsortedlast(bounds, wup)
-        xj = x[j]
-        integrand = t -> kernel(rest, xj - t) * pdf_ad_safe(last_comp, t)
-        if ilo > ihi
-            # Window inside one panel: a single small solve.
-            return z + gl_integrate(integrand, wl, wu, _PANEL_GL)
-        end
-        acc = z
-        @inbounds for p in ilo:(ihi - 1), k in 1:np
-
-            acc += Wc[k, p] * kernel(rest, xj - Tc[k, p])
-        end
-        if wlp < bounds[ilo]
-            acc += gl_integrate(integrand, wl, bounds[ilo], _PANEL_GL)
-        end
-        if wup > bounds[ihi]
-            acc += gl_integrate(integrand, bounds[ihi], wu, _PANEL_GL)
-        end
-        return acc
+    # A plain loop over a top-level helper, rather than a `map` closure over
+    # the grid arrays: the arrays then reach the helper as call arguments with
+    # their own activity, and no closure struct mixes constant and active memory.
+    out = Vector{typeof(z)}(undef, length(x))
+    for j in eachindex(x)
+        out[j] = _composite_point(
+            kernel, rest, last_comp, x[j], wins[j][1], wins[j][2],
+            bounds, Tc, Wc, z
+        )
     end
+    return out
+end
+
+# One point's share of the batched composite quadrature (see
+# `_convolved_quadrature_composite`).
+function _composite_point(
+        kernel::F, rest, last_comp, xj, wl, wu, bounds::Vector{Float64}, Tc, Wc, z
+    ) where {F}
+    wu > wl || return z
+    np = size(Tc, 1)
+    wlp = Float64(primal(wl))
+    wup = Float64(primal(wu))
+    ilo = searchsortedfirst(bounds, wlp)
+    ihi = searchsortedlast(bounds, wup)
+    integrand = t -> kernel(rest, xj - t) * pdf_ad_safe(last_comp, t)
+    if ilo > ihi
+        # Window inside one panel: a single small solve.
+        return z + gl_integrate(integrand, wl, wu, _PANEL_GL)
+    end
+    acc = z
+    @inbounds for p in ilo:(ihi - 1), k in 1:np
+        acc += Wc[k, p] * kernel(rest, xj - Tc[k, p])
+    end
+    if wlp < bounds[ilo]
+        acc += gl_integrate(integrand, wl, bounds[ilo], _PANEL_GL)
+    end
+    if wup > bounds[ihi]
+        acc += gl_integrate(integrand, bounds[ihi], wu, _PANEL_GL)
+    end
+    return acc
 end
 
 # Numeric convolution CDF.
@@ -1599,11 +1632,17 @@ end
 function _batched_numeric_logpdf(d::Convolved, x::AbstractVector{<:Real})
     pdfs = _convolved_pdf_route(d, x)
     T = promote_type(eltype(x), float(eltype(d)), eltype(pdfs))
-    return map(zip(x, pdfs)) do (xi, p)
-        if !insupport(d, xi)
-            T(-Inf)
-        else
-            p <= 0 ? T(-Inf) : T(log(p))
-        end
+    # A plain loop with `d` passed to a helper, not a `map` closure that would
+    # capture `d` (whose solver payload holds constant node arrays) next to
+    # the differentiated parameters.
+    out = Vector{T}(undef, length(x))
+    for i in eachindex(x)
+        out[i] = _logpdf_point(d, x[i], pdfs[i], T)
     end
+    return out
+end
+
+function _logpdf_point(d, xi, p, ::Type{T}) where {T}
+    insupport(d, xi) || return T(-Inf)
+    return p <= 0 ? T(-Inf) : T(log(p))
 end
