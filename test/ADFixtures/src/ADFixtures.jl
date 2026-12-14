@@ -836,6 +836,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.5], (Constant(obs),)
     )
 
+    # A heterogeneous component tuple, a plain family next to a `Difference`,
+    # as a serial interval is built (generation time plus the difference of
+    # two incubation periods). Three leaves with no analytic collapse, so the
+    # default solver takes the Fourier route and its support bounds are
+    # computed over the tuple.
+    _push!(
+        "Convolved Gamma+Difference heterogeneous default logpdf",
+        (θ, obs, inc) -> sum(
+            x -> logpdf(convolved(Gamma(θ[1], θ[2]), difference(inc, inc)), x),
+            obs
+        ),
+        [2.5, 2.0], (Constant(obs), Constant(LogNormal(1.6, 0.5)))
+    )
+
     # pgf primitive: the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.

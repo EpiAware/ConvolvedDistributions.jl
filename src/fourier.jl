@@ -91,15 +91,12 @@ function _fourier_leaf_bounds(comp)
     return Float64(lo), Float64(hi)
 end
 
+# `map` over the component tuple, rather than a loop, so each element type
+# is resolved separately for a heterogeneous tuple (a `Gamma` next to a
+# `Difference`).
 function _fourier_bounds(d::Convolved)
-    lo = 0.0
-    hi = 0.0
-    for c in d.components
-        clo, chi = _fourier_bounds(c)
-        lo += clo
-        hi += chi
-    end
-    return lo, hi
+    bounds = map(_fourier_bounds, d.components)
+    return sum(first, bounds), sum(last, bounds)
 end
 
 function _fourier_bounds(d::Difference)
