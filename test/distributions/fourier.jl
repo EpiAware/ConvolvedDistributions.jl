@@ -191,8 +191,8 @@ end
 end
 
 @testitem "Leaf characteristic function grid matches direct quadrature at large n" begin
-    using ConvolvedDistributions: _leaf_cf_grid, _rule, GaussLegendre,
-        gl_integrate
+    using ConvolvedDistributions: _leaf_cf_grid, _fourier_leaf_bounds,
+        _rule, GaussLegendre, gl_integrate
     using Distributions
 
     rule = _rule(GaussLegendre(; n = 64))
@@ -208,9 +208,10 @@ end
     end
 
     # Equally spaced frequencies, as the Fourier route builds them, for a
-    # narrow leaf and a wide one that stresses the sub-panel phase limit.
-    for leaf in (LogNormal(0.5, 0.4), LogNormal(1.0, 0.9))
-        edges = range(0.0, quantile(leaf, 1 - 1.0e-12); length = 401)
+    # narrow leaf and a wider one with longer support.
+    for leaf in (LogNormal(0.5, 0.4), Weibull(1.5, 5.0))
+        lo, hi = _fourier_leaf_bounds(leaf)
+        edges = range(lo, hi; length = 2001)
         for n in (64, 512, 2048)
             ws = [k * pi / 40 for k in 1:(n - 1)]
             re, im = _leaf_cf_grid(leaf, ws)
