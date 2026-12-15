@@ -22,7 +22,7 @@ Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 FiniteDifferences = "26cc04aa-876d-5657-8c51-4c34ba976000"
 
 [sources]
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "7e3454fff110317fcc2873c82d50aedee3c3f3f8"}  # pragma: allowlist secret
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}  # pragma: allowlist secret
 ADFixtures = {path = "../ADFixtures"}
 ConvolvedDistributions = {path = "../.."}
 
