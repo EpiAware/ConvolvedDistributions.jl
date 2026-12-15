@@ -4,7 +4,7 @@ using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _panel_nodes,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
-    _check_parameter_support
+    _check_parameter_support, _quantile_by_bracket
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -36,6 +36,9 @@ EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
 # `_check_parameter_support` is a construction-time guard that throws or
 # returns `nothing`.
 EnzymeRules.inactive(::typeof(_check_parameter_support), args...) = nothing
+
+# The numeric quantile is found on primal values and carries no gradient.
+EnzymeRules.inactive(::typeof(_quantile_by_bracket), args...) = nothing
 
 # Bookkeeping around `Convolved(...)`, built on every call inside a model, and
 # the `evaluation_path` query. None of these returns a differentiable value:
