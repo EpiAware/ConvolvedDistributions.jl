@@ -18,12 +18,11 @@ flow and the accumulator type being seeded from the integrand make this
 the AD-safe default: every supported AD backend can differentiate through
 it, unlike adaptive schemes whose node count depends on integrand values.
 
-The reference nodes and weights are built once at construction and held on
-the solver, so the differentiated hot path is a pure weighted sum with no
-shared mutable state. This matters for trace-based reverse-mode backends
-(Enzyme, ReverseDiff): resolving the rule through a mutated global cache
-inside the integrand crashes Enzyme reverse, so the rule travels with the
-solver instead.
+The node count is part of the type, `GaussLegendre{n}`, and the reference nodes
+and weights are a compile-time constant of it, not stored in the solver.
+A solver held inside a law that an AD backend differentiates is therefore one
+`Bool` of plain data, and the differentiated hot path is a pure weighted sum
+with no shared mutable state.
 
 `n = 64` is accurate to about `1e-13` on the smooth, density-weighted
 integrands used in this package. This is the core default and needs no
@@ -53,11 +52,7 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 - [`gl_integrate`](@ref): The underlying quadrature reduction.
 - [`integrate`](@ref): The pluggable entry point dispatching on a solver.
 "
-struct GaussLegendre{R}
-    "Number of Gauss-Legendre nodes."
-    n::Int
-    "The reference Gauss-Legendre rule (nodes/weights on `[-1, 1]`)."
-    rule::R
+struct GaussLegendre{N}
     "Whether this is the payload an argument-free `AnalyticalSolver()` or `NumericSolver()` holds, as opposed to one a caller built."
     default::Bool
 end
@@ -74,16 +69,7 @@ struct _GL{N, W}
     weights::W
 end
 
-# The nodes and weights are held as `NTuple`s, so a rule is `isbits`: stored in
-# a law that an AD backend differentiates, it is plain data and not a pointer to
-# constant memory that Enzyme would need runtime activity to accept. The tuple
-# length is part of the type, so the constructor is type-unstable in `n`; it
-# runs once, when a solver is built, and every integration below specialises on
-# the concrete rule.
-function _GL(n::Int)
-    nodes, weights = FastGaussQuadrature.gausslegendre(n)
-    return _GL(Tuple(nodes), Tuple(weights))
-end
+_GL(n::Int) = _GL(FastGaussQuadrature.gausslegendre(n)...)
 
 # Number of Gauss-Legendre nodes for the scalar convolution quadrature's
 # single-window fallback. A window containing none of the `_PANEL_PROBS`
@@ -125,37 +111,36 @@ const _PANEL_GL = _GL(16)
 # types (analytic/numeric quadrature fallback).
 const _DEFAULT_NODES = 64
 
-# Default solver rule, built once at load.
-const _DEFAULT_GL = _GL(_DEFAULT_NODES)
-
-# Resolve the reference rule for `n` nodes. The two defaults (192 for the
-# convolution quadrature, 64 for the solver default) are precomputed
-# constants; any other `n` builds its nodes/weights fresh. There is no
-# shared mutable cache: the rule is built at solver-construction time and
-# then held on the `GaussLegendre` solver, so the differentiated hot path
-# never resolves a rule. A mutated global cache here would be written
-# inside the traced region and crash Enzyme reverse. `gausslegendre`
-# returns plain `Float64` nodes/weights independent of any AD inputs, so
-# even building a fresh rule under tracing is differentiation-safe.
-function _gl_rule(n::Int)
-    n == _CONVOLVED_NODES && return _CONVOLVED_GL
-    n == _DEFAULT_NODES && return _DEFAULT_GL
-    return _GL(n)
+# The node count is part of the type, `GaussLegendre{N}`, and the nodes and
+# weights are not stored in the solver. `_rule` returns them as a constant
+# built once per `N` when the method is compiled, so a solver
+# held inside a law that an AD backend differentiates is one `Bool` of plain
+# data: no pointer to constant memory, and no kilobyte-sized array copied
+# into the differentiated struct. `gausslegendre` returns plain `Float64`s
+# independent of any AD inputs.
+@generated function _rule(::GaussLegendre{N}) where {N}
+    return QuoteNode(_GL(N))
 end
 
-# Build the solver with its reference rule resolved once, here at
-# construction, so `integrate` only reads `solver.rule`.
-GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre(n, _gl_rule(n), false)
+# `solver.n` is the node count carried by the type.
+function Base.getproperty(gl::GaussLegendre{N}, s::Symbol) where {N}
+    return s === :n ? N : getfield(gl, s)
+end
+Base.propertynames(::GaussLegendre) = (:n, :default)
+
+# `GaussLegendre(; n)` is type-unstable in `n`, as the type carries it; it runs
+# once, when a solver is built, and every integration specialises on the type.
+GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre{n}(false)
 
 # The payload the argument-free solver constructors hold: the same 64-node rule
 # an explicit `GaussLegendre(; n = 64)` builds, marked as the default.
-_default_gl_payload() = GaussLegendre(_DEFAULT_NODES, _DEFAULT_GL, true)
+_default_gl_payload() = GaussLegendre{_DEFAULT_NODES}(true)
 
 # Two solvers are equal when they integrate the same way, whether or not one
 # was marked as the default, so an explicit `GaussLegendre(; n = 64)` still takes
 # the native numeric path; `is_default_payload` is what tells them apart.
-Base.:(==)(a::GaussLegendre, b::GaussLegendre) = a.n == b.n && a.rule === b.rule
-Base.hash(a::GaussLegendre, h::UInt) = hash(a.n, hash(objectid(a.rule), h))
+Base.:(==)(::GaussLegendre{N}, ::GaussLegendre{M}) where {N, M} = N == M
+Base.hash(::GaussLegendre{N}, h::UInt) where {N} = hash(N, h)
 
 @doc "
 
@@ -194,8 +179,8 @@ is_default_payload(solver) = solver isa GaussLegendre && solver.default
 
 # Show a Gauss-Legendre solver as its type and node count, never its node and
 # weight arrays, so a distribution holding a solver prints compactly.
-function Base.show(io::IO, gl::GaussLegendre)
-    print(io, "GaussLegendre(", gl.n, ")")
+function Base.show(io::IO, ::GaussLegendre{N}) where {N}
+    print(io, "GaussLegendre(", N, ")")
     return nothing
 end
 
@@ -203,7 +188,9 @@ end
 # `rule`. Seeding `acc` with `weights[1] * g(nodes[1])` fixes the
 # accumulator's element type from the integrand itself, so a component
 # `Dual` flows into the result rather than being forced to `Float64`.
-@inline function _gl_reduce(g::G, rule::_GL) where {G}
+# Kept out of line: inlined into a law-taking kernel, Enzyme's ADCE pass
+# segfaults on the resulting IR (Julia 1.13).
+@noinline function _gl_reduce(g::G, rule::_GL) where {G}
     n, w = rule.nodes, rule.weights
     @inbounds acc = w[1] * g(n[1])
     @inbounds for i in 2:length(n)
@@ -301,5 +288,5 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 - [`gl_integrate`](@ref): The default quadrature reduction.
 "
 function integrate(solver::GaussLegendre, f::F, lower, upper) where {F}
-    return gl_integrate(f, lower, upper, solver.rule)
+    return gl_integrate(f, lower, upper, _rule(solver))
 end
