@@ -460,6 +460,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [1.2, 0.4, 2.5, 1.5], (Constant(si_obs),)
     )
+    # Each observation re-evaluates the non-closed-form leaf grids, so a tape
+    # that holds a table per call grows with the number of observations (several
+    # gigabytes on Mooncake reverse before the tables were kept off the tape).
+    many_obs = collect(range(-1.0, 8.0; length = 10))
+    _push!(
+        "Convolved LogNormal+Difference(LN,LN) Fourier logpdf, many obs",
+        (θ, xs) -> begin
+            shared_leaf = LogNormal(θ[3], θ[4])
+            d = convolved(
+                LogNormal(θ[1], θ[2]), difference(shared_leaf, shared_leaf)
+            )
+            return sum(x -> logpdf(d, x), xs)
+        end,
+        [0.5, 0.4, 0.3, 0.4], (Constant(many_obs),)
+    )
 
     # Difference (Z = X - Y), the dual of Convolved. The analytic Normal-Normal
     # pair differentiates through the closed-form difference; the
