@@ -225,7 +225,9 @@ function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
         phi = breaks[i + 1]
         span = phi - plo
         span <= 0.0 && continue
-        nsub = max(1, min(64, ceil(Int, (wmax * span) / _CF_RADIANS_PER_SUBPANEL)))
+        # No cap on `nsub`: a wide outer panel of a heavy-tailed leaf needs
+        # as many sub-panels as its phase demands to keep the grid accurate.
+        nsub = max(1, ceil(Int, (wmax * span) / _CF_RADIANS_PER_SUBPANEL))
         sub_w = span / nsub
         half = 0.5 * sub_w
         for sub in 0:(nsub - 1)
