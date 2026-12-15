@@ -92,8 +92,10 @@ end
         q::Float64
         rate::Float64
     end
-    Distributions.cdf(d::DefectiveExp, t::Real) = t <= 0 ? zero(t / 1) : d.q * -expm1(-d.rate * t)
-    Distributions.pdf(d::DefectiveExp, t::Real) = t < 0 ? zero(t / 1) : d.q * d.rate * exp(-d.rate * t)
+    Distributions.cdf(d::DefectiveExp, t::Real) =
+        t <= 0 ? zero(t / 1) : d.q * -expm1(-d.rate * t)
+    Distributions.pdf(d::DefectiveExp, t::Real) =
+        t < 0 ? zero(t / 1) : d.q * d.rate * exp(-d.rate * t)
     Distributions.logpdf(d::DefectiveExp, t::Real) = log(pdf(d, t))
     Base.minimum(::DefectiveExp) = 0.0
     Base.maximum(::DefectiveExp) = Inf
@@ -128,7 +130,8 @@ end
     Distributions.params(d::DefectiveGamma) = (d.q, params(d.base)...)
     Distributions.cdf(d::DefectiveGamma, t::Real) = d.q * cdf(d.base, t)
     Distributions.pdf(d::DefectiveGamma, t::Real) = d.q * pdf(d.base, t)
-    Distributions.logpdf(d::DefectiveGamma, t::Real) = log(d.q) + logpdf(d.base, t)
+    Distributions.logpdf(d::DefectiveGamma, t::Real) =
+        log(d.q) + logpdf(d.base, t)
     Base.minimum(d::DefectiveGamma) = minimum(d.base)
     Base.maximum(d::DefectiveGamma) = maximum(d.base)
     Distributions.insupport(d::DefectiveGamma, t::Real) = insupport(d.base, t)
@@ -166,7 +169,10 @@ end
         [
             Threads.@spawn(
                 [
-                    (_has_own_quantile(ThreadedOwn(), 0.5), _has_own_quantile(ThreadedBare(), 0.5))
+                    (
+                        _has_own_quantile(ThreadedOwn(), 0.5),
+                        _has_own_quantile(ThreadedBare(), 0.5),
+                    )
                         for _ in 1:2000
                 ]
             ) for _ in 1:8
@@ -203,7 +209,8 @@ end
 
     g = GatedGamma(0.4, 2.0, 1.0)
     for p in (1.0e-8, 0.5, 1 - 1.0e-8)
-        @test _window_quantile(g, p) ≈ quantile(Gamma(2.0, 1.0), p) rtol = 1.0e-6
+        @test _window_quantile(g, p) ≈
+            quantile(Gamma(2.0, 1.0), p) rtol = 1.0e-6
     end
 
     # The same mass-below-one law as a duck type with its own `quantile`.
@@ -213,7 +220,8 @@ end
     end
     Distributions.cdf(d::GatedDuck, t::Real) = d.q * cdf(d.base, t)
     Distributions.quantile(d::GatedDuck, p::Real) =
-        p <= d.q ? quantile(d.base, p / d.q) : throw(ArgumentError("above the mass"))
+        p <= d.q ? quantile(d.base, p / d.q) :
+        throw(ArgumentError("above the mass"))
     ConvolvedDistributions.occurrence_probability(d::GatedDuck) = d.q
     @test _window_quantile(GatedDuck(0.4, Gamma(2.0, 1.0)), 1 - 1.0e-8) ≈
         quantile(Gamma(2.0, 1.0), 1 - 1.0e-8) rtol = 1.0e-6
@@ -230,7 +238,8 @@ end
 
     # Laws that occur with probability `q`: the cdf is the proper cdf scaled by
     # `q`, so it levels off at `q`. `quantile` throws above the mass.
-    struct GatedGamma{Q <: Real, A <: Real, B <: Real} <: ContinuousUnivariateDistribution
+    struct GatedGamma{Q <: Real, A <: Real, B <: Real} <:
+        ContinuousUnivariateDistribution
         q::Q
         shape::A
         scale::B
@@ -239,7 +248,8 @@ end
     Distributions.params(d::GatedGamma) = (d.q, d.shape, d.scale)
     Distributions.cdf(d::GatedGamma, t::Real) = d.q * cdf(gbase(d), t)
     Distributions.pdf(d::GatedGamma, t::Real) = d.q * pdf(gbase(d), t)
-    Distributions.logpdf(d::GatedGamma, t::Real) = log(d.q) + logpdf(gbase(d), t)
+    Distributions.logpdf(d::GatedGamma, t::Real) =
+        log(d.q) + logpdf(gbase(d), t)
     Base.minimum(d::GatedGamma) = minimum(gbase(d))
     Base.maximum(d::GatedGamma) = maximum(gbase(d))
     Distributions.insupport(d::GatedGamma, t::Real) = insupport(gbase(d), t)
@@ -249,7 +259,8 @@ end
     end
     ConvolvedDistributions.occurrence_probability(d::GatedGamma) = d.q
 
-    struct GatedUniform{Q <: Real, A <: Real, B <: Real} <: ContinuousUnivariateDistribution
+    struct GatedUniform{Q <: Real, A <: Real, B <: Real} <:
+        ContinuousUnivariateDistribution
         q::Q
         a::A
         b::B
@@ -258,7 +269,8 @@ end
     Distributions.params(d::GatedUniform) = (d.q, d.a, d.b)
     Distributions.cdf(d::GatedUniform, t::Real) = d.q * cdf(ubase(d), t)
     Distributions.pdf(d::GatedUniform, t::Real) = d.q * pdf(ubase(d), t)
-    Distributions.logpdf(d::GatedUniform, t::Real) = log(d.q) + logpdf(ubase(d), t)
+    Distributions.logpdf(d::GatedUniform, t::Real) =
+        log(d.q) + logpdf(ubase(d), t)
     Base.minimum(d::GatedUniform) = d.a
     Base.maximum(d::GatedUniform) = d.b
     Distributions.insupport(d::GatedUniform, t::Real) = insupport(ubase(d), t)
@@ -303,7 +315,10 @@ end
     solver = NumericSolver()
     # Gamma(2, 1) + Gamma(3, 1) is Gamma(5, 1), so the defective sum's cdf is q
     # times that, in either order.
-    for d in (convolved(g, Gamma(3.0, 1.0); method = solver), convolved(Gamma(3.0, 1.0), g; method = solver))
+    for d in (
+            convolved(g, Gamma(3.0, 1.0); method = solver),
+            convolved(Gamma(3.0, 1.0), g; method = solver),
+        )
         for x in (1.0, 3.0, 5.0, 8.0, 15.0)
             @test cdf(d, x) ≈ q * cdf(Gamma(5.0, 1.0), x) rtol = 1.0e-6
         end
@@ -313,14 +328,19 @@ end
     # term is scaled by the mass of the defective rest.
     gu = GatedUniform(0.5, 0.0, 1.0)
     ref = convolved(Uniform(0.0, 1.0), Gamma(2.0, 1.0); method = solver)
-    for d in (convolved(gu, Gamma(2.0, 1.0); method = solver), convolved(Gamma(2.0, 1.0), gu; method = solver))
+    for d in (
+            convolved(gu, Gamma(2.0, 1.0); method = solver),
+            convolved(Gamma(2.0, 1.0), gu; method = solver),
+        )
         for x in (0.3, 1.0, 2.0, 5.0, 12.0)
             @test cdf(d, x) ≈ 0.5 * cdf(ref, x) rtol = 1.0e-6
         end
     end
     # Three components, the bounded defective one first.
     d3 = convolved(gu, Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = solver)
-    ref3 = convolved(Uniform(0.0, 1.0), Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = solver)
+    ref3 = convolved(
+        Uniform(0.0, 1.0), Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = solver
+    )
     for x in (1.0, 4.0, 9.0)
         @test cdf(d3, x) ≈ 0.5 * cdf(ref3, x) rtol = 1.0e-5
     end
@@ -346,9 +366,33 @@ end
 
     solver = NumericSolver()
     for (nm, f) in (
-            ("mass, last", a -> cdf(convolved(Gamma(3.0, 1.0), GatedGamma(a, 2.0, 1.0); method = solver), 6.0)),
-            ("mass, first", a -> cdf(convolved(GatedGamma(a, 2.0, 1.0), Gamma(3.0, 1.0); method = solver), 6.0)),
-            ("mass at the end", a -> cdf(convolved(Gamma(3.0, 1.0), GatedGamma(a, 2.0, 1.0); method = solver), Inf)),
+            (
+                "mass, last",
+                a -> cdf(
+                    convolved(
+                        Gamma(3.0, 1.0), GatedGamma(a, 2.0, 1.0);
+                        method = solver
+                    ), 6.0
+                ),
+            ),
+            (
+                "mass, first",
+                a -> cdf(
+                    convolved(
+                        GatedGamma(a, 2.0, 1.0), Gamma(3.0, 1.0);
+                        method = solver
+                    ), 6.0
+                ),
+            ),
+            (
+                "mass at the end",
+                a -> cdf(
+                    convolved(
+                        Gamma(3.0, 1.0), GatedGamma(a, 2.0, 1.0);
+                        method = solver
+                    ), Inf
+                ),
+            ),
         )
         x0 = 0.4
         g = ForwardDiff.derivative(f, x0)

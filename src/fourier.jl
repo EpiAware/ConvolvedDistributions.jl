@@ -18,7 +18,8 @@ _has_finite_variance(d::Pareto) = primal(shape(d)) > 2
 _has_finite_variance(d::InverseGamma) = primal(shape(d)) > 2
 _has_finite_variance(d::BetaPrime) = primal(params(d)[2]) > 2
 _has_finite_variance(d::FDist) = primal(params(d)[2]) > 4
-_has_finite_variance(d::Distributions.AffineDistribution) = _has_finite_variance(d.ρ)
+_has_finite_variance(d::Distributions.AffineDistribution) =
+    _has_finite_variance(d.ρ)
 function _has_finite_variance(d::UnivariateMixture)
     return all(_has_finite_variance, components(d))
 end
@@ -85,7 +86,8 @@ end
 function _fourier_leaf_bounds(comp)
     cmin = minimum(comp)
     cmax = maximum(comp)
-    lo = isfinite(cmin) ? float(primal(cmin)) : _window_quantile(comp, _FOURIER_TAIL)
+    lo = isfinite(cmin) ? float(primal(cmin)) :
+        _window_quantile(comp, _FOURIER_TAIL)
     hi = isfinite(cmax) ? float(primal(cmax)) :
         _window_quantile(comp, 1 - _FOURIER_TAIL)
     return Float64(lo), Float64(hi)
@@ -159,7 +161,8 @@ end
     lo, hi = minimum(d), maximum(d)
     mid = (lo + hi) / 2
     hw = ((hi - lo) / 2) * w
-    sincv = abs(primal(hw)) < 1.0e-6 ? (1 - hw^2 / 6 + hw^4 / 120) : sin(hw) / hw
+    sincv =
+        abs(primal(hw)) < 1.0e-6 ? (1 - hw^2 / 6 + hw^4 / 120) : sin(hw) / hw
     s, c = sincos(mid * w)
     return sincv * c, sincv * s
 end
@@ -272,7 +275,9 @@ function _tree_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
     return _leaf_cf_grid(d, ws)
 end
 
-function _tree_cf_grid(d::Convolved, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
+function _tree_cf_grid(
+        d::Convolved, ws::AbstractVector{Tw}
+    ) where {Tw <: AbstractFloat}
     re_acc, im_acc = _tree_cf_grid(d.components[1], ws)
     for idx in 2:length(d.components)
         re_c, im_c = _tree_cf_grid(d.components[idx], ws)
@@ -289,7 +294,9 @@ function _tree_cf_grid(d::Convolved, ws::AbstractVector{Tw}) where {Tw <: Abstra
     return re_acc, im_acc
 end
 
-function _tree_cf_grid(d::Difference, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
+function _tree_cf_grid(
+        d::Difference, ws::AbstractVector{Tw}
+    ) where {Tw <: AbstractFloat}
     rx, ix = _tree_cf_grid(d.x, ws)
     ry, iy = _tree_cf_grid(d.y, ws)
     re_out = map((r1, i1, r2, i2) -> r1 * r2 + i1 * i2, rx, ix, ry, iy)
@@ -303,7 +310,8 @@ end
 
 _safe_partype(d::Distributions.Distribution) = partype(d)
 _safe_partype(d::Convolved) = promote_type(map(_safe_partype, d.components)...)
-_safe_partype(d::Difference) = promote_type(_safe_partype(d.x), _safe_partype(d.y))
+_safe_partype(d::Difference) =
+    promote_type(_safe_partype(d.x), _safe_partype(d.y))
 @inline _safe_partype(d::Real) = typeof(d)
 @inline _safe_partype(d::AbstractArray{T}) where {T <: Real} = T
 @inline function _safe_partype(d)

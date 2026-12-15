@@ -55,7 +55,9 @@ end
         ),
         (
             name = "three-component mix",
-            d = convolved(Poisson(1.0), Binomial(3, 0.4), DiscreteUniform(0, 2)),
+            d = convolved(
+                Poisson(1.0), Binomial(3, 0.4), DiscreteUniform(0, 2)
+            ),
             support = 0:12,
         ),
     )

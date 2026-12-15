@@ -1,4 +1,4 @@
-"""
+@doc """
     ConvolvedDistributions
 
 Raw-distribution convolution and the shared numeric quadrature machinery for
@@ -75,13 +75,15 @@ using LogExpFunctions: log1mexp, logsubexp
 # AD-safe evaluation hooks are the sanctioned extension points wrapper
 # packages overload for their own component types (their Gamma methods carry
 # the analytic gamma-CDF derivative rules on every supported backend).
-import EpiAwareADTools  # extended below for the survival-side reflection wrapper
+# extended below for the survival-side reflection wrapper
+import EpiAwareADTools
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
     logccdf_ad_safe
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
-import Statistics        # `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
+# `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
+import Statistics
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
 
 # DocStringExtensions symbols for the @template conventions registered by

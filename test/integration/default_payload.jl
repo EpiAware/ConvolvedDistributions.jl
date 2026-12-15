@@ -17,7 +17,9 @@
     @test hash(default) == hash(explicit)
     @test default != GaussLegendre(; n = 8)
 
-    d_default = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4); method = NumericSolver())
+    d_default = convolved(
+        Gamma(2.0, 1.0), LogNormal(0.5, 0.4); method = NumericSolver()
+    )
     d_explicit = convolved(
         Gamma(2.0, 1.0), LogNormal(0.5, 0.4); method = NumericSolver(explicit)
     )

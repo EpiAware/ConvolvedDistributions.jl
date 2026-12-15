@@ -21,7 +21,8 @@
 # A finite atom set next to a CONTINUOUS component is exact in closed
 # form too: `D + Y` is the finite mixture of the shifted laws `Y + s_i`
 # with weights `p_i` (and `s_i - Y`, `Y - s_i`, `s_i * Y`, `Y / s_i` for
-# the other members), which `_AtomMixture` below evaluates exactly. A finite atom set next to an INTEGER-LATTICE
+# the other members), which `_AtomMixture` below evaluates exactly. A finite
+# atom set next to an INTEGER-LATTICE
 # discrete component stays on the mixed fold (`_convolved_mixed_pdf` and
 # its `Difference`/`Product` twins), which evaluates the atom set's pmf
 # pointwise and is exact for it; a `MixtureModel` of discrete laws has
@@ -42,7 +43,8 @@
 # the mass of a single point over two keys neither of which the caller's
 # value hits. The grouping runs on primal values (no index reaches the
 # AD tape), the weights are summed per group without mutating any array
-# (avoiding ReverseDiff's `TrackedArray` `setindex!` mutation trap), and the first
+# (avoiding ReverseDiff's `TrackedArray` `setindex!` mutation trap), and the
+# first
 # value of each group is kept so the result's support carries the
 # component supports' own element type.
 function _merge_atoms(values::AbstractVector, weights::AbstractVector)
@@ -121,7 +123,8 @@ end
 _atom_point(d::_AtomMixture, i, z) = (z - d.mu[i]) / d.sigma[i]
 function _atom_reaches(d::_AtomMixture, i, z)
     y = Float64(primal(_atom_point(d, i, z)))
-    return Float64(primal(minimum(d.base))) <= y <= Float64(primal(maximum(d.base)))
+    return Float64(primal(minimum(d.base))) <= y <=
+        Float64(primal(maximum(d.base)))
 end
 
 function params(d::_AtomMixture)
@@ -353,7 +356,9 @@ const _ContinuousMember = AbstractConvolvedDistribution{
     Distributions.Univariate, Continuous,
 }
 
-function _resolve_then(pair::F, atoms::DiscreteNonParametric, d::_ContinuousMember) where {F}
+function _resolve_then(
+        pair::F, atoms::DiscreteNonParametric, d::_ContinuousMember
+    ) where {F}
     inner = _maybe_analytic(d)
     inner === nothing && return nothing
     return pair(atoms, inner)
@@ -362,7 +367,8 @@ end
 function convolve_pair(a::DiscreteNonParametric, b::_ContinuousMember)
     return _resolve_then(convolve_pair, a, b)
 end
-convolve_pair(a::_ContinuousMember, b::DiscreteNonParametric) = convolve_pair(b, a)
+convolve_pair(a::_ContinuousMember, b::DiscreteNonParametric) =
+    convolve_pair(b, a)
 
 function difference_pair(x::DiscreteNonParametric, y::_ContinuousMember)
     return _resolve_then(difference_pair, x, y)
@@ -376,7 +382,8 @@ end
 function product_pair(x::DiscreteNonParametric, y::_ContinuousMember)
     return _resolve_then(product_pair, x, y)
 end
-product_pair(x::_ContinuousMember, y::DiscreteNonParametric) = product_pair(y, x)
+product_pair(x::_ContinuousMember, y::DiscreteNonParametric) =
+    product_pair(y, x)
 
 function ratio_pair(x::_ContinuousMember, y::DiscreteNonParametric)
     inner = _maybe_analytic(x)

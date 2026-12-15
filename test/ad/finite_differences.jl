@@ -84,7 +84,8 @@
         backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(mode))
         for (name, f, θ) in fd_cases()
             reference = grad(central_fdm(5, 1), f, θ)[1]
-            @test gradient(f, backend, θ) ≈ reference rtol = 1.0e-6 atol = 1.0e-9
+            @test gradient(f, backend, θ) ≈
+                reference rtol = 1.0e-6 atol = 1.0e-9
         end
         return nothing
     end

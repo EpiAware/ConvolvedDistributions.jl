@@ -308,7 +308,8 @@ end
 
 # The component-family names for a `strict = true` construction error
 # (see `_check_strict` in interface.jl).
-_family_names(d::Compound) = (nameof(typeof(d.count)), nameof(typeof(d.summand)))
+_family_names(d::Compound) =
+    (nameof(typeof(d.count)), nameof(typeof(d.summand)))
 
 # Both routes are exact up to the documented tail clamp: the lattice
 # recursion is the `Discrete` default already, and the `Continuous`
@@ -589,9 +590,11 @@ end
 function _compound_lattice_cdf(d::Compound, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     zp = Float64(primal(z))
-    zp >= _compound_lattice_cap(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
+    zp >= _compound_lattice_cap(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     zi = floor(Int, zp)
     g = _compound_pmf(d, zi)
     acc = g[1]
@@ -636,7 +639,8 @@ end
 function _compound_mixture_cdf(d::Compound, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     nmax = _compound_nmax(d.count)
     acc = pdf_ad_safe(d.count, 0) +
         pdf_ad_safe(d.count, 1) * cdf_ad_safe(_compound_fold(d.summand, 1), z)
@@ -662,7 +666,8 @@ _compound_cdf_route(d::_DiscreteCompound, z::Real) = _compound_lattice_cdf(d, z)
 _compound_cdf_route(d::Compound, z::Real) = _compound_mixture_cdf(d, z)
 
 # ---------------------------------------------------------------------------
-# Nesting: composite window quantile, the additive analogue of Convolved/Product's own
+# Nesting: composite window quantile, the additive analogue of
+# Convolved/Product's own
 # ---------------------------------------------------------------------------
 
 # With non-negative summands `Z <= S_n` on `{N <= n}` and `Z >= S_n` on

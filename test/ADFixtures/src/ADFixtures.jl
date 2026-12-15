@@ -1,4 +1,4 @@
-"""
+@doc """
     ADFixtures
 
 Shared AD gradient scenarios and backend metadata for ConvolvedDistributions.
@@ -71,7 +71,7 @@ function _reference(f, θ, contexts)
     )
 end
 
-"""
+@doc """
     backends()
 
 AD backends tested, as `(; name, backend)` named tuples. The `name` is what
@@ -122,7 +122,7 @@ backend_broken_scenarios() = Dict{String, Set{String}}()
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
-"""
+@doc """
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
 The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
@@ -791,12 +791,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # through the `AnalyticalSolver` arm first, finds no closed form, and
     # falls through to the recursion.
     _push!(
-        "Compound Binomial/NegativeBinomial/Geometric/nested∘Poisson cdf family",
+        "Compound Binomial/NegativeBinomial/Geometric/nested∘Poisson " *
+            "cdf family",
         (θ, ks) -> begin
             b = compound(Binomial(5, θ[1]), Poisson(θ[2]))
             nb = compound(NegativeBinomial(θ[3], θ[1]), Poisson(θ[2]))
             g = compound(Geometric(θ[1]), Poisson(θ[2]))
-            nested = compound(compound(Poisson(θ[2]), Poisson(1.0)), Poisson(θ[2]))
+            nested = compound(
+                compound(Poisson(θ[2]), Poisson(1.0)), Poisson(θ[2])
+            )
             sum(ks) do k
                 cdf(b, k) + logcdf(nb, k) + ccdf(g, k) + logccdf(b, k) +
                     pdf(nb, k) + cdf(nested, k)
@@ -830,7 +833,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, obs) -> sum(
             x -> cdf(
                 convolved(
-                    Uniform(0.0, 1.0), convolved(Gamma(2.0, 1.0), LogNormal(θ[1], 0.4))
+                    Uniform(0.0, 1.0),
+                    convolved(Gamma(2.0, 1.0), LogNormal(θ[1], 0.4))
                 ), x
             ), obs
         ),
@@ -854,14 +858,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # The mgf of a sum with a LogNormal component, integrated numerically.
     _push!(
         "Convolved Gamma+LogNormal mgf",
-        (θ, obs) -> sum(t -> mgf(convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4)), t), -obs ./ 10),
+        (θ, obs) -> sum(
+            t -> mgf(convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4)), t),
+            -obs ./ 10
+        ),
         [2.0, 1.0], (Constant(obs),)
     )
 
     # A mixed Poisson law: the mass function integrates the rate law.
     _push!(
         "Mixed Poisson LogNormal law logpdf",
-        (θ, ks) -> sum(k -> logpdf(mixed(Poisson, LogNormal(θ[1], θ[2])), k), ks),
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(Poisson, LogNormal(θ[1], θ[2])), k), ks
+        ),
         [0.5, 0.6], (Constant(obs_discrete),)
     )
 
@@ -872,7 +881,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Convolved Gamma+LogNormal solver payload held in the law",
         (θ, obs, method) -> sum(
             x -> logpdf(
-                convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4); method = method), x
+                convolved(
+                    Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4); method = method
+                ),
+                x
             ), obs
         ),
         [2.0, 1.0],
@@ -887,8 +899,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         (θ, obs) -> sum(
             x -> cdf(
                 convolved(
-                    truncated_ad_safe(Exponential(θ[1]); lower = 0.0, upper = 6.0),
-                    truncated_ad_safe(LogNormal(θ[2], 0.4); lower = 0.5, upper = Inf)
+                    truncated_ad_safe(
+                        Exponential(θ[1]); lower = 0.0, upper = 6.0
+                    ),
+                    truncated_ad_safe(
+                        LogNormal(θ[2], 0.4); lower = 0.5, upper = Inf
+                    )
                 ), x
             ), obs
         ),
@@ -901,7 +917,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Convolved strict Gamma+Uniform cdf",
         (θ, obs) -> sum(
             x -> cdf(
-                convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0); strict = true), x
+                convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0); strict = true),
+                x
             ), obs
         ),
         [2.0, 1.0], (Constant(obs),)

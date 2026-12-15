@@ -92,7 +92,8 @@ _duck_component_support(::Type) = Continuous
 # combination continuous.
 _combine_support(::Type{Discrete}, ::Type{Discrete}) = Discrete
 function _combine_support(
-        ::Type{<:Distributions.ValueSupport}, ::Type{<:Distributions.ValueSupport}
+        ::Type{<:Distributions.ValueSupport},
+        ::Type{<:Distributions.ValueSupport},
     )
     return Continuous
 end
@@ -209,7 +210,8 @@ end
 # is not evaluating the quantity, and every quantity is analytic
 # together (a genuine `Distributions.jl` object answers all of them), so
 # one check covers `pdf`/`cdf`/... alike. `Convolved` overrides this
-# with a per-type answer instead (solver_dispatch.jl): its pair-specific closed forms (e.g. the
+# with a per-type answer instead (solver_dispatch.jl): its pair-specific closed
+# forms (e.g. the
 # Gamma+Uniform uniform-window forms) are NOT `_maybe_analytic`-visible
 # (they compute a quantity directly, with no analytic distribution
 # object behind them), so it needs a per-quantity answer this generic
@@ -465,8 +467,10 @@ function _check_strict(d::AbstractConvolvedDistribution, strict::Bool)
     throw(
         ArgumentError(
             "$(nameof(typeof(d)))(...; strict = true) requires an exact " *
-                "route (a closed form or the exact discrete fold), but no exact " *
-                "route exists for components $(_family_names(d)); pass strict " *
+                "route (a closed form or the exact discrete fold), but no " *
+                "exact " *
+                "route exists for components $(_family_names(d)); pass " *
+                "strict " *
                 "= false to allow quadrature"
         )
     )
@@ -516,7 +520,8 @@ function _check_atoms_visible(d::AbstractConvolvedDistribution)
     throw(
         ArgumentError(
             "$(nameof(typeof(d))) of components $(_family_names(d)) would " *
-                "evaluate by quadrature, which cannot see the point masses of " *
+                "evaluate by quadrature, which cannot see the point masses " *
+                "of " *
                 "the discrete component(s) $atoms and would return a density " *
                 "of zero everywhere; use integer-lattice discrete components " *
                 "(`Base.eltype <: Integer`) for the exact lattice fold, or " *
@@ -540,7 +545,9 @@ end
 # discrete leaf, and no exact fold (lattice or mixed) takes the residual
 # instead. `_exact_fold_route` is per member: `Convolved`, `Difference`
 # and `Product` have the folds, `Ratio` has none.
-function _quadrature_over_atoms(d::AbstractConvolvedDistribution, residual::Tuple)
+function _quadrature_over_atoms(
+        d::AbstractConvolvedDistribution, residual::Tuple
+    )
     length(residual) <= 1 && return false
     any(_is_discrete_leaf, residual) || return false
     return !_exact_fold_route(d, residual)
@@ -551,7 +558,8 @@ end
 # integer-lattice side, both sides genuine `UnivariateDistribution`s
 # (the `_Mixedable*` aliases' own bound).
 function _exact_fold_route(::AbstractConvolvedDistribution, residual::Tuple)
-    all(c -> _component_support(typeof(c)) === Discrete, residual) && return true
+    all(c -> _component_support(typeof(c)) === Discrete, residual) &&
+        return true
     length(residual) == 2 || return false
     all(c -> c isa UnivariateDistribution, residual) || return false
     return _mixed_slot(

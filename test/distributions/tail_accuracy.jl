@@ -32,9 +32,11 @@
     # Survival functions in `BigFloat`.
     gamma2(θ) = t -> (u = t / BigFloat(θ); exp(-u) * (1 + u))
     gamma3(θ) = t -> (u = t / BigFloat(θ); exp(-u) * (1 + u + u^2 / 2))
-    weibull(k, λ) = t -> t <= 0 ? BigFloat(1) : exp(-(t / BigFloat(λ))^BigFloat(k))
+    weibull(k, λ) =
+        t -> t <= 0 ? BigFloat(1) : exp(-(t / BigFloat(λ))^BigFloat(k))
     function lognormal(μ, σ)
-        return t -> erfc((log(t) - BigFloat(μ)) / (BigFloat(σ) * sqrt(BigFloat(2)))) / 2
+        return t ->
+        erfc((log(t) - BigFloat(μ)) / (BigFloat(σ) * sqrt(BigFloat(2)))) / 2
     end
 
     # log P(A + U(0, w) > x) = log of the survival averaged over the window.
@@ -48,13 +50,21 @@ end
 
     cases = (
         ("Gamma", Gamma(2.0, 1.5), gamma2(1.5), 2.0, (60.0, 80.0, 150.0)),
-        ("Weibull", Weibull(1.5, 3.0), weibull(1.5, 3.0), 1.0, (20.0, 35.0, 40.0)),
-        ("LogNormal", LogNormal(1.0, 0.75), lognormal(1.0, 0.75), 1.0, (100.0, 300.0, 1000.0)),
+        (
+            "Weibull", Weibull(1.5, 3.0), weibull(1.5, 3.0), 1.0,
+            (20.0, 35.0, 40.0),
+        ),
+        (
+            "LogNormal", LogNormal(1.0, 0.75), lognormal(1.0, 0.75), 1.0,
+            (100.0, 300.0, 1000.0),
+        ),
     )
     for (name, component, survival, w, xs) in cases, x in xs
         reference = log_window_survival(survival, w, x)
         analytic = convolved(component, Uniform(0.0, w))
-        numeric = convolved(component, Uniform(0.0, w); method = NumericSolver())
+        numeric = convolved(
+            component, Uniform(0.0, w); method = NumericSolver()
+        )
         @test isfinite(logccdf(analytic, x))
         @test logccdf(analytic, x) ≈ reference rtol = 1.0e-9
         @test logccdf(numeric, x) ≈ reference rtol = 1.0e-9
@@ -65,12 +75,16 @@ end
 @testitem "Numeric logccdf of a two-component sum stays accurate in the upper tail" setup = [BigFloatTail] begin
     using Test
 
-    numeric = convolved(Gamma(2.0, 1.5), Gamma(3.0, 1.0); method = NumericSolver())
+    numeric = convolved(
+        Gamma(2.0, 1.5), Gamma(3.0, 1.0); method = NumericSolver()
+    )
     for x in (20.0, 40.0, 80.0, 120.0)
         density(t) = (t / BigFloat(1.5)^2) * exp(-t / BigFloat(1.5))
         reference = Float64(
             log(
-                big_integral(t -> density(t) * gamma3(1.0)(x - t), 0, x; panels = 800) +
+                big_integral(
+                    t -> density(t) * gamma3(1.0)(x - t), 0, x; panels = 800
+                ) +
                     gamma2(1.5)(BigFloat(x))
             )
         )

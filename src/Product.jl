@@ -156,14 +156,17 @@ function _check_mixed_atom_at_zero(
         x,
         y,
     )
-    slot = _mixed_slot(_component_support(typeof(x)), _component_support(typeof(y)))
+    slot = _mixed_slot(
+        _component_support(typeof(x)), _component_support(typeof(y))
+    )
     discrete_comp = _mixed_discrete_component(slot, x, y)
     discrete_comp === nothing && return nothing
     mass_at_zero = Float64(primal(pdf_ad_safe(discrete_comp, 0)))
     mass_at_zero > 0 &&
         throw(
         ArgumentError(
-            "product(...) of a discrete component ($(nameof(typeof(discrete_comp)))) " *
+            "product(...) of a discrete component " *
+                "($(nameof(typeof(discrete_comp)))) " *
                 "with mass at 0 and a continuous component puts an atom at " *
                 "0 in the product -- a mixed measure `pdf` cannot represent. " *
                 "Exclude the mass at 0 from the discrete component (e.g. a " *
@@ -298,7 +301,7 @@ function _product_repeat_build(d::UnivariateDistribution, ::Val{K}) where {K}
     return product(_product_repeat_build(d, Val(K - 1)), d)
 end
 
-@doc "
+@doc raw"""
 
     product(d::UnivariateDistribution, k::Integer)
     product(d::UnivariateDistribution, k::Val)
@@ -348,7 +351,7 @@ Parameters:
 # See also
 - [`Product`](@ref): The distribution type
 - [`convolved`](@ref): The repeated sum, `convolved(d, k)`
-"
+"""
 function product(d::UnivariateDistribution, k::Integer)
     return _repeat_combination(product_power, _product_repeat_build, d, k)
 end
@@ -619,7 +622,8 @@ end
 function _product_numeric_cdf_impl(d::Product, z::Real)
     isnan(z) && return convert(_quad_float(typeof(z)), NaN)
     z <= minimum(d) && return zero(_quad_float(typeof(z)))
-    z >= maximum(d) && return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
+    z >= maximum(d) &&
+        return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
 
     lower, upper = _product_cdf_window(d, z)
     base = cdf_ad_safe(d.y, upper)
@@ -680,7 +684,8 @@ end
 function _product_lattice_cdf(d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
 
     zi = floor(Int, Float64(primal(z)))
     ymax = maximum(d.y)
@@ -760,7 +765,8 @@ _product_mixed_pdf(::Nothing, d::Product, z::Real) = _product_numeric_pdf(d, z)
 function _product_mixed_cdf(::Val{1}, d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     D = d.x
     t0, t1 = _mixed_positive_window(D)
     t1 < t0 && return zero(float(typeof(z)))
@@ -772,7 +778,8 @@ end
 function _product_mixed_cdf(::Val{2}, d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return _occ_as(float(typeof(z)), occurrence_probability(d))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     D = d.y
     t0, t1 = _mixed_positive_window(D)
     t1 < t0 && return zero(float(typeof(z)))

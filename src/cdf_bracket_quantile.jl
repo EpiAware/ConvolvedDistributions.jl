@@ -58,7 +58,9 @@ q ≈ quantile(Gamma(2.0, 1.5), 0.5)
 true
 ```
 """
-function cdf_bracket_quantile(dist, p::Real; maxexpand::Int = 1024, niter::Int = 60)
+function cdf_bracket_quantile(
+        dist, p::Real; maxexpand::Int = 1024, niter::Int = 60
+    )
     zero(p) <= p <= one(p) ||
         throw(DomainError(p, "`p` must lie in [0, 1]."))
     lo = _support_bound(minimum, dist, -Inf)

@@ -11,7 +11,9 @@
         ratio(g, g3; method = NumericSolver()),
     )
     ds64 = (
-        convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.5); method = NumericSolver()),
+        convolved(
+            Gamma(2.0, 1.0), LogNormal(0.5, 0.5); method = NumericSolver()
+        ),
         difference(Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = NumericSolver()),
         product(Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = NumericSolver()),
         ratio(Gamma(2.0, 1.0), Gamma(3.0, 1.0); method = NumericSolver()),
@@ -28,7 +30,9 @@ end
 @testitem "NumericSolver keeps Float64 and widens mixed Float32/Float64 to Float64" begin
     using Distributions, Test
 
-    d64 = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.5); method = NumericSolver())
+    d64 = convolved(
+        Gamma(2.0, 1.0), LogNormal(0.5, 0.5); method = NumericSolver()
+    )
     @test cdf(d64, 2.0) isa Float64
     @test cdf(d64, 2.0f0) isa Float64
 
@@ -140,21 +144,26 @@ end
         rate::T
     end
     Distributions.params(d::DE) = (d.rate,)
-    Distributions.cdf(d::DE, x::Real) = x <= 0 ? zero(x / 1) : -expm1(-d.rate * x)
+    Distributions.cdf(d::DE, x::Real) =
+        x <= 0 ? zero(x / 1) : -expm1(-d.rate * x)
     Distributions.logcdf(d::DE, x::Real) = log(cdf(d, x))
     Distributions.ccdf(d::DE, x::Real) = x <= 0 ? one(x / 1) : exp(-d.rate * x)
     Distributions.logccdf(d::DE, x::Real) = log(ccdf(d, x))
-    Distributions.pdf(d::DE, x::Real) = x < 0 ? zero(x / 1) : d.rate * exp(-d.rate * x)
+    Distributions.pdf(d::DE, x::Real) =
+        x < 0 ? zero(x / 1) : d.rate * exp(-d.rate * x)
     Distributions.logpdf(d::DE, x::Real) = log(pdf(d, x))
     Base.minimum(::DE) = 0.0
     Base.maximum(::DE) = Inf
 
     for p in (0.01, 0.5, 0.99)
-        @test _window_quantile(DE(0.5), p) ≈ quantile(Exponential(2.0), p) rtol = 1.0e-8
+        @test _window_quantile(DE(0.5), p) ≈
+            quantile(Exponential(2.0), p) rtol = 1.0e-8
     end
 
     d = convolved(Uniform(0.0, 1.0), DE(0.5); method = NumericSolver())
-    ref = convolved(Uniform(0.0, 1.0), Exponential(2.0); method = NumericSolver())
+    ref = convolved(
+        Uniform(0.0, 1.0), Exponential(2.0); method = NumericSolver()
+    )
     for x in (0.5, 1.5, 4.0)
         @test cdf(d, x) ≈ cdf(ref, x) rtol = 1.0e-6
     end
@@ -170,7 +179,8 @@ end
     Distributions.params(d::QuantileOnly) = (d.rate,)
     Distributions.quantile(d::QuantileOnly, p::Real) = -log1p(-p) / d.rate
 
-    @test _window_quantile(QuantileOnly(0.5), 0.9) ≈ quantile(Exponential(2.0), 0.9)
+    @test _window_quantile(QuantileOnly(0.5), 0.9) ≈
+        quantile(Exponential(2.0), 0.9)
 
     # No `params` either: the duck type is used directly.
     struct BareQuantile end
