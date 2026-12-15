@@ -860,7 +860,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # A mixed Poisson law: the mass function integrates the rate law.
     _push!(
-        "MixedPoisson LogNormal rate logpdf",
+        "Mixed Poisson LogNormal law logpdf",
         (θ, ks) -> sum(k -> logpdf(mixed(Poisson, LogNormal(θ[1], θ[2])), k), ks),
         [0.5, 0.6], (Constant(obs_discrete),)
     )
