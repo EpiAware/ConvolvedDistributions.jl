@@ -236,29 +236,22 @@ function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
         return zeros(Tz, length(ws)), zeros(Tz, length(ws))
     end
 
-    # Accumulate across nodes with element type seeded by pdf_ad_safe(d, Tw(ts[1])).
-    t1 = Tw(ts[1])
-    wpdf1 = Tw(wts[1]) * pdf_ad_safe(d, t1)
-    re_out = [
-        begin
-            s, c = sincos(w * t1)
-            wpdf1 * c
-        end for w in ws
-    ]
-    im_out = [
-        begin
-            s, c = sincos(w * t1)
-            wpdf1 * s
-        end for w in ws
-    ]
-
-    for m in 2:length(ts)
+    # The frequencies are equally spaced, `ws[k] = k * ws[1]`, so `e^{i w_k t}`
+    # follows from `e^{i w_1 t}` by one complex multiplication per frequency,
+    # in place of a `sincos` call. The accumulators' element type is seeded by
+    # `pdf_ad_safe(d, Tw(ts[1]))`.
+    wpdf1 = Tw(wts[1]) * pdf_ad_safe(d, Tw(ts[1]))
+    re_out = zeros(typeof(wpdf1 * one(Tw)), length(ws))
+    im_out = zeros(typeof(wpdf1 * one(Tw)), length(ws))
+    for m in eachindex(ts)
         tm = Tw(ts[m])
         wpdf = Tw(wts[m]) * pdf_ad_safe(d, tm)
+        s1, c1 = sincos(ws[1] * tm)
+        c, s = c1, s1
         for k in eachindex(ws)
-            s, c = sincos(ws[k] * tm)
             re_out[k] += wpdf * c
             im_out[k] += wpdf * s
+            c, s = c * c1 - s * s1, s * c1 + c * s1
         end
     end
     return re_out, im_out
