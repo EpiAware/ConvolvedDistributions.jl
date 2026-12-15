@@ -7,6 +7,12 @@
 
 const _FOURIER_TAIL = 1.0e-12
 
+# Phase `wmax * span / nsub` (radians) that one sub-panel of the leaf
+# characteristic function quadrature may cover. The 16-node rule stays accurate
+# to about 1e-11 up to 24 radians and fails by 48, so 12 keeps a factor of two
+# below the last safe value.
+const _CF_RADIANS_PER_SUBPANEL = 12.0
+
 # ---------------------------------------------------------------------------
 # Finite-variance & Fourier applicability traits
 # ---------------------------------------------------------------------------
@@ -219,7 +225,7 @@ function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
         phi = breaks[i + 1]
         span = phi - plo
         span <= 0.0 && continue
-        nsub = max(1, min(64, ceil(Int, (wmax * span) / 4.0)))
+        nsub = max(1, min(64, ceil(Int, (wmax * span) / _CF_RADIANS_PER_SUBPANEL)))
         sub_w = span / nsub
         half = 0.5 * sub_w
         for sub in 0:(nsub - 1)

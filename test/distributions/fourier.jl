@@ -195,11 +195,9 @@ end
         gl_integrate
     using Distributions
 
-    leaf = LogNormal(0.5, 0.4)
     rule = _rule(GaussLegendre(; n = 64))
-    edges = range(0.0, quantile(leaf, 1 - 1.0e-12); length = 401)
     # Direct sum of the characteristic function at one frequency.
-    function direct(w)
+    function direct(leaf, edges, w)
         re = sum(1:(length(edges) - 1)) do i
             gl_integrate(t -> pdf(leaf, t) * cos(w * t), edges[i], edges[i + 1], rule)
         end
@@ -209,14 +207,18 @@ end
         return re, im
     end
 
-    # Equally spaced frequencies, as the Fourier route builds them.
-    for n in (64, 512, 2048)
-        ws = [k * pi / 40 for k in 1:(n - 1)]
-        re, im = _leaf_cf_grid(leaf, ws)
-        for k in (1, n ÷ 2, n - 1)
-            re_ref, im_ref = direct(ws[k])
-            @test re[k] ≈ re_ref atol = 1.0e-8
-            @test im[k] ≈ im_ref atol = 1.0e-8
+    # Equally spaced frequencies, as the Fourier route builds them, for a
+    # narrow leaf and a wide one that stresses the sub-panel phase limit.
+    for leaf in (LogNormal(0.5, 0.4), LogNormal(1.0, 0.9))
+        edges = range(0.0, quantile(leaf, 1 - 1.0e-12); length = 401)
+        for n in (64, 512, 2048)
+            ws = [k * pi / 40 for k in 1:(n - 1)]
+            re, im = _leaf_cf_grid(leaf, ws)
+            for k in (1, n ÷ 2, n - 1)
+                re_ref, im_ref = direct(leaf, edges, ws[k])
+                @test re[k] ≈ re_ref atol = 1.0e-8
+                @test im[k] ≈ im_ref atol = 1.0e-8
+            end
         end
     end
 end
