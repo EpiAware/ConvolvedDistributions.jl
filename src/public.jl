@@ -7,7 +7,7 @@
 # exported `Product`; construct via the exported `product` verb. `Ratio` is
 # exported directly (`Distributions` exports no `Ratio`), so it needs no
 # `public` declaration here; `Compound` is exported for the same reason.
-public Convolved, Product, AbstractConvolvedDistribution, MixedPoisson
+public Convolved, Product, AbstractConvolvedDistribution, Mixed
 
 # Interface-contract verifiers (`TestUtils.test_convolved_interface`,
 # `TestUtils.test_abstract_membership`) for downstream family members.
