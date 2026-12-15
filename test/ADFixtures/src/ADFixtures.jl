@@ -33,6 +33,7 @@ using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
 using Integrals: QuadGKJL
+using EpiAwareADTools: truncated_ad_safe
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
@@ -869,6 +870,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.0],
         (Constant(obs), Constant(NumericSolver(GaussLegendre(; n = 8))))
+    )
+
+    # Truncated components built with `truncated_ad_safe`: an exponential
+    # truncated from zero and a lognormal with no upper bound. Distributions'
+    # `truncated` gives `NaN` ForwardDiff gradients for both.
+    _push!(
+        "Convolved truncated_ad_safe Exponential+LogNormal cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(
+                    truncated_ad_safe(Exponential(θ[1]); lower = 0.0, upper = 6.0),
+                    truncated_ad_safe(LogNormal(θ[2], 0.4); lower = 0.5, upper = Inf)
+                ), x
+            ), obs
+        ),
+        [1.5, 0.3], (Constant(obs),)
     )
 
     # pgf primitive: the closed-form Poisson pgf differentiated
