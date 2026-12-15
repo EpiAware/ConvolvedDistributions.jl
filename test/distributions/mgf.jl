@@ -16,7 +16,8 @@
     ln = LogNormal(1.6, 0.5)
     for t in (-2.0, -0.1, -0.01)
         ref = integrate(QuadGKJL(), x -> exp(t * x) * pdf(ln, x), 0.0, Inf)
-        @test mgf(convolved(Gamma(2.5, 2.0), ln), t) ≈ mgf(Gamma(2.5, 2.0), t) * ref atol = 1.0e-10
+        @test mgf(convolved(Gamma(2.5, 2.0), ln), t) ≈
+            mgf(Gamma(2.5, 2.0), t) * ref atol = 1.0e-10
     end
     @test mgf(convolved(ln, ln), 0.0) ≈ 1.0 atol = 1.0e-10
 
@@ -25,7 +26,9 @@
 
     # Count laws go through their pgf.
     dc = convolved(Poisson(2.0), NegativeBinomial(3.0, 0.4))
-    @test mgf(dc, -0.2) ≈ mgf(Poisson(2.0), -0.2) * mgf(NegativeBinomial(3.0, 0.4), -0.2) atol = 1.0e-14
+    @test mgf(dc, -0.2) ≈
+        mgf(Poisson(2.0), -0.2) * mgf(NegativeBinomial(3.0, 0.4), -0.2) atol =
+        1.0e-14
 end
 
 @testitem "mgf of a difference and of a compound sum" begin
@@ -45,10 +48,12 @@ end
 
     # Poisson(λ) many Exponential: exp(λ (M - 1)).
     dp = compound(Poisson(2.0), Exponential(1.0))
-    @test mgf(dp, -0.5) ≈ exp(2.0 * (mgf(Exponential(1.0), -0.5) - 1)) atol = 1.0e-14
+    @test mgf(dp, -0.5) ≈
+        exp(2.0 * (mgf(Exponential(1.0), -0.5) - 1)) atol = 1.0e-14
     # Poisson(λ) many Gamma(a, θ): exp(λ (M - 1)), with M the Gamma mgf.
     dg2 = compound(Poisson(1.5), Gamma(2.0, 0.5))
-    @test mgf(dg2, -0.3) ≈ exp(1.5 * (mgf(Gamma(2.0, 0.5), -0.3) - 1)) atol = 1.0e-14
+    @test mgf(dg2, -0.3) ≈
+        exp(1.5 * (mgf(Gamma(2.0, 0.5), -0.3) - 1)) atol = 1.0e-14
 end
 
 @testitem "mgf gradient matches finite differences" begin

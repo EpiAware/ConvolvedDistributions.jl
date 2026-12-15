@@ -28,10 +28,12 @@
     # An exponential edge makes the same kind of kink.
     e = Exponential(1.0)
     ln = LogNormal(0.5, 0.4)
-    @test cdf(numeric((u, e, ln)), 3.0) ≈ cdf(numeric((ln, u, e)), 3.0) atol = 1.0e-11
+    @test cdf(numeric((u, e, ln)), 3.0) ≈
+        cdf(numeric((ln, u, e)), 3.0) atol = 1.0e-11
 
     # The gradient agrees with finite differences of the same function.
     f(θ) = cdf(numeric((u, u, Gamma(θ, 1.0))), 3.0)
     h = 1.0e-5
-    @test ForwardDiff.derivative(f, 2.0) ≈ (f(2.0 + h) - f(2.0 - h)) / (2h) atol = 1.0e-9
+    @test ForwardDiff.derivative(f, 2.0) ≈
+        (f(2.0 + h) - f(2.0 - h)) / (2h) atol = 1.0e-9
 end

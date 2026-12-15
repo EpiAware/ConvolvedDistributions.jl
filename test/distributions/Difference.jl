@@ -7,7 +7,9 @@
     @test d.y == Normal(2.0, 1.0)
     @test d.method isa AnalyticalSolver
 
-    dn = difference(Gamma(2.0, 1.0), LogNormal(0.5, 0.4); method = NumericSolver())
+    dn = difference(
+        Gamma(2.0, 1.0), LogNormal(0.5, 0.4); method = NumericSolver()
+    )
     @test dn.method isa NumericSolver
 end
 

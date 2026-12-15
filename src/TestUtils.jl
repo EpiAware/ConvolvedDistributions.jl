@@ -1,4 +1,4 @@
-"""
+@doc """
     ConvolvedDistributions.TestUtils
 
 Interface-contract verifiers for the package's abstract family.

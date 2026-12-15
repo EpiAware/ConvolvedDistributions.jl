@@ -11,7 +11,10 @@
 
 # The mgf of one component: its own `Distributions.mgf` where it has one, the
 # pgf at `exp(t)` for a count law, and quadrature otherwise.
-_mgf(c, t::Real) = applicable(Distributions.mgf, c, t) ? Distributions.mgf(c, t) : _mgf_fallback(c, t)
+function _mgf(c, t::Real)
+    return applicable(Distributions.mgf, c, t) ? Distributions.mgf(c, t) :
+        _mgf_fallback(c, t)
+end
 
 _mgf_fallback(c::DiscreteUnivariateDistribution, t::Real) = pgf(c, exp(t))
 
@@ -22,9 +25,10 @@ function _mgf_fallback(c::UnivariateDistribution, t::Real)
     if !((t <= 0 && isfinite(minimum(c))) || (t >= 0 && isfinite(maximum(c))))
         throw(
             ArgumentError(
-                "mgf($(typeof(c)), $t) has no closed form in Distributions.jl " *
-                    "and its quadrature is only taken where it converges: " *
-                    "t <= 0 for a law bounded below, t >= 0 for one bounded above"
+                "mgf($(typeof(c)), $t) has no closed form in " *
+                    "Distributions.jl and its quadrature is only taken where " *
+                    "it converges: t <= 0 for a law bounded below, t >= 0 " *
+                    "for one bounded above"
             )
         )
     end

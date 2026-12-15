@@ -33,7 +33,8 @@ public GaussLegendre, integrate, gl_integrate, is_default_payload
 
 # Solver-method dispatch: the per-quantity multiple-dispatch
 # extension points a downstream package (or this one) adds an analytic
-# pair method to (on a tuple-typed `components` argument), plus the shared uniform-window CDF arithmetic a new
+# pair method to (on a tuple-typed `components` argument), plus the shared
+# uniform-window CDF arithmetic a new
 # distribution family plugs its `partial_expectation` into.
 public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
     convolved_pdf, convolved_logpdf, convolved_quantile,

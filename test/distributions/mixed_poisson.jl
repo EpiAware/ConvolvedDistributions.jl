@@ -11,7 +11,8 @@
     @test mean(d) ≈ mean(ref)
     @test var(d) ≈ var(ref)
     for s in (-0.5, 0.0, 0.3, 1.0)
-        @test ConvolvedDistributions.pgf(d, s) ≈ ConvolvedDistributions.pgf(ref, s) atol = 1.0e-12
+        @test ConvolvedDistributions.pgf(d, s) ≈
+            ConvolvedDistributions.pgf(ref, s) atol = 1.0e-12
     end
 end
 
@@ -37,7 +38,8 @@ end
 
         # pgf by series, where the rate's mgf is finite.
         s = 0.4
-        @test ConvolvedDistributions.pgf(d, s) ≈ sum(masses[k + 1] * s^k for k in 0:400) atol = 1.0e-6
+        @test ConvolvedDistributions.pgf(d, s) ≈
+            sum(masses[k + 1] * s^k for k in 0:400) atol = 1.0e-6
 
         # Sampling draws the rate, then the count.
         rng = Xoshiro(1)
@@ -58,7 +60,8 @@ end
 
     f(μ) = logpdf(mixed(Poisson, LogNormal(μ, 0.6)), 3)
     h = 1.0e-5
-    @test ForwardDiff.derivative(f, 0.5) ≈ (f(0.5 + h) - f(0.5 - h)) / (2h) atol = 1.0e-8
+    @test ForwardDiff.derivative(f, 0.5) ≈
+        (f(0.5 + h) - f(0.5 - h)) / (2h) atol = 1.0e-8
 end
 
 @testitem "mixed names the count family and the mixing law" begin

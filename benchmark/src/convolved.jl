@@ -41,8 +41,10 @@ SUITE["Convolved"]["numeric"]["construction"] = @benchmarkable convolved(
 # and construction should be a field copy (no closed-form lookup).
 const CONVOLVED_WINDOW = convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0))
 SUITE["Convolved"]["uniform window"] = BenchmarkGroup()
-SUITE["Convolved"]["uniform window"]["cdf scalar"] = @benchmarkable cdf($CONVOLVED_WINDOW, 1.5)
-SUITE["Convolved"]["uniform window"]["logpdf scalar"] = @benchmarkable logpdf($CONVOLVED_WINDOW, 1.5)
+SUITE["Convolved"]["uniform window"]["cdf scalar"] =
+    @benchmarkable cdf($CONVOLVED_WINDOW, 1.5)
+SUITE["Convolved"]["uniform window"]["logpdf scalar"] =
+    @benchmarkable logpdf($CONVOLVED_WINDOW, 1.5)
 SUITE["Convolved"]["uniform window"]["construction"] = @benchmarkable convolved(
     Gamma(2.0, 1.5), Uniform(0.0, 1.0)
 )

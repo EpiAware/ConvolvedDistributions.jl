@@ -263,7 +263,7 @@ function _convolved_repeat_build(d::UnivariateDistribution, ::Val{K}) where {K}
     return convolved(ntuple(_ -> d, Val(K)))
 end
 
-@doc "
+@doc raw"""
 
     convolved(d::UnivariateDistribution, k::Integer)
     convolved(d::UnivariateDistribution, k::Val)
@@ -314,7 +314,7 @@ Parameters:
 # See also
 - [`Convolved`](@ref): The distribution type
 - [`convolved`](@ref): The explicit n-ary constructor
-"
+"""
 function convolved(d::UnivariateDistribution, k::Integer)
     return _repeat_combination(
         convolve_power, _convolved_repeat_build, d, k
@@ -333,7 +333,7 @@ end
 
 params(d::Convolved) = map(params, d.components)
 
-"""
+@doc """
     components(d::Convolved)
 
 The independent delay distributions whose sum `d` represents, returned as the
@@ -638,7 +638,8 @@ function _mixed_discrete_window(D::UnivariateDistribution)
     return lo, hi
 end
 
-# Interior panel breaks for the quantile-panelled quadrature: the integration component's `_PANEL_PROBS` quantiles that fall
+# Interior panel breaks for the quantile-panelled quadrature: the integration
+# component's `_PANEL_PROBS` quantiles that fall
 # strictly inside the primal window `(lo, hi)`, in increasing order
 # (quantiles are monotone in `p`). Like the window clamp above, the
 # breaks are quadrature hyperparameters — just *where* to split — so
@@ -759,7 +760,8 @@ _rest_distribution(c::Tuple) = Convolved(c)
 # them. A single component's edges sit on the integration window ends, so only
 # a sum of two or more can put one inside the window. `nothing` means smooth.
 _singular_points(::Any) = nothing
-_singular_points(d::Uniform) = (Float64(primal(minimum(d))), Float64(primal(maximum(d))))
+_singular_points(d::Uniform) =
+    (Float64(primal(minimum(d))), Float64(primal(maximum(d))))
 _singular_points(::Exponential) = (0.0,)
 function _singular_points(d::Convolved)
     pts = map(_singular_points, d.components)
@@ -822,9 +824,11 @@ _max2(a, b) = ((pa, pb) = promote(a, b); pa > pb ? pa : pb)
 # combination's reported exactness cannot drift from the route actually
 # executed.
 _convolved_pdf_route(d::Convolved, x::Real) = _convolved_numeric_pdf(d, x)
-_convolved_pdf_route(d::_DiscreteConvolved, x::Real) = _convolved_lattice_pdf(d, x)
+_convolved_pdf_route(d::_DiscreteConvolved, x::Real) =
+    _convolved_lattice_pdf(d, x)
 _convolved_cdf_route(d::Convolved, x::Real) = _convolved_numeric_cdf(d, x)
-_convolved_cdf_route(d::_DiscreteConvolved, x::Real) = _convolved_lattice_cdf(d, x)
+_convolved_cdf_route(d::_DiscreteConvolved, x::Real) =
+    _convolved_lattice_cdf(d, x)
 
 # Mixed discrete/continuous route: `_convolved_mixed_pdf`/
 # `_convolved_mixed_cdf` (defined below, after the exact discrete
@@ -869,10 +873,14 @@ function _convolved_pdf_route(d::_MixedableConvolved, x::AbstractVector{<:Real})
     )
     return _convolved_mixed_pdf_batched(slot, d, x)
 end
-function _convolved_mixed_pdf_batched(::Nothing, d::Convolved, x::AbstractVector{<:Real})
+function _convolved_mixed_pdf_batched(
+        ::Nothing, d::Convolved, x::AbstractVector{<:Real}
+    )
     return _convolved_numeric_pdf_batched(d, x)
 end
-function _convolved_mixed_pdf_batched(slot, d::Convolved, x::AbstractVector{<:Real})
+function _convolved_mixed_pdf_batched(
+        slot, d::Convolved, x::AbstractVector{<:Real}
+    )
     return map(xi -> _convolved_mixed_pdf(slot, d, xi), x)
 end
 function _convolved_cdf_route(d::Convolved, x::AbstractVector{<:Real})
@@ -888,10 +896,14 @@ function _convolved_cdf_route(d::_MixedableConvolved, x::AbstractVector{<:Real})
     )
     return _convolved_mixed_cdf_batched(slot, d, x)
 end
-function _convolved_mixed_cdf_batched(::Nothing, d::Convolved, x::AbstractVector{<:Real})
+function _convolved_mixed_cdf_batched(
+        ::Nothing, d::Convolved, x::AbstractVector{<:Real}
+    )
     return _convolved_numeric_cdf_batched(d, x)
 end
-function _convolved_mixed_cdf_batched(slot, d::Convolved, x::AbstractVector{<:Real})
+function _convolved_mixed_cdf_batched(
+        slot, d::Convolved, x::AbstractVector{<:Real}
+    )
     return map(xi -> _convolved_mixed_cdf(slot, d, xi), x)
 end
 
@@ -1054,9 +1066,9 @@ function _convolved_quadrature_composite(
     Wc = _panel_weights(last_comp, bounds, wts, Tc)
 
     z = zero(kernel(rest, first(x) - Tc[1, 1]) * Wc[1, 1])
-    # A plain loop over a top-level helper, rather than a `map` closure over
-    # the grid arrays: the arrays then reach the helper as call arguments with
-    # their own activity, and no closure struct mixes constant and active memory.
+    # A plain loop over a top-level helper, rather than a `map` closure over the
+    # grid arrays: the arrays then reach the helper as call arguments with their
+    # own activity, and no closure struct mixes constant and active memory.
     out = Vector{typeof(z)}(undef, length(x))
     for j in eachindex(x)
         out[j] = _composite_point(
@@ -1070,7 +1082,8 @@ end
 # One point's share of the batched composite quadrature (see
 # `_convolved_quadrature_composite`).
 function _composite_point(
-        kernel::F, rest, last_comp, xj, wl, wu, bounds::Vector{Float64}, Tc, Wc, z
+        kernel::F, rest, last_comp, xj, wl, wu, bounds::Vector{Float64},
+        Tc, Wc, z
     ) where {F}
     wu > wl || return z
     np = size(Tc, 1)
@@ -1114,7 +1127,8 @@ end
 function _convolved_numeric_cdf_impl(d::Convolved, x::Real)
     isnan(x) && return convert(_quad_float(typeof(x)), NaN)
     x <= minimum(d) && return zero(_quad_float(typeof(x)))
-    x >= maximum(d) && return _occ_as(_quad_float(typeof(x)), occurrence_probability(d))
+    x >= maximum(d) &&
+        return _occ_as(_quad_float(typeof(x)), occurrence_probability(d))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
@@ -1223,7 +1237,8 @@ end
 function _convolved_lattice_cdf(d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
+    x >= maximum(d) &&
+        return _occ_as(float(typeof(x)), occurrence_probability(d))
 
     last_comp = d.components[end]
     rest = _rest_distribution(d.components[1:(end - 1)])
@@ -1334,12 +1349,14 @@ function _convolved_mixed_pdf(::Val{2}, d::Convolved, x::Real)
         k -> pdf_ad_safe(D, k) * pdf_ad_safe(C, x - k), t0, t1
     )
 end
-_convolved_mixed_pdf(::Nothing, d::Convolved, x::Real) = _convolved_numeric_pdf(d, x)
+_convolved_mixed_pdf(::Nothing, d::Convolved, x::Real) =
+    _convolved_numeric_pdf(d, x)
 
 function _convolved_mixed_cdf(::Val{1}, d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
+    x >= maximum(d) &&
+        return _occ_as(float(typeof(x)), occurrence_probability(d))
     D, C = d.components
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     t1 < t0 && return zero(float(typeof(x)))
@@ -1351,7 +1368,8 @@ end
 function _convolved_mixed_cdf(::Val{2}, d::Convolved, x::Real)
     isnan(x) && return convert(float(typeof(x)), NaN)
     x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) && return _occ_as(float(typeof(x)), occurrence_probability(d))
+    x >= maximum(d) &&
+        return _occ_as(float(typeof(x)), occurrence_probability(d))
     C, D = d.components
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     t1 < t0 && return zero(float(typeof(x)))
@@ -1360,7 +1378,8 @@ function _convolved_mixed_cdf(::Val{2}, d::Convolved, x::Real)
     )
     return clamp(result, zero(result), one(result))
 end
-_convolved_mixed_cdf(::Nothing, d::Convolved, x::Real) = _convolved_numeric_cdf(d, x)
+_convolved_mixed_cdf(::Nothing, d::Convolved, x::Real) =
+    _convolved_numeric_cdf(d, x)
 
 # ---------------------------------------------------------------------------
 # Single-component fix: `Convolved((X,); method = NumericSolver())`

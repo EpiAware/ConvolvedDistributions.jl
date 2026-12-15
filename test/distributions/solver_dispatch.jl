@@ -238,7 +238,9 @@ end
         _more_specific_pair_method, convolved_pdf, Convolved
     using Distributions
 
-    struct _WorldInvalidationProbe <: Distributions.ContinuousUnivariateDistribution end
+    struct _WorldInvalidationProbe <:
+        Distributions.ContinuousUnivariateDistribution
+    end
 
     m = AnalyticalSolver()
     before = _more_specific_pair_method(
@@ -761,7 +763,9 @@ end
 
     called = Ref(false)
     override = Normal(0.0, 2.0)
-    function ConvolvedDistributions.difference_pair(::ExtDiffDelay, ::ExtDiffDelay)
+    function ConvolvedDistributions.difference_pair(
+            ::ExtDiffDelay, ::ExtDiffDelay
+        )
         called[] = true
         return override
     end
@@ -776,7 +780,8 @@ end
         Base.delete_method(
             only(
                 methods(
-                    ConvolvedDistributions.difference_pair, Tuple{ExtDiffDelay, ExtDiffDelay}
+                    ConvolvedDistributions.difference_pair,
+                    Tuple{ExtDiffDelay, ExtDiffDelay}
                 )
             )
         )
@@ -817,7 +822,8 @@ end
         Base.delete_method(
             only(
                 methods(
-                    ConvolvedDistributions.product_pair, Tuple{ExtProdDelay, ExtProdDelay}
+                    ConvolvedDistributions.product_pair,
+                    Tuple{ExtProdDelay, ExtProdDelay}
                 )
             )
         )
@@ -858,7 +864,8 @@ end
         Base.delete_method(
             only(
                 methods(
-                    ConvolvedDistributions.ratio_pair, Tuple{ExtRatioDelay, ExtRatioDelay}
+                    ConvolvedDistributions.ratio_pair,
+                    Tuple{ExtRatioDelay, ExtRatioDelay}
                 )
             )
         )
@@ -984,7 +991,8 @@ end
     d = compound(Poisson(2.0), Bernoulli(0.3))
     ref = Poisson(2.0 * 0.3)
     for p in (0.1, 0.25, 0.5, 0.75, 0.9)
-        @test compound_quantile(d, (d.count, d.summand), p, AnalyticalSolver()) ==
-            quantile(ref, p)
+        @test compound_quantile(
+            d, (d.count, d.summand), p, AnalyticalSolver()
+        ) == quantile(ref, p)
     end
 end
