@@ -202,7 +202,9 @@ function difference(
         x, y;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    return _check_route(Difference(x, y; method = method), strict)
+    d = Difference(x, y; method = method)
+    _check_route(d, strict)
+    return d
 end
 
 # The component-family names for a `strict = true` construction error

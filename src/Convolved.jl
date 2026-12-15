@@ -207,16 +207,18 @@ function convolved(
     )
     length(components) >= 2 ||
         throw(ArgumentError("convolved needs at least two components"))
-    return _check_route(Convolved(Tuple(components); method = method), strict)
+    d = Convolved(Tuple(components); method = method)
+    _check_route(d, strict)
+    return d
 end
 
 function convolved(
         c1, c2, rest...;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    return _check_route(
-        Convolved((c1, c2, rest...); method = method), strict
-    )
+    d = Convolved((c1, c2, rest...); method = method)
+    _check_route(d, strict)
+    return d
 end
 
 function convolved(
@@ -225,7 +227,9 @@ function convolved(
     )
     length(components) >= 2 ||
         throw(ArgumentError("convolved needs at least two components"))
-    return _check_route(Convolved(components; method = method), strict)
+    d = Convolved(components; method = method)
+    _check_route(d, strict)
+    return d
 end
 
 # The component-family names for a `strict = true` construction error
