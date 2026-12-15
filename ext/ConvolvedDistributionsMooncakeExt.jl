@@ -2,7 +2,8 @@ module ConvolvedDistributionsMooncakeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     AbstractSolverMethod, _resolve_closed_form,
-    _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks
+    _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
+    _cf_nodes, _cf_tables
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -68,6 +69,18 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # a constant.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_adaptive_breaks), Any, Any, Any, Any,
+}
+
+# `_cf_nodes` and `_cf_tables` build the leaf characteristic function's
+# quadrature nodes and frequency tables from primal bounds. They are constants
+# of the differentiated parameters, and their loops (one step per node and
+# frequency) are kept off the tape, which would otherwise hold hundreds of
+# megabytes for one call.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_cf_nodes), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_cf_tables), Any, Any,
 }
 
 end
