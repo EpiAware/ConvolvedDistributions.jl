@@ -4,10 +4,6 @@ What each AD backend costs on ConvolvedDistributions.jl's shared AD scenario set
 
 Which backends are supported is the per-backend badge row in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme). It reports each backend's CI status and its coverage flag from the gradient suite.
 
->
-> Enzyme is omitted from the tables and plots below when this page is built on Julia 1.13 or later. Enzyme's reverse pass crashes the LLVM ADCE pass there ([Enzyme.jl#4153](https://github.com/EnzymeAD/Enzyme.jl/issues/4153), [EpiAwarePackageTools#640](https://github.com/EpiAware/EpiAwarePackageTools.jl/issues/640)). The AD test jobs are unaffected.
->
-
 ## Packages used
 Show setup code
 
@@ -59,26 +55,8 @@ function markdown_table(df)
     return MarkdownOutput(String(take!(io)))
 end
 
-# Enzyme crashes LLVM's ADCE pass on Julia 1.13 (Enzyme.jl#4153), which kills
-# the docs process, so its rows are left out there.
-enzyme_omitted = VERSION >= v"1.13"
-backend_entries = filter(ADFixtures.backends()) do entry
-    return !(enzyme_omitted && startswith(entry.name, "Enzyme"))
-end
-scenario_list = ADFixtures.scenarios()
-
-# The registry's optional bookkeeping accessors (see the ADRegistry
-# contract): a missing accessor means no broken or skipped scenarios.
-function _optional(name, default)
-    return isdefined(ADFixtures, name) ? getfield(ADFixtures, name)() : default
-end
-global_broken = Set(String.(_optional(:broken_scenario_names, String[])))
-backend_broken = _optional(
-    :backend_broken_scenarios, Dict{String, Set{String}}()
-)
-backend_skip = _optional(
-    :backend_skip_scenarios, Dict{String, Set{String}}()
-);
+backend_entries = ADFixtures.backends()
+scenario_list = ADFixtures.scenarios();
 ```
 
 ## Benchmark
@@ -106,10 +84,9 @@ end
 # Measure every (backend, scenario) pair here, one backend at a time.
 function measure_backends()
     parts = map(backend_entries) do entry
-        excluded = union(
-            global_broken,
-            get(backend_broken, entry.name, Set{String}()),
-            get(backend_skip, entry.name, Set{String}())
+        # What the registry declares broken or skipped on this backend.
+        excluded = EpiAwarePackageTools.ad_excluded_scenarios(
+            ADFixtures, entry.name
         )
         scens = filter(s -> !(s.name in excluded), scenario_list)
         part = DataFrame(
@@ -219,28 +196,11 @@ status_note = published === nothing ? "" :
 no_data_text = "No measurements are available for this build.";
 ```
 
-```
-Test Summary:               | Total     Time
-Testing benchmarks          |     0  2m19.8s
-  ADTypes.AutoForwardDiff() |     0  2m19.8s
-Test Summary:               | Total     Time
-Testing benchmarks          |     0  2m05.4s
-  ADTypes.AutoReverseDiff() |     0  2m05.4s
-Test Summary:                           | Total     Time
-Testing benchmarks                      |     0  1m33.6s
-  ADTypes.AutoReverseDiff(compile=true) |     0  1m33.6s
-Test Summary:            | Total     Time
-Testing benchmarks       |     0  5m13.7s
-  ADTypes.AutoMooncake() |     0  5m13.7s
-Test Summary:                   | Total     Time
-Testing benchmarks              |     0  3m09.9s
-  ADTypes.AutoMooncakeForward() |     0  3m09.9s
-
-```
-
 ```julia
 MarkdownOutput(status_note)
 ```
+
+**No measurements for this build.** This page is configured to render published benchmark results, and none were found. That is the normal state before the benchmark workflow has run on `main`; the published page carries the measured numbers.
 
 ### Summary
 
@@ -251,13 +211,7 @@ have_data ? markdown_table(summarise(rel, n_total)) :
     MarkdownOutput(no_data_text)
 ```
 
-| Backend                | Relative time | Relative allocations | Scenarios |
-|:---------------------- | -------------:| --------------------:| ---------:|
-| ForwardDiff            |           1.0 |                  1.0 |     52/52 |
-| Mooncake reverse       |          2.24 |                 2.75 |     51/52 |
-| Mooncake forward       |          4.43 |                 5.55 |     52/52 |
-| ReverseDiff (compiled) |         29.68 |               189.67 |     52/52 |
-| ReverseDiff (tape)     |         30.95 |               227.84 |     52/52 |
+No measurements are available for this build.
 
 ### Spread across scenarios
 
@@ -362,7 +316,7 @@ The numbers above are this package's scenarios, but the shape of them is general
 
 ForwardDiff is the simplest fast default below that and needs no configuration. Above it, switch to a reverse-mode backend through the sampler's `adtype`. For example, use `sample(model, NUTS(; adtype = AutoMooncake()), 1000)`. The surest choice is to benchmark the backends on your own model.
 
-Where the registry enables Enzyme, the standard configuration defers per-value activity decisions to runtime. It is set as follows.
+Where the registry enables Enzyme, the standard rows use plain `Enzyme.Forward` and `Enzyme.Reverse`, with no runtime activity. Runtime activity defers per-value activity decisions to runtime, which hides activity bugs that users on plain `AutoEnzyme` then hit. A package that needs it lists the `*_runtime` backend beside the strict one, with the reason in its broken or skip entry.
 
 ```julia
 using ADTypes, Enzyme

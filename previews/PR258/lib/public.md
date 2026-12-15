@@ -340,7 +340,7 @@ integer-lattice fold, never quadrature — `NumericSolver` means "skip the
 closed form", not "run Gauss-Legendre".
 
 [`evaluation_path`](@ref)'s per-quantity answer is resolved when it is asked
-for (#92), from the component and method types, and cached per type
+for, from the component and method types, and cached per type
 combination. Construction does no method-table lookup.
 
 # See also
@@ -396,7 +396,7 @@ fold over the integer lattice instead of quadrature (see
 
 A `Difference` with exactly one integer-lattice discrete side (`x` or
 `y`, not both) also evaluates exactly, folding the other side's
-density/CDF over the discrete component's own lattice window (#115);
+density/CDF over the discrete component's own lattice window;
 the two argument orders reflect differently since subtraction is not
 commutative (see the mixed fold in `src/Difference.jl`).
 
@@ -474,12 +474,11 @@ flow and the accumulator type being seeded from the integrand make this
 the AD-safe default: every supported AD backend can differentiate through
 it, unlike adaptive schemes whose node count depends on integrand values.
 
-The reference nodes and weights are built once at construction and held on
-the solver, so the differentiated hot path is a pure weighted sum with no
-shared mutable state. This matters for trace-based reverse-mode backends
-(Enzyme, ReverseDiff): resolving the rule through a mutated global cache
-inside the integrand crashes Enzyme reverse, so the rule travels with the
-solver instead.
+The node count is part of the type, `GaussLegendre{n}`, and the reference nodes
+and weights are a compile-time constant of it, not stored in the solver.
+A solver held inside a law that an AD backend differentiates is therefore one
+`Bool` of plain data, and the differentiated hot path is a pure weighted sum
+with no shared mutable state.
 
 `n = 64` is accurate to about `1e-13` on the smooth, density-weighted
 integrands used in this package. This is the core default and needs no
@@ -508,6 +507,42 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 # See also
 - [`gl_integrate`](@ref): The underlying quadrature reduction.
 - [`integrate`](@ref): The pluggable entry point dispatching on a solver.
+
+## `Mixed`
+
+    Mixed{F, D}
+
+A count ``N`` with ``N \mid \lambda \sim \mathrm{Poisson}(\lambda)`` and
+``\lambda`` drawn from the non-negative continuous law `rate`.
+`F` is the count family, `Poisson` here, and `D` the type of the mixing law.
+Offspring laws with more dispersion than a negative binomial, such as the
+Poisson-lognormal and the Poisson-Weibull, are mixed Poisson laws.
+
+The mass function integrates ``\mathrm{Poisson}(\lambda)`` against the density
+of `rate` over its quantile panels, and the mean and variance follow from the
+rate's moments: ``E[N] = E[\lambda]`` and
+``\mathrm{Var}[N] = E[\lambda] + \mathrm{Var}[\lambda]``.
+The probability generating function is the rate's mgf at ``s - 1``.
+
+Build one with [`mixed`](@ref).
+
+# Fields
+- `law`: A continuous distribution with non-negative support.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = mixed(Poisson, Gamma(2.0, 1.0))
+# A Gamma mixture of Poissons is a negative binomial.
+isapprox(pdf(d, 3), pdf(NegativeBinomial(2.0, 0.5), 3); atol = 1.0e-12)
+
+# output
+
+true
+```
+
+See also: [`mixed`](@ref)
 
 ## `NumericSolver`
 
@@ -577,7 +612,7 @@ Otherwise it is `Continuous`, as before.
 
 A `Product` with exactly one integer-lattice discrete side (`x` or `y`,
 not both) also evaluates exactly, folding the other side's density/CDF
-over the discrete component's own positive lattice window (#115). A
+over the discrete component's own positive lattice window. A
 discrete factor with mass at 0 puts an atom at 0 in `Z` mixed with a
 continuous density elsewhere -- a measure no `pdf` can represent -- so
 `product(...)` rejects that combination with an `ArgumentError` at
@@ -830,12 +865,16 @@ The summands are assumed i.i.d. and independent of `N`.
   `Z = X_1 + ... + X_N`.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 # Total secondary cases: a Poisson number of clusters, each Poisson-sized.
 d = compound(Poisson(3.0), Poisson(2.0))
 mean(d), pdf(d, 4)
+
+# output
+
+(6.0, 0.09906118287572671)
 ```
 
 # See also
@@ -913,8 +952,12 @@ through the generating-function composition
 or `Geometric(p)` to the same family with success probability
 `p / (1 - (1 - p)(1 - q))`.
 
+# Arguments
+- `count`: The distribution of the number of terms `N`.
+- `summand`: The distribution of each term `X_i`.
+
 # Examples
-```@example
+```julia
 using ConvolvedDistributions, Distributions
 
 struct MyCount <: DiscreteUnivariateDistribution end
@@ -1077,7 +1120,6 @@ cdf_numeric = cdf(dn, 2.0)
 - [`evaluation_path`](@ref): Check the route without asserting it.
 
 
-
     convolved(d::UnivariateDistribution, k::Integer)
     convolved(d::UnivariateDistribution, k::Val)
 
@@ -1121,7 +1163,7 @@ convolved(LogNormal(0.0, 0.5), Val(4))
 Convolved distribution
 Parameters:
   components = (LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5))
-  method     = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
+  method     = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))
 ```
 
 # See also
@@ -1380,7 +1422,7 @@ quadrature for a continuous combination, and the exact discrete fold
 (`src/lattice.jl`, or the `Product` divisor fold) for an all-discrete
 integer-lattice combination. `evaluation_path` does not distinguish
 them — widening its two-valued contract would break downstream code
-that branches on it (#92) — so use [`is_exact`](@ref) when the
+that branches on it — so use [`is_exact`](@ref) when the
 distinction matters (whether evaluating `d` carries any quadrature
 error at all).
 
@@ -1611,6 +1653,41 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 - [`GaussLegendre`](@ref): The default solver.
 - [`gl_integrate`](@ref): The default quadrature reduction.
 
+## `is_default_payload`
+
+
+
+    is_default_payload(solver)
+
+Whether `solver` is the quadrature payload held by an argument-free
+[`AnalyticalSolver`](@ref)`()` or [`NumericSolver`](@ref)`()`, rather than one
+the caller chose. An explicit `GaussLegendre(; n = 64)` has the same rule and
+numerics as the default but is not the default payload, so a package that
+substitutes its own default quadrature can leave a caller's explicit choice
+alone.
+
+# Arguments
+- `solver`: A solver payload, such as a [`GaussLegendre`](@ref).
+
+# Returns
+- `true` for the default payload, `false` for any other payload.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions
+
+default = AnalyticalSolver().solver
+explicit = ConvolvedDistributions.GaussLegendre(; n = 64)
+
+(ConvolvedDistributions.is_default_payload(default),
+    ConvolvedDistributions.is_default_payload(explicit),
+    default == explicit)
+
+# output
+
+(true, false, true)
+```
+
 ## `is_exact`
 
 
@@ -1691,6 +1768,28 @@ true
 - [`evaluation_path`](@ref): which route (`:analytic`/`:numeric`).
 - [`has_closed_form`](@ref): the closed-form-only predicate.
 
+## `mixed`
+
+    mixed(Poisson, law)
+
+The mixed Poisson law whose rate is drawn from `law`; see [`Mixed`](@ref).
+
+# Arguments
+- `Poisson`: The count family; only `Poisson` is defined.
+- `law`: A continuous distribution with non-negative support.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = mixed(Poisson, LogNormal(0.5, 1.0))
+(mean(d) ≈ mean(LogNormal(0.5, 1.0)), var(d) > mean(d))
+
+# output
+
+(true, true)
+```
+
 ## `occurrence_probability`
 
     occurrence_probability(d)
@@ -1736,6 +1835,24 @@ Uniform-window closed form by defining a method here and calling
 from a [`convolved_cdf`](@ref) method. A family that also wants
 [`convolved_ccdf`](@ref)/`convolved_logccdf` closed forms adds the
 survival-side companion, [`upper_partial_expectation`](@ref), too.
+
+# Arguments
+- `component`: The distribution whose partial first moment is wanted.
+
+# Returns
+- A function `t -> ∫₀ᵗ u f(u) du` closing over the parameters of `component`.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+pe = ConvolvedDistributions.partial_expectation(Exponential(2.0))
+pe(1.0)
+
+# output
+
+0.18040802086209973
+```
 
 ## `pgf`
 
@@ -1858,12 +1975,16 @@ and the truncated-series fallback covers any count family without a
 closed form.
 
 # Examples
-```@example
+```jldoctest
 using ConvolvedDistributions, Distributions
 
 d = compound(Poisson(2.0), Bernoulli(0.3))
 ConvolvedDistributions.pgf(d, 0.5) ≈
     ConvolvedDistributions.pgf(Poisson(0.6), 0.5)
+
+# output
+
+true
 ```
 
 ## `product`
@@ -1923,7 +2044,6 @@ mean(d)
 - [`evaluation_path`](@ref): Check the route without asserting it.
 
 
-
     product(d::UnivariateDistribution, k::Integer)
     product(d::UnivariateDistribution, k::Val)
 
@@ -1964,9 +2084,9 @@ product(Gamma(2.0, 1.0), 4)
 
 Product distribution
 Parameters:
-  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64)))
+  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64)))
   y      = Gamma(2.0, 1.0)
-  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
+  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))
 ```
 
 # See also
@@ -2102,7 +2222,7 @@ clamped-logit-transformed residual between `cdf(d, q)` and `p` with a
 Nelder-Mead solve, started from the caller-supplied `initial_guess`. The
 logit transform keeps the objective steep in the far tails, where a
 plain squared residual on `cdf` is nearly flat in `q` and lets the
-solve stop early (issue #48).
+solve stop early.
 
 # Arguments
 - `d`: The distribution to invert.
@@ -2334,6 +2454,23 @@ See also: [`ratio_cdf`](@ref)
 Complementary CDF at `x` of `component` convolved with an exponentially tilted
 window on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
 
+# Arguments
+- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
+
+# Keyword Arguments
+- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.tilted_window_ccdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+
+# output
+
+0.42784150476465954
+```
+
 ## `tilted_window_cdf`
 
 
@@ -2348,6 +2485,15 @@ closed-form exponential-moment transforms for `Normal`, `Exponential`,
 `Uniform`, `Gamma`, `Erlang`, and `Chisq` (when `-r < 1 / scale`), and falls
 back to `method`'s quadrature solver otherwise.
 
+# Arguments
+- `component`: The distribution added to the window.
+- `pmin`, `pmax`: Ends of the tilted window.
+- `r`: Exponential tilting parameter of the window density.
+- `x`: Evaluation point.
+
+# Keyword Arguments
+- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
@@ -2361,11 +2507,27 @@ ConvolvedDistributions.tilted_window_cdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
 
 ## `tilted_window_logcdf`
 
-
     tilted_window_logcdf(component, pmin, pmax, r, x; method = AnalyticalSolver())
 
 Log CDF at `x` of `component` convolved with an exponentially tilted window
 on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
+
+# Arguments
+- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
+
+# Keyword Arguments
+- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.tilted_window_logcdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+
+# output
+
+-0.5583392364122911
+```
 
 ## `tilted_window_pdf`
 
@@ -2374,11 +2536,29 @@ on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
 
 Probability density at `x` of `component` convolved with an exponentially
 tilted window on `[pmin, pmax]` with tilt `r`:
-``f_{X+Z}(x) = \frac{r}{e^{r w} - 1} \int_q^d e^{r (d - u)} f_X(u)\,\mathrm{d}u``
+``f_{X+Z}(x) =
+    \frac{r}{e^{r w} - 1} \int_q^d e^{r (d - u)} f_X(u)\,\mathrm{d}u``
 where ``w = p_{\max} - p_{\min}``, ``d = x - p_{\min}``, and
 ``q = \max(d - w, \min(\mathrm{component}))``, evaluated via segment
 transforms for `Normal`, `Exponential`, `Uniform`, `Gamma`, `Erlang`, and
 `Chisq` (when `-r < 1 / scale`), and via quadrature otherwise.
+
+# Arguments
+- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
+
+# Keyword Arguments
+- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.tilted_window_pdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+
+# output
+
+0.1839541653736991
+```
 
 ## `uniform_window_ccdf`
 
@@ -2476,3 +2656,21 @@ The survival-side companion to [`partial_expectation`](@ref) that
 [`uniform_window_ccdf`](@ref) needs: computing it as `mean(component) -
 partial_expectation(component)(t)` would cancel to nothing in the upper
 tail, where both terms approach the mean.
+
+# Arguments
+- `component`: The distribution whose upper partial first moment is wanted.
+
+# Returns
+- A function `t -> ∫ₜ^∞ u f(u) du` closing over the parameters of `component`.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+upe = ConvolvedDistributions.upper_partial_expectation(Exponential(2.0))
+upe(1.0)
+
+# output
+
+1.8195919791379003
+```

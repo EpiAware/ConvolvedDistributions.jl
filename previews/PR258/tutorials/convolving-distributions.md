@@ -163,7 +163,7 @@ maximum(abs, residual_df.residual)
 
 ## Custom solver payloads
 
-Beyond the binary `AnalyticalSolver`/`NumericSolver` choice, a solver can carry a custom payload that the numeric path honours. [`NumericSolver`](/lib/public#ConvolvedDistributions.NumericSolver) (or [`AnalyticalSolver`](/lib/public#ConvolvedDistributions.AnalyticalSolver)) takes an optional quadrature solver; a non-default [`GaussLegendre`](@ref) raises the nodal accuracy. With the optional [`Integrals.jl`](https://github.com/SciML/Integrals.jl) extension loaded, an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`.
+Beyond the binary `AnalyticalSolver`/`NumericSolver` choice, a solver can carry a custom payload that the numeric path honours. [`NumericSolver`](/lib/public#ConvolvedDistributions.NumericSolver) (or [`AnalyticalSolver`](/lib/public#ConvolvedDistributions.AnalyticalSolver)) takes an optional quadrature solver; a non-default [`GaussLegendre`](@ref) raises the nodal accuracy. With the optional [`Integrals.jl`](https://github.com/SciML/Integrals.jl) extension loaded, an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`. For `QuadGKJL` on a finite window, the adaptive pass only chooses the segment edges and a fixed-node rule integrates each segment, so every automatic differentiation backend differentiates it.
 
 ```julia
 using ConvolvedDistributions: GaussLegendre
@@ -185,7 +185,7 @@ cdf_quadgk = cdf(d_quadgk, 5.0)
 ```
 
 ```
-(0.8051810060082844, 0.805181006008284, 0.8051810060082842, -1.1102230246251565e-16)
+(0.8051810060082844, 0.805181006008284, 0.8051810060082844, 0.0)
 ```
 
 ## Truncation composes

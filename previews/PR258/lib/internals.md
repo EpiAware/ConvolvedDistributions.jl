@@ -19,29 +19,29 @@ Documentation for `ConvolvedDistributions`'s internal interface.
 - [`ConvolvedDistributions._validate_repeat_count`](#ConvolvedDistributions._validate_repeat_count)
 - [`Distributions.cdf`](#Distributions.cdf)
 - [`Distributions.components`](#Distributions.components-Tuple{ConvolvedDistributions.Convolved})
-- [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Difference,%20Real})
-- [`Distributions.logcdf`](#Distributions.logcdf-Tuple{ConvolvedDistributions.Product,%20Real})
 - [`Distributions.logcdf`](#Distributions.logcdf-Tuple{ConvolvedDistributions.Convolved,%20Real})
 - [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Ratio,%20Real})
+- [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Difference,%20Real})
 - [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Compound,%20Real})
+- [`Distributions.logcdf`](#Distributions.logcdf-Tuple{ConvolvedDistributions.Product,%20Real})
 - [`Distributions.logpdf`](#Distributions.logpdf)
 - [`Distributions.pdf`](#Distributions.pdf)
-- [`Statistics.mean`](#Statistics.mean-Tuple{ConvolvedDistributions.Convolved})
 - [`Statistics.mean`](#Statistics.mean-Tuple{ConvolvedDistributions.Product})
+- [`Statistics.mean`](#Statistics.mean-Tuple{Ratio})
 - [`Statistics.mean`](#Statistics.mean-Tuple{Compound})
 - [`Statistics.mean`](#Statistics.mean-Tuple{Difference})
-- [`Statistics.mean`](#Statistics.mean-Tuple{Ratio})
+- [`Statistics.mean`](#Statistics.mean-Tuple{ConvolvedDistributions.Convolved})
 - [`Statistics.quantile`](#Statistics.quantile)
-- [`Statistics.std`](#Statistics.std-Tuple{Ratio})
-- [`Statistics.std`](#Statistics.std-Tuple{Difference})
-- [`Statistics.std`](#Statistics.std-Tuple{ConvolvedDistributions.Product})
-- [`Statistics.std`](#Statistics.std-Tuple{Compound})
 - [`Statistics.std`](#Statistics.std-Tuple{ConvolvedDistributions.Convolved})
-- [`Statistics.var`](#Statistics.var-Tuple{ConvolvedDistributions.Convolved})
-- [`Statistics.var`](#Statistics.var-Tuple{Compound})
+- [`Statistics.std`](#Statistics.std-Tuple{Difference})
+- [`Statistics.std`](#Statistics.std-Tuple{Ratio})
+- [`Statistics.std`](#Statistics.std-Tuple{Compound})
+- [`Statistics.std`](#Statistics.std-Tuple{ConvolvedDistributions.Product})
 - [`Statistics.var`](#Statistics.var-Tuple{Ratio})
-- [`Statistics.var`](#Statistics.var-Tuple{ConvolvedDistributions.Product})
 - [`Statistics.var`](#Statistics.var-Tuple{Difference})
+- [`Statistics.var`](#Statistics.var-Tuple{ConvolvedDistributions.Convolved})
+- [`Statistics.var`](#Statistics.var-Tuple{ConvolvedDistributions.Product})
+- [`Statistics.var`](#Statistics.var-Tuple{Compound})
 
 ## Internal API
 
@@ -88,7 +88,7 @@ _convolved_analytic_arm(
 
 ```
 
-Shared `AnalyticalSolver` arm for a `convolved_*` quantity generic (review A): a single remaining component evaluates directly (`direct`); otherwise collapse one analytic pair ([`_collapse_analytic_pair`](/lib/internals#ConvolvedDistributions._collapse_analytic_pair)) and recurse `generic` on the reduced `Convolved`, or – when no pair collapses – fall through to `generic`'s `NumericSolver` arm. No step is restricted to exactly two components: this same arm handles a two-component pair (collapsing it in one step) and a three-or-more fold (collapsing repeatedly, taking whichever pair resolves first) uniformly.
+Shared `AnalyticalSolver` arm for a `convolved_*` quantity generic: a single remaining component evaluates directly (`direct`); otherwise collapse one analytic pair ([`_collapse_analytic_pair`](/lib/internals#ConvolvedDistributions._collapse_analytic_pair)) and recurse `generic` on the reduced `Convolved`, or – when no pair collapses – fall through to `generic`'s `NumericSolver` arm. No step is restricted to exactly two components: this same arm handles a two-component pair (collapsing it in one step) and a three-or-more fold (collapsing repeatedly, taking whichever pair resolves first) uniformly.
 
 ConvolvedDistributions._difference_analytic_arm
 
@@ -178,7 +178,7 @@ cdf(d::ConvolvedDistributions.Convolved, x::Real) -> Any
 
 Compute the cumulative distribution function.
 
-Routes through [`convolved_cdf`](/lib/public#ConvolvedDistributions.convolved_cdf) (S1, review A): an analytical fast path where a component pair collapses (`d1 + d2` names a distribution) or a component-specific method exists, otherwise AD-safe numeric quadrature. Any number of components is handled uniformly – there is no separate two-component-only path.
+Routes through [`convolved_cdf`](/lib/public#ConvolvedDistributions.convolved_cdf) analytical fast path where a component pair collapses (`d1 + d2` names a distribution) or a component-specific method exists, otherwise AD-safe numeric quadrature. Any number of components is handled uniformly – there is no separate two-component-only path.
 
 See also: [`logcdf`](/lib/internals#Distributions.logcdf-Tuple{ConvolvedDistributions.Convolved,%20Real})
 
@@ -467,6 +467,10 @@ Mean of the random sum, `mean(count) * mean(summand)` by the law of total expect
 
 See also: [`var`](/lib/internals#Statistics.var-Tuple{ConvolvedDistributions.Convolved}), [`std`](/lib/internals#Statistics.std-Tuple{ConvolvedDistributions.Convolved})
 
+>
+> Missing docstring for `ConvolvedDistributions.mgf`. Check Documenter's build log for details.
+>
+
 Distributions.pdf
 
 ```julia
@@ -517,7 +521,7 @@ pdf(d::ConvolvedDistributions.Convolved, x::Real) -> Any
 
 Compute the probability density function.
 
-Routes through [`convolved_pdf`](/lib/public#ConvolvedDistributions.convolved_pdf) (S1, review A): an analytical fast path where one applies, otherwise the AD-safe numeric density convolution $f_X(x) = \int f_R(x - t) f_C(t) \, dt$. Any number of components is handled uniformly.
+Routes through [`convolved_pdf`](/lib/public#ConvolvedDistributions.convolved_pdf) analytical fast path where one applies, otherwise the AD-safe numeric density convolution $f_X(x) = \int f_R(x - t) f_C(t) \, dt$. Any number of components is handled uniformly.
 
 See also: [`logpdf`](/lib/internals#Distributions.logpdf)
 
@@ -671,7 +675,7 @@ quantile(
 
 Compute the quantile (inverse CDF) of the convolution.
 
-Routes through [`convolved_quantile`](/lib/public#ConvolvedDistributions.convolved_quantile) (S1/S2.4, review A): exact where the components collapse to a named distribution (e.g. `Normal`+`Normal`, equal-scale `Gamma`, equal-rate `Exponential`), with no dependency on Optimization.jl. A fold that gets stuck falls back to the numeric quantile in the `ConvolvedDistributionsOptimizationExt` extension, for any number of components. A `Discrete`-typed convolution instead returns an exact lattice point from an upward summation scan, also with no Optimization.jl dependency.
+Routes through [`convolved_quantile`](/lib/public#ConvolvedDistributions.convolved_quantile) exact where the components collapse to a named distribution (e.g. `Normal`+`Normal`, equal-scale `Gamma`, equal-rate `Exponential`), with no dependency on Optimization.jl. A fold that gets stuck falls back to the numeric quantile in the `ConvolvedDistributionsOptimizationExt` extension, for any number of components. A `Discrete`-typed convolution instead returns an exact lattice point from an upward summation scan, also with no Optimization.jl dependency.
 
 See also: [`cdf`](/lib/internals#Distributions.cdf)
 

@@ -90,7 +90,7 @@ draw(
 )
 ```
 
-![](tmujttc.png){width=600px height=450px}
+![](mdrfxrq.png){width=600px height=450px}
 
 ## Relationship to Distributions.jl
 
@@ -109,7 +109,7 @@ Distributions.jl ships a `convolve` function, but it only covers pairs with a cl
 For example, `Distributions.convolve(Gamma(2, 1), LogNormal(0, 1))` throws a `MethodError` and `Distributions.convolve(Gamma(2, 1), Gamma(3, 2))` throws an `ArgumentError` because the scales differ, whereas `convolved` handles both via quadrature. When a closed form does exist, `convolved` uses it.
 
 ## Related packages
-- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) re-exports this package directly, so a composed chain collapses to its convolved total via `observed_distribution`.
+- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) composes distributions into chains of events.
 
 - [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/) lets modified distributions serve as convolution components.
 
@@ -136,24 +136,11 @@ For usage questions, ask on the [Julia Discourse](https://discourse.julialang.or
 
 ## Contributing
 
-We welcome contributions and new contributors! This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
+We welcome contributions and new contributors! Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ConvolvedDistributions.jl). This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
-## Supporting and citing
+## How to cite
 
-If you would like to support ConvolvedDistributions, please star the repository — such metrics help secure future funding.
-
-If you use ConvolvedDistributions in your work, please cite it:
-
-```bibtex
-@software{ConvolvedDistributions_jl,
-  author       = {Sam Abbott and EpiAware contributors},
-  title        = {ConvolvedDistributions.jl},
-  year         = {2026},
-  url          = {https://github.com/EpiAware/ConvolvedDistributions.jl}
-}
-```
-
-A citable DOI will be added with the first tagged release.
+If you use ConvolvedDistributions in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/ConvolvedDistributions.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
 
 ## Code of conduct
 

@@ -53,7 +53,7 @@ mean(total), mean(d3), cdf(total, 8.0), cdf(d3, 8.0)
 ```
 
 ```ansi
-(5.786038430750073, 5.786038430750073, 0.8304526147129343, 0.8304526147129343)
+(5.786038430750073, 5.786038430750073, 0.8304533965911673, 0.8304533965911673)
 ```
 
 Nesting is how a multi-stage delay built in one part of a model is reused in another without unpacking its components. The [Convolving distributions](/tutorials/convolving-distributions#convolving-distributions) tutorial plots a nested convolution against its flat equivalent.
@@ -104,7 +104,7 @@ mean(gap), cdf(gap, 0.0)
 ```
 
 ```ansi
-(1.2860384307500734, 0.2586175093413964)
+(1.2860384307500734, 0.2586173450531953)
 ```
 
 ## Products
