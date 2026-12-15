@@ -104,7 +104,8 @@ end
 
 # The combination types unwrap to their components: one `Distribution` per
 # component for `Convolved` (any number), and the `X`/`Y` pair for the rest.
-occurrence_probability(d::Convolved) = prod(occurrence_probability, d.components)
+occurrence_probability(d::Convolved) =
+    prod(occurrence_probability, d.components)
 function occurrence_probability(d::Union{Difference, Product, Ratio})
     return occurrence_probability(d.x) * occurrence_probability(d.y)
 end

@@ -302,7 +302,8 @@ end
         (Binomial(10, 0.4), Bernoulli(0.5)) => Binomial(10, 0.2),
         (NegativeBinomial(3.0, 0.4), Bernoulli(0.6)) =>
             NegativeBinomial(3.0, 0.4 / (0.4 + 0.6 * (1 - 0.4))),
-        (Geometric(0.3), Bernoulli(0.5)) => Geometric(0.3 / (0.3 + 0.5 * (1 - 0.3))),
+        (Geometric(0.3), Bernoulli(0.5)) =>
+            Geometric(0.3 / (0.3 + 0.5 * (1 - 0.3))),
     )
     for ((count, summand), ref) in pairs
         d = compound(count, summand)
@@ -331,7 +332,11 @@ end
 
     # `q = 0` thins every offspring away (a point mass at zero) and `q = 1`
     # keeps the count unchanged.
-    for count in (NegativeBinomial(0.5, 0.2), NegativeBinomial(3.0, 0.4), Geometric(0.3))
+    for count in (
+            NegativeBinomial(0.5, 0.2),
+            NegativeBinomial(3.0, 0.4),
+            Geometric(0.3),
+        )
         none = compound(count, Bernoulli(0.0))
         @test evaluation_path(none) === :analytic
         @test pdf(none, 0) == 1.0

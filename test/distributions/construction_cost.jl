@@ -34,7 +34,8 @@ end
         return k * θ * (cdf_ad_safe(component, t) - rem)
     end
 
-    for g in (Gamma(2.0, 1.5), Gamma(0.7, 3.0), Gamma(15.0, 0.4)), t in (0.3, 1.0, 4.0, 25.0)
+    for g in (Gamma(2.0, 1.5), Gamma(0.7, 3.0), Gamma(15.0, 0.4)),
+            t in (0.3, 1.0, 4.0, 25.0)
         pe = partial_expectation(g)
         @test pe(t) == reference(g, t)
         @test pe(t, cdf_ad_safe(g, t)) == reference(g, t)

@@ -7,7 +7,10 @@
 
     cases = (
         convolved(Gamma(dual(2.0), 1.5), LogNormal(0.5, 0.4)),
-        convolved(Gamma(dual(2.0), 1.5), difference(Gamma(2.0, 1.0), Gamma(dual(3.0), 1.0))),
+        convolved(
+            Gamma(dual(2.0), 1.5),
+            difference(Gamma(2.0, 1.0), Gamma(dual(3.0), 1.0))
+        ),
         difference(Gamma(dual(2.0), 1.5), Gamma(3.0, 1.0)),
         product(Gamma(dual(2.0), 1.5), LogNormal(0.5, 0.4)),
         ratio(Gamma(dual(2.0), 1.5), LogNormal(0.5, 0.4)),
@@ -28,6 +31,8 @@
 
     # A combination with a defective or discrete part rebuilds too, and a
     # solver choice is kept.
-    dn = convolved(Gamma(dual(2.0), 1.5), LogNormal(0.5, 0.4); method = NumericSolver())
+    dn = convolved(
+        Gamma(dual(2.0), 1.5), LogNormal(0.5, 0.4); method = NumericSolver()
+    )
     @test primal_distribution(dn).method isa NumericSolver
 end

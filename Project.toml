@@ -49,7 +49,7 @@ Test = "1"
 julia = "1.12"
 
 [sources]
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}  # pragma: allowlist secret
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}
 
 [workspace]
-projects = ["test", "docs"]
+projects = ["test"]

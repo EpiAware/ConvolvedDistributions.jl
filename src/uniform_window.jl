@@ -210,12 +210,17 @@ function partial_expectation(component::Beta)
 end
 
 function partial_expectation(component::Erlang)
-    g = Gamma(oftype(float(scale(component)), shape(component)), scale(component); check_args = false)
+    g = Gamma(
+        oftype(float(scale(component)), shape(component)), scale(component);
+        check_args = false
+    )
     return partial_expectation(g)
 end
 
 function partial_expectation(component::Chisq)
-    g = Gamma(dof(component) / 2, oftype(float(dof(component)), 2); check_args = false)
+    g = Gamma(
+        dof(component) / 2, oftype(float(dof(component)), 2); check_args = false
+    )
     return partial_expectation(g)
 end
 
@@ -372,12 +377,17 @@ function upper_partial_expectation(component::Beta)
 end
 
 function upper_partial_expectation(component::Erlang)
-    g = Gamma(oftype(float(scale(component)), shape(component)), scale(component); check_args = false)
+    g = Gamma(
+        oftype(float(scale(component)), shape(component)), scale(component);
+        check_args = false
+    )
     return upper_partial_expectation(g)
 end
 
 function upper_partial_expectation(component::Chisq)
-    g = Gamma(dof(component) / 2, oftype(float(dof(component)), 2); check_args = false)
+    g = Gamma(
+        dof(component) / 2, oftype(float(dof(component)), 2); check_args = false
+    )
     return upper_partial_expectation(g)
 end
 
@@ -396,7 +406,10 @@ end
 function upper_partial_expectation(component::InverseGamma)
     α, θ = shape(component), scale(component)
     primal(α) > 1 || throw(
-        DomainError(α, "upper_partial_expectation(::InverseGamma) requires shape > 1")
+        DomainError(
+            α,
+            "upper_partial_expectation(::InverseGamma) requires shape > 1"
+        )
     )
     m = θ / (α - 1)
     inv_g = Gamma(α - 1, inv(θ); check_args = false)
@@ -408,11 +421,15 @@ function upper_partial_expectation(component::InverseGamma)
 end
 
 # The survival mirror, via I_z(a, b) = 1 - I_{1-z}(b, a) so the upper tail
-# stays accurate once the CDF rounds to one: ``N(t) = m · I_{S(t)}(1 - 1/β, 1 + 1/β)``.
+# stays accurate once the CDF rounds to one: ``N(t) = m · I_{S(t)}(1 - 1/β, 1 +
+# 1/β)``.
 function upper_partial_expectation(component::LogLogistic)
     β = _window_shape(component)
     primal(β) > 1 || throw(
-        DomainError(β, "upper_partial_expectation(::LogLogistic) requires shape > 1")
+        DomainError(
+            β,
+            "upper_partial_expectation(::LogLogistic) requires shape > 1"
+        )
     )
     m = mean(component)
     b = Beta(1 - inv(β), 1 + inv(β); check_args = false)
@@ -436,7 +453,9 @@ end
 # live on Gamma (Erlang, Chisq).
 @inline _uniform_window_base(d) = d
 @inline function _uniform_window_base(d::Erlang)
-    return Gamma(oftype(float(scale(d)), shape(d)), scale(d); check_args = false)
+    return Gamma(
+        oftype(float(scale(d)), shape(d)), scale(d); check_args = false
+    )
 end
 @inline function _uniform_window_base(d::Chisq)
     return Gamma(dof(d) / 2, oftype(float(dof(d)), 2); check_args = false)
@@ -664,7 +683,9 @@ function convolved_cdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return uniform_window_cdf(component, window, x, partial_expectation(component))
+    return uniform_window_cdf(
+        component, window, x, partial_expectation(component)
+    )
 end
 
 function convolved_cdf(

@@ -78,7 +78,8 @@ function quantile_by_optimization(
     optfun = OptimizationFunction(objective)
     prob = OptimizationProblem(optfun, initial_guess, nothing)
 
-    default_solve_kwargs = (; reltol = 1.0e-8, abstol = 1.0e-8, maxiters = 10000)
+    default_solve_kwargs =
+        (; reltol = 1.0e-8, abstol = 1.0e-8, maxiters = 10000)
     sol = solve(prob, solver; merge(default_solve_kwargs, solve_kwargs)...)
 
     if sol.retcode == ReturnCode.Success || sol.retcode == ReturnCode.Default

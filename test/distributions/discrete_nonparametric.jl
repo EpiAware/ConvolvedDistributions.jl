@@ -146,8 +146,10 @@ end
     flat = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4), thirds)
     @test evaluation_path(flat) === :numeric
     s, p = support(thirds), probs(thirds)
-    @test pdf(flat, 3.0) ≈ sum(p[i] * pdf(numeric, 3.0 - s[i]) for i in 1:4) rtol = 1.0e-4
-    @test cdf(flat, 3.0) ≈ sum(p[i] * cdf(numeric, 3.0 - s[i]) for i in 1:4) rtol = 1.0e-4
+    @test pdf(flat, 3.0) ≈
+        sum(p[i] * pdf(numeric, 3.0 - s[i]) for i in 1:4) rtol = 1.0e-4
+    @test cdf(flat, 3.0) ≈
+        sum(p[i] * cdf(numeric, 3.0 - s[i]) for i in 1:4) rtol = 1.0e-4
 
     # The other members resolve a nested closed form the same way (both
     # argument orders, and `nothing` when the inner combination has no
@@ -158,7 +160,8 @@ end
     @test ConvolvedDistributions.convolve_pair(numeric, thirds) === nothing
     @test evaluation_path(difference(inner, thirds)) === :analytic
     @test evaluation_path(difference(thirds, inner)) === :analytic
-    @test pdf(difference(inner, thirds), 0.7) ≈ pdf(difference(two, thirds), 0.7)
+    @test pdf(difference(inner, thirds), 0.7) ≈
+        pdf(difference(two, thirds), 0.7)
     @test ConvolvedDistributions.difference_pair(thirds, numeric) === nothing
     @test ConvolvedDistributions.difference_pair(numeric, thirds) === nothing
     pos_inner = convolved(positive, positive)
@@ -402,7 +405,8 @@ end
     # uniform-window closed form instead of the mixed fold).
     dc = convolved(Poisson(1.0), Exponential(1.0))
     @test pdf(dc, 0.0) == 0.0
-    @test pdf(dc, 0.5) ≈ sum(pdf(Poisson(1.0), k) * pdf(Exponential(1.0), 0.5 - k) for k in 0:0)
+    @test pdf(dc, 0.5) ≈
+        sum(pdf(Poisson(1.0), k) * pdf(Exponential(1.0), 0.5 - k) for k in 0:0)
 end
 
 @testitem "DiscreteNonParametric closed forms differentiate" setup = [AtomCases] begin

@@ -28,7 +28,8 @@ function integrate(
     return solve(prob, solver)[1]
 end
 
-# `QuadGKJL` over a finite window: adaptive Gauss-Kronrod subdivision decides where to split the
+# `QuadGKJL` over a finite window: adaptive Gauss-Kronrod subdivision decides
+# where to split the
 # window, and the integral is then summed with a fixed Gauss-Legendre rule on
 # each segment. The adaptive pass (`_adaptive_breaks`) runs on primal values
 # and carries no derivative of its own, so every AD backend differentiates

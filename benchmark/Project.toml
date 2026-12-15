@@ -25,11 +25,12 @@ OptimizationOptimJL = "36348300-93cb-4f02-beb5-3c3902f8871e"
 ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
 [sources]
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}  # pragma: allowlist secret
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}
 ADFixtures = {path = "../test/ADFixtures"}
 ConvolvedDistributions = {path = ".."}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "f33496cca5ab44fe8cfd61a3d671889f4625d115"}
 
 [compat]
 BenchmarkTools = "1"
 Distributions = "0.25"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"

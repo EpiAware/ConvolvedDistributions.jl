@@ -935,7 +935,9 @@ end
     Distributions.ccdf(d::DuckExponential, x::Real) =
         x <= 0 ? 1.0 : exp(-d.rate * x)
     Distributions.logcdf(d::DuckExponential, x::Real) = log(cdf(d, x))
-    Distributions.logccdf(d::DuckExponential, x::Real) = x <= 0 ? 0.0 : -d.rate * x
+    function Distributions.logccdf(d::DuckExponential, x::Real)
+        return x <= 0 ? 0.0 : -d.rate * x
+    end
     Distributions.quantile(d::DuckExponential, p::Real) = -log1p(-p) / d.rate
     Distributions.params(d::DuckExponential) = (d.rate,)
     Distributions.minimum(::DuckExponential) = 0.0
@@ -949,7 +951,9 @@ end
     @test pdf(d_unbounded, 2.5) ≈ pdf(ref_unbounded, 2.5) rtol = 1.0e-6
     @test cdf(d_unbounded, 2.5) ≈ cdf(ref_unbounded, 2.5) rtol = 1.0e-6
     @test logpdf(d_unbounded, 2.5) ≈ logpdf(ref_unbounded, 2.5) rtol = 1.0e-6
-    @test isfinite(ConvolvedDistributions._window_quantile(DuckExponential(1.5), 1.0e-8))
+    @test isfinite(
+        ConvolvedDistributions._window_quantile(DuckExponential(1.5), 1.0e-8)
+    )
 end
 
 @testitem "test_component_interface separates required from optional" begin

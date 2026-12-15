@@ -75,8 +75,11 @@ end
     collapsed_ref = convolved(Normal(3.0, hypot(1.0, 1.5)), Gamma(2.0, 1.0))
     @test pdf(collapsed, 5.0) ≈ pdf(collapsed_ref, 5.0) atol = 1.0e-12
 
-    # 4. Non-CF empirical quadrature fallback: LogNormal + Gamma - Gamma, Weibull
-    d_ln = convolved(LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5)))
+    # 4. Non-CF empirical quadrature fallback: LogNormal + Gamma - Gamma,
+    # Weibull
+    d_ln = convolved(
+        LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5))
+    )
     d_ln_num = convolved(
         LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5));
         method = NumericSolver(QuadGKJL())
@@ -119,14 +122,16 @@ end
     @test quantile(d, 0.5) ≈ quantile(df, 0.5) atol = 1.0e-4
 
     d32 = convolved(
-        Gamma(2.5f0, 2.0f0), difference(Gamma(3.0f0, 1.5f0), Gamma(3.0f0, 1.5f0))
+        Gamma(2.5f0, 2.0f0),
+        difference(Gamma(3.0f0, 1.5f0), Gamma(3.0f0, 1.5f0)),
     )
     @test pdf(d32, 3.0f0) isa Float32
     @test cdf(d32, 3.0f0) isa Float32
     @test pdf(d32, 3.0f0) ≈ Float32(pdf(d, 3.0)) rtol = 1.0f-3
     @test cdf(d32, 3.0f0) ≈ Float32(cdf(d, 3.0)) atol = 1.0f-3
 
-    # Non-Distribution duck-typed continuous leaf works cleanly with FourierSolver
+    # Non-Distribution duck-typed continuous leaf works cleanly with
+    # FourierSolver
     struct DuckFourierUniform{T <: Real}
         a::T
         b::T
@@ -135,7 +140,9 @@ end
         d.a <= x <= d.b ? inv(d.b - d.a) : zero(float(x))
     Distributions.cdf(d::DuckFourierUniform, x::Real) =
         clamp((x - d.a) / (d.b - d.a), zero(float(x)), one(float(x)))
-    Distributions.quantile(d::DuckFourierUniform, p::Real) = d.a + p * (d.b - d.a)
+    function Distributions.quantile(d::DuckFourierUniform, p::Real)
+        return d.a + p * (d.b - d.a)
+    end
     Distributions.params(d::DuckFourierUniform) = (d.a, d.b)
     Distributions.minimum(d::DuckFourierUniform) = d.a
     Distributions.maximum(d::DuckFourierUniform) = d.b
@@ -150,12 +157,19 @@ end
     end
 
     # Post-collapse 2-leaf tree must NOT auto-route to FourierSolver
-    d_post2 = difference(convolved(Gamma(2.0, 1.0), Gamma(3.0, 1.0)), LogNormal(1.0, 0.5))
-    @test !ConvolvedDistributions._should_auto_fourier(d_post2, AnalyticalSolver())
+    d_post2 = difference(
+        convolved(Gamma(2.0, 1.0), Gamma(3.0, 1.0)), LogNormal(1.0, 0.5)
+    )
+    @test !ConvolvedDistributions._should_auto_fourier(
+        d_post2, AnalyticalSolver()
+    )
 
-    # Infinite-variance Levy, BetaPrime(beta <= 2), and FDist(nu2 <= 4) reject FourierSolver
+    # Infinite-variance Levy, BetaPrime(beta <= 2), and FDist(nu2 <= 4) reject
+    # FourierSolver
     for bad in (Levy(0.0, 1.0), BetaPrime(2.0, 2.0), FDist(2.0, 4.0))
-        d_bad = convolved(bad, Normal(0.0, 1.0), Exponential(1.0); method = FourierSolver())
+        d_bad = convolved(
+            bad, Normal(0.0, 1.0), Exponential(1.0); method = FourierSolver()
+        )
         @test_throws ArgumentError pdf(d_bad, 2.0)
         @test_throws ArgumentError cdf(d_bad, 2.0)
     end
@@ -178,15 +192,16 @@ end
     f(m) = θ -> cdf(mk(θ, m), 3.0)
     @test f(AnalyticalSolver())(0.5) ≈ ref_value atol = 1.0e-10
     @test f(NumericSolver())(0.5) ≈ ref_value atol = 1.0e-10
-    @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈ ref_gradient atol =
-        1.0e-9
+    @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈
+        ref_gradient atol = 1.0e-9
     @test ForwardDiff.derivative(f(NumericSolver()), 0.5) ≈ ref_gradient atol =
         1.0e-9
 
     # Automatic differentiation agrees with finite differences of the same
     # default-solver function.
     h = 1.0e-5
-    fd = (f(AnalyticalSolver())(0.5 + h) - f(AnalyticalSolver())(0.5 - h)) / (2h)
+    fd = (f(AnalyticalSolver())(0.5 + h) - f(AnalyticalSolver())(0.5 - h)) /
+        (2h)
     @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈ fd atol = 1.0e-8
 end
 
@@ -199,10 +214,14 @@ end
     # Direct sum of the characteristic function at one frequency.
     function direct(leaf, edges, w)
         re = sum(1:(length(edges) - 1)) do i
-            gl_integrate(t -> pdf(leaf, t) * cos(w * t), edges[i], edges[i + 1], rule)
+            gl_integrate(
+                t -> pdf(leaf, t) * cos(w * t), edges[i], edges[i + 1], rule
+            )
         end
         im = sum(1:(length(edges) - 1)) do i
-            gl_integrate(t -> pdf(leaf, t) * sin(w * t), edges[i], edges[i + 1], rule)
+            gl_integrate(
+                t -> pdf(leaf, t) * sin(w * t), edges[i], edges[i + 1], rule
+            )
         end
         return re, im
     end

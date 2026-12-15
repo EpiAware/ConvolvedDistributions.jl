@@ -7,7 +7,9 @@
     allocated(f, d, x) = @allocated f(d, x)
     ds = (
         convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0); method = NumericSolver()),
-        convolved(LogNormal(1.0, 0.75), Gamma(3.0, 1.0); method = NumericSolver()),
+        convolved(
+            LogNormal(1.0, 0.75), Gamma(3.0, 1.0); method = NumericSolver()
+        ),
         difference(Gamma(3.0, 1.0), Gamma(2.0, 1.0); method = NumericSolver()),
         product(Gamma(3.0, 1.0), LogNormal(0.0, 0.5); method = NumericSolver()),
         ratio(Gamma(3.0, 1.0), Gamma(5.0, 1.0); method = NumericSolver()),

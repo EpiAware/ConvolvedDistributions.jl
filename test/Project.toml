@@ -37,7 +37,7 @@ DifferentiationInterfaceTest = "0.9, 0.10, 0.11"
 Distributions = "0.25"
 Documenter = "1"
 EpiAwareADTools = "0.2.5"
-EpiAwarePackageTools = "0.5.3"
+EpiAwarePackageTools = "0.6"
 ExplicitImports = "1"
 ForwardDiff = "0.10, 1"
 Integrals = "4, 5.1"
@@ -52,4 +52,5 @@ TestItems = "1"
 
 [sources]
 ConvolvedDistributions = {path = ".."}
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}  # pragma: allowlist secret
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "f33496cca5ab44fe8cfd61a3d671889f4625d115"}

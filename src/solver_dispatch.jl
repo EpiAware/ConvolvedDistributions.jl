@@ -413,7 +413,8 @@ Distributions.pdf(r::_Reflected, x::Real) = pdf(r.d, -x)
 Distributions.quantile(r::_Reflected, p::Real) = -quantile(r.d, 1 - p)
 EpiAwareADTools.cdf_ad_safe(r::_Reflected, x::Real) = _survival(r.d, -x)
 EpiAwareADTools.pdf_ad_safe(r::_Reflected, x::Real) = pdf_ad_safe(r.d, -x)
-EpiAwareADTools.primal_distribution(r::_Reflected) = _Reflected(primal_distribution(r.d))
+EpiAwareADTools.primal_distribution(r::_Reflected) =
+    _Reflected(primal_distribution(r.d))
 
 # Component types the reflection applies to: plain continuous distributions.
 _is_reflectable(::Type{<:AbstractConvolvedDistribution}) = false
@@ -427,13 +428,16 @@ function _numeric_ccdf(
     if _is_reflectable(U) && _is_reflectable(V) &&
             isone(occurrence_probability(a)) && isone(occurrence_probability(b))
         return convolved_cdf(
-            Convolved((_Reflected(a), _Reflected(b)), method), (_Reflected(a), _Reflected(b)), -x, method
+            Convolved((_Reflected(a), _Reflected(b)), method),
+            (_Reflected(a), _Reflected(b)), -x, method
         )
     end
     return 1 - convolved_cdf(d, components, x, method)
 end
 
-function _numeric_ccdf(d::Convolved, components::Tuple, x::Real, method::NumericSolver)
+function _numeric_ccdf(
+        d::Convolved, components::Tuple, x::Real, method::NumericSolver
+    )
     return 1 - convolved_cdf(d, components, x, method)
 end
 
@@ -488,7 +492,9 @@ function _numeric_logccdf(
     return _numeric_logccdf_complement(d, components, x, method)
 end
 
-function _numeric_logccdf(d::Convolved, components::Tuple, x::Real, method::NumericSolver)
+function _numeric_logccdf(
+        d::Convolved, components::Tuple, x::Real, method::NumericSolver
+    )
     return _numeric_logccdf_complement(d, components, x, method)
 end
 
@@ -814,7 +820,11 @@ function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
         _uniform_window_cdf_supported(components[1], components[2])
     flags = map(_CONVOLVED_QUANTITY_KEYS, _CONVOLVED_QUANTITY_GENERICS) do k, g
         is_cdf_q = k === :cdf || k === :logcdf || k === :ccdf || k === :logccdf
-        collapses || ((is_cdf_q ? cdf_ok : true) && _more_specific_pair_method(g, components, method))
+        collapses ||
+            (
+            (is_cdf_q ? cdf_ok : true) &&
+                _more_specific_pair_method(g, components, method)
+        )
     end
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(flags)
 end
@@ -1825,7 +1835,8 @@ function compound_pair(count::Geometric, summand::Bernoulli)
     # `Geometric(1)` is a point mass at zero, but Distributions evaluates its
     # density there as `0 * log1p(-1)`, a `NaN`. The same law as a
     # `NegativeBinomial(1, 1)` is exact.
-    return thinned == 1 ? NegativeBinomial(one(thinned), thinned) : Geometric(thinned)
+    return thinned == 1 ? NegativeBinomial(one(thinned), thinned) :
+        Geometric(thinned)
 end
 
 # `p / (1 - (1 - p)(1 - q))` written as `p / (p + q (1 - p))`: the same value,
