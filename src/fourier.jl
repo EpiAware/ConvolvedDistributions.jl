@@ -215,18 +215,36 @@ function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
     # The outer panels run from the window ends to the outermost quantile
     # breaks, so the 1e-6 tails beyond those breaks are not dropped.
     breaks = vcat(lo, _panel_breaks(d, lo, hi), hi)
+    wmax = isempty(ws) ? 0.0 : Float64(ws[end])
+    ts, wts = _cf_nodes(breaks, wmax)
+
+    if isempty(ts)
+        Tz = promote_type(Tw, typeof(pdf_ad_safe(d, Tw(lo))))
+        return zeros(Tz, length(ws)), zeros(Tz, length(ws))
+    end
+
+    # Only the density values depend on the differentiated parameters. The
+    # cosine and sine tables are constants, so the grid is two matrix-vector
+    # products and an AD tape holds one value per node, not one per node and
+    # frequency.
+    dens = [Tw(wts[m]) * pdf_ad_safe(d, Tw(ts[m])) for m in eachindex(ts)]
+    cos_table, sin_table = _cf_tables(ws, ts)
+    return cos_table * dens, sin_table * dens
+end
+
+# Quadrature nodes and weights of the leaf characteristic function over the
+# panels `breaks`, as Float64 constants of the primal bounds. The sub-panel
+# count follows the phase `wmax * span` alone, so control flow never depends on
+# the differentiated parameters; every AD backend treats the result as a
+# constant.
+function _cf_nodes(breaks::AbstractVector, wmax::Real)
     nodes = _PANEL_GL.nodes
     weights = _PANEL_GL.weights
-    wmax = isempty(ws) ? 0.0 : Float64(ws[end])
-
-    # Precompute all quadrature nodes & weights as Float64 constants.
     ts = Float64[]
     wts = Float64[]
-    n_pts = length(breaks) - 1
-    for i in 1:n_pts
+    for i in 1:(length(breaks) - 1)
         plo = breaks[i]
-        phi = breaks[i + 1]
-        span = phi - plo
+        span = breaks[i + 1] - plo
         span <= 0.0 && continue
         # No cap on `nsub`: a wide outer panel of a heavy-tailed leaf needs
         # as many sub-panels as its phase demands to keep the grid accurate.
@@ -241,31 +259,26 @@ function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
             end
         end
     end
+    return ts, wts
+end
 
-    if isempty(ts)
-        Tz = promote_type(Tw, typeof(pdf_ad_safe(d, Tw(lo))))
-        return zeros(Tz, length(ws)), zeros(Tz, length(ws))
-    end
-
-    # The frequencies are equally spaced, `ws[k] = k * ws[1]`, so `e^{i w_k t}`
-    # follows from `e^{i w_1 t}` by one complex multiplication per frequency,
-    # in place of a `sincos` call. The accumulators' element type is seeded by
-    # `pdf_ad_safe(d, Tw(ts[1]))`.
-    wpdf1 = Tw(wts[1]) * pdf_ad_safe(d, Tw(ts[1]))
-    re_out = zeros(typeof(wpdf1 * one(Tw)), length(ws))
-    im_out = zeros(typeof(wpdf1 * one(Tw)), length(ws))
+# Cosine and sine of every frequency at every node, as constants. The
+# frequencies are equally spaced, `ws[k] = k * ws[1]`, so `e^{i w_k t}` follows
+# from `e^{i w_1 t}` by one complex multiplication per frequency, in place of a
+# `sincos` call. A table of this size is kept off the AD tape.
+function _cf_tables(ws::AbstractVector{Tw}, ts::AbstractVector) where {Tw}
+    cos_table = Matrix{Tw}(undef, length(ws), length(ts))
+    sin_table = Matrix{Tw}(undef, length(ws), length(ts))
     for m in eachindex(ts)
-        tm = Tw(ts[m])
-        wpdf = Tw(wts[m]) * pdf_ad_safe(d, tm)
-        s1, c1 = sincos(ws[1] * tm)
+        s1, c1 = sincos(ws[1] * Tw(ts[m]))
         c, s = c1, s1
         for k in eachindex(ws)
-            re_out[k] += wpdf * c
-            im_out[k] += wpdf * s
+            cos_table[k, m] = c
+            sin_table[k, m] = s
             c, s = c * c1 - s * s1, s * c1 + c * s1
         end
     end
-    return re_out, im_out
+    return cos_table, sin_table
 end
 
 function _tree_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
