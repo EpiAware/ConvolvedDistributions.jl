@@ -334,12 +334,10 @@ function _ratio_moment_source(d::Ratio)
         ArgumentError(
             "mean(Ratio) has no closed form for components " *
                 "$(_family_names(d)): E[X / Y] = E[X] E[1/Y] needs an " *
-                "inverse " *
-                "moment of the denominator, which this package does not " *
-                "compute and which need not exist; the analytic pairs " *
+                "inverse moment of the denominator, which this package does " *
+                "not compute and which need not exist; the analytic pairs " *
                 "(zero-mean Normal/Normal, Gamma/Gamma, Chisq/Chisq) " *
-                "delegate " *
-                "to their closed form instead"
+                "delegate to their closed form instead"
         )
     )
     return analytic
@@ -621,12 +619,10 @@ function _throw_ratio_window(d::Ratio)
         ArgumentError(
             "a Ratio with numerator $(nameof(typeof(d.x))) reaching below " *
                 "zero, or denominator $(nameof(typeof(d.y))) reaching below " *
-                "zero, has no cheap effective-support bound, so it cannot " *
-                "be a " *
-                "component of another combination's numeric quadrature; use " *
-                "a " *
-                "non-negative numerator with a non-negative denominator, or " *
-                "place the ratio outermost"
+                "zero, has no cheap effective-support bound, so it cannot be " *
+                "a component of another combination's numeric quadrature; " *
+                "use a non-negative numerator with a non-negative " *
+                "denominator, or place the ratio outermost"
         )
     )
 end

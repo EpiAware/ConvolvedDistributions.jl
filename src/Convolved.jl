@@ -1066,10 +1066,9 @@ function _convolved_quadrature_composite(
     Wc = _panel_weights(last_comp, bounds, wts, Tc)
 
     z = zero(kernel(rest, first(x) - Tc[1, 1]) * Wc[1, 1])
-    # A plain loop over a top-level helper, rather than a `map` closure over
-    # the grid arrays: the arrays then reach the helper as call arguments with
-    # their own activity, and no closure struct mixes constant and active
-    # memory.
+    # A plain loop over a top-level helper, rather than a `map` closure over the
+    # grid arrays: the arrays then reach the helper as call arguments with their
+    # own activity, and no closure struct mixes constant and active memory.
     out = Vector{typeof(z)}(undef, length(x))
     for j in eachindex(x)
         out[j] = _composite_point(

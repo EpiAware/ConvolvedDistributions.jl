@@ -53,15 +53,13 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 - [`integrate`](@ref): The pluggable entry point dispatching on a solver.
 "
 struct GaussLegendre{N}
-    "Whether this is the payload an argument-free `AnalyticalSolver()` or " *
-        "`NumericSolver()` holds, as opposed to one a caller built."
+    "Whether this is the default payload an argument-free solver holds."
     default::Bool
 end
 
 # Fixed Gauss-Legendre rule carrying its own reference nodes/weights on
 # `[-1, 1]`. Holding the nodes/weights directly, as tuples, (and calling the
-# integrand
-# inline in `_gl_reduce`) rather than going through an Integrals.jl
+# integrand inline in `_gl_reduce`) rather than going through an Integrals.jl
 # `IntegralProblem`/`solve` boundary lets Julia specialise on the
 # integrand's concrete return type, so `Dual`s and AD tangents propagate
 # and the result type is inferred. This is the AD-safe pattern from
@@ -138,9 +136,8 @@ GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre{n}(false)
 # an explicit `GaussLegendre(; n = 64)` builds, marked as the default.
 _default_gl_payload() = GaussLegendre{_DEFAULT_NODES}(true)
 
-# Two solvers are equal when they integrate the same way, whether or not one
-# was marked as the default, so an explicit `GaussLegendre(; n = 64)` still
-# takes
+# Two solvers are equal when they integrate the same way, whether or not one was
+# marked as the default, so an explicit `GaussLegendre(; n = 64)` still takes
 # the native numeric path; `is_default_payload` is what tells them apart.
 Base.:(==)(::GaussLegendre{N}, ::GaussLegendre{M}) where {N, M} = N == M
 Base.hash(::GaussLegendre{N}, h::UInt) where {N} = hash(N, h)
@@ -247,8 +244,7 @@ function gl_integrate(f::F, lo, hi, rule::_GL = _CONVOLVED_GL) where {F}
 end
 
 # Interior split points of an adaptive quadrature over `[lower, upper]`, found
-# on
-# primal values; the Integrals.jl extension adds the method for `QuadGKJL`. A
+# on primal values; the Integrals.jl extension adds the method for `QuadGKJL`. A
 # fixed hyperparameter of the quadrature, so every AD backend treats it as a
 # constant.
 function _adaptive_breaks end

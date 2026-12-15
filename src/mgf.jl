@@ -26,10 +26,9 @@ function _mgf_fallback(c::UnivariateDistribution, t::Real)
         throw(
             ArgumentError(
                 "mgf($(typeof(c)), $t) has no closed form in " *
-                    "Distributions.jl " *
-                    "and its quadrature is only taken where it converges: " *
-                    "t <= 0 for a law bounded below, t >= 0 for one bounded " *
-                    "above"
+                    "Distributions.jl and its quadrature is only taken where " *
+                    "it converges: t <= 0 for a law bounded below, t >= 0 " *
+                    "for one bounded above"
             )
         )
     end

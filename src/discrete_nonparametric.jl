@@ -35,18 +35,16 @@
 # therefore a `Continuous`-typed combination whose every quantity is
 # exact: `is_exact` is the predicate to consult, not `value_support`.
 
-# Merge coincident atoms. Two atoms whose values agree to within a
-# tolerance scaled to the largest magnitude present are one atom: the
-# values arrive from floating-point arithmetic on the component grids
-# (`0.1 + 0.5` and `0.2 + 0.4` differ by one ulp), and a lookup on the
-# result is an exact-equality test, so leaving them apart would split
-# the mass of a single point over two keys neither of which the caller's
-# value hits. The grouping runs on primal values (no index reaches the
-# AD tape), the weights are summed per group without mutating any array
-# (avoiding ReverseDiff's `TrackedArray` `setindex!` mutation trap), and the
-# first
-# value of each group is kept so the result's support carries the
-# component supports' own element type.
+# Merge coincident atoms. Two atoms whose values agree to within a tolerance
+# scaled to the largest magnitude present are one atom: the values arrive from
+# floating-point arithmetic on the component grids (`0.1 + 0.5` and `0.2 + 0.4`
+# differ by one ulp), and a lookup on the result is an exact-equality test, so
+# leaving them apart would split the mass of a single point over two keys
+# neither of which the caller's value hits. The grouping runs on primal values
+# (no index reaches the AD tape), the weights are summed per group without
+# mutating any array (avoiding ReverseDiff's `TrackedArray` `setindex!` mutation
+# trap), and the first value of each group is kept so the result's support
+# carries the component supports' own element type.
 function _merge_atoms(values::AbstractVector, weights::AbstractVector)
     pv = map(v -> Float64(primal(v)), values)
     perm = sortperm(pv)

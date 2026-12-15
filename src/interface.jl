@@ -211,8 +211,8 @@ end
 # together (a genuine `Distributions.jl` object answers all of them), so
 # one check covers `pdf`/`cdf`/... alike. `Convolved` overrides this
 # with a per-type answer instead (solver_dispatch.jl): its pair-specific closed
-# forms (e.g. the
-# Gamma+Uniform uniform-window forms) are NOT `_maybe_analytic`-visible
+# forms (e.g. the Gamma+Uniform uniform-window forms) are NOT
+# `_maybe_analytic`-visible
 # (they compute a quantity directly, with no analytic distribution
 # object behind them), so it needs a per-quantity answer this generic
 # default cannot give. Recursion through nesting falls out for free
@@ -468,10 +468,8 @@ function _check_strict(d::AbstractConvolvedDistribution, strict::Bool)
         ArgumentError(
             "$(nameof(typeof(d)))(...; strict = true) requires an exact " *
                 "route (a closed form or the exact discrete fold), but no " *
-                "exact " *
-                "route exists for components $(_family_names(d)); pass " *
-                "strict " *
-                "= false to allow quadrature"
+                "exact route exists for components $(_family_names(d)); pass " *
+                "strict = false to allow quadrature"
         )
     )
 end
@@ -521,12 +519,11 @@ function _check_atoms_visible(d::AbstractConvolvedDistribution)
         ArgumentError(
             "$(nameof(typeof(d))) of components $(_family_names(d)) would " *
                 "evaluate by quadrature, which cannot see the point masses " *
-                "of " *
-                "the discrete component(s) $atoms and would return a density " *
-                "of zero everywhere; use integer-lattice discrete components " *
-                "(`Base.eltype <: Integer`) for the exact lattice fold, or " *
-                "finite-support `DiscreteNonParametric` components for the " *
-                "exact closed form"
+                "of the discrete component(s) $atoms and would return a " *
+                "density of zero everywhere; use integer-lattice discrete " *
+                "components (`Base.eltype <: Integer`) for the exact lattice " *
+                "fold, or finite-support `DiscreteNonParametric` components " *
+                "for the exact closed form"
         )
     )
 end

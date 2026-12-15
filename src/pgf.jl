@@ -185,9 +185,8 @@ function _pgf_series_sum(d, s::Real, lo::Int, hi::Union{Int, Nothing})
         if hi === nothing && k - lo > _PGF_SERIES_MAX_TERMS
             throw(
                 ErrorException(
-                    "pgf fallback for $(nameof(typeof(d))) did not reach " *
-                        "the mass tolerance within $_PGF_SERIES_MAX_TERMS " *
-                        "terms; " *
+                    "pgf fallback for $(nameof(typeof(d))) did not reach the " *
+                        "mass tolerance within $_PGF_SERIES_MAX_TERMS terms; " *
                         "the tail could not be bounded"
                 )
             )
