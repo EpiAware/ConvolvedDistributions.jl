@@ -246,8 +246,9 @@ function _cf_nodes(breaks::AbstractVector, wmax::Real)
         plo = breaks[i]
         span = breaks[i + 1] - plo
         span <= 0.0 && continue
-        phase_subs = ceil(Int, (wmax * span) / _CF_RADIANS_PER_SUBPANEL)
-        nsub = max(1, min(64, phase_subs))
+        # No cap on `nsub`: a wide outer panel of a heavy-tailed leaf needs
+        # as many sub-panels as its phase demands to keep the grid accurate.
+        nsub = max(1, ceil(Int, (wmax * span) / _CF_RADIANS_PER_SUBPANEL))
         sub_w = span / nsub
         half = 0.5 * sub_w
         for sub in 0:(nsub - 1)
