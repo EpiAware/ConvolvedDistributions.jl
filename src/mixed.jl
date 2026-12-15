@@ -1,26 +1,37 @@
 # ============================================================================
-# Mixed count law: a count family with a random parameter
+# Mixed law: a family of laws with a random parameter
 # ============================================================================
 
 @doc raw"""
-    Mixed{F, D}
+    Mixed{F, D, S}
 
-A count ``N`` with ``N \mid \lambda \sim \mathrm{Poisson}(\lambda)`` and
-``\lambda`` drawn from the non-negative continuous law `rate`.
-`F` is the count family, `Poisson` here, and `D` the type of the mixing law.
-Offspring laws with more dispersion than a negative binomial, such as the
-Poisson-lognormal and the Poisson-Weibull, are mixed Poisson laws.
+A law ``X`` with ``X \mid p \sim \mathrm{family}(p)`` and the parameter ``p``
+drawn once from the continuous law `law`: the marginal law of `X`.
+`family` is any callable from a parameter to a distribution, so
+`Poisson` gives the mixed Poisson laws (Poisson-lognormal, Poisson-Weibull,
+the negative binomial for a Gamma rate), `p -> Binomial(n, p)` gives the
+beta-binomial for a Beta `p`, and `p -> compound(summand, Bernoulli(p))`
+gives a random-sum law whose count is thinned by a random probability.
+`F` is the type of `family`, `D` the type of `law` and `S` the value support of
+the laws `family` returns.
 
-The mass function integrates ``\mathrm{Poisson}(\lambda)`` against the density
-of `rate` over its quantile panels, and the mean and variance follow from the
-rate's moments: ``E[N] = E[\lambda]`` and
-``\mathrm{Var}[N] = E[\lambda] + \mathrm{Var}[\lambda]``.
-The probability generating function is the rate's mgf at ``s - 1``.
+The mass or density, the distribution function and the probability generating
+function average the fixed-parameter quantity over the quantile panels of
+`law`, and the mean and variance follow from the laws of total expectation and
+total variance:
+``E[X] = E_p[E[X \mid p]]`` and
+``\mathrm{Var}[X] = E_p[\mathrm{Var}[X \mid p]] + \mathrm{Var}_p[E[X \mid p]]``.
+A mixed Poisson law has them in closed form from the moments of `law`, and its
+probability generating function is the mgf of `law` at ``s - 1``.
+A draw takes `p` from `law`, then a draw from `family(p)`.
 
+The support is read from `family` at the median of `law`, so it must not depend
+on the parameter.
 Build one with [`mixed`](@ref).
 
 # Fields
-- `law`: A continuous distribution with non-negative support.
+- `family`: A callable from a parameter to a distribution.
+- `law`: The continuous distribution of the parameter.
 
 # Examples
 ```jldoctest
@@ -37,30 +48,25 @@ true
 
 See also: [`mixed`](@ref)
 """
-struct Mixed{F, D <: ContinuousUnivariateDistribution} <:
-    DiscreteUnivariateDistribution
-    "The law of the count family's mixed parameter."
+struct Mixed{F, D <: ContinuousUnivariateDistribution, S <: ValueSupport} <:
+    Distribution{Univariate, S}
+    "The callable from a parameter to a distribution."
+    family::F
+    "The law of the parameter."
     law::D
-
-    function Mixed{F}(law::D) where {F, D <: ContinuousUnivariateDistribution}
-        minimum(law) >= 0 || throw(
-            ArgumentError(
-                "mixed(Poisson, law) requires a law with non-negative " *
-                    "support, got minimum = $(minimum(law))"
-            )
-        )
-        return new{F, D}(law)
-    end
 end
 
 @doc raw"""
-    mixed(Poisson, law)
+    mixed(family, law)
 
-The mixed Poisson law whose rate is drawn from `law`; see [`Mixed`](@ref).
+The law of `family(p)` with the parameter `p` drawn from `law`; see
+[`Mixed`](@ref).
 
 # Arguments
-- `Poisson`: The count family; only `Poisson` is defined.
-- `law`: A continuous distribution with non-negative support.
+- `family`: A callable from a parameter to a distribution, such as `Poisson`
+  or `p -> Binomial(10, p)`.
+- `law`: A continuous distribution of the parameter, with support inside the
+  parameters `family` accepts.
 
 # Examples
 ```jldoctest
@@ -73,46 +79,94 @@ d = mixed(Poisson, LogNormal(0.5, 1.0))
 
 (true, true)
 ```
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# A Beta probability of success gives the beta-binomial.
+d = mixed(p -> Binomial(5, p), Beta(2.0, 3.0))
+isapprox(pdf(d, 2), pdf(BetaBinomial(5, 2.0, 3.0), 2); atol = 1.0e-12)
+
+# output
+
+true
+```
 """
-function mixed(::Type{Poisson}, law::ContinuousUnivariateDistribution)
-    return Mixed{Poisson}(law)
+function mixed(family, law::ContinuousUnivariateDistribution)
+    _check_parameter_support(family, law)
+    S = _component_support(typeof(family(_median_parameter(law))))
+    # A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
+    F = family isa Type ? Type{family} : typeof(family)
+    return Mixed{F, typeof(law), S}(family, law)
 end
 
-Distributions.params(d::Mixed{Poisson}) = (d.law,)
-Base.minimum(::Mixed{Poisson}) = 0
-Base.maximum(::Mixed{Poisson}) = Inf
-Distributions.insupport(::Mixed{Poisson}, k::Real) = isinteger(k) && k >= 0
-Base.eltype(::Type{<:Mixed{Poisson}}) = Int
-Distributions.mean(d::Mixed{Poisson}) = mean(d.law)
-Distributions.var(d::Mixed{Poisson}) = mean(d.law) + var(d.law)
+# The parameter window the quadrature integrates over must lie inside the
+# parameters `family` accepts, so a bad pairing fails at construction.
+function _check_parameter_support(family, law)
+    lo, hi = _fourier_leaf_bounds(law)
+    try
+        family(lo)
+        family(hi)
+    catch err
+        err isa Union{ArgumentError, DomainError} || rethrow()
+        throw(
+            ArgumentError(
+                "mixed(family, law) requires a law whose support " *
+                    "[$lo, $hi] lies inside the parameters `family` accepts"
+            )
+        )
+    end
+    return nothing
+end
 
-# `E[Poisson(λ)(k)]` over the rate law, on the quantile panels of the rate
+# The median parameter on primal values, so a differentiated `law` never puts
+# a tangent through the median.
+_median_parameter(law) = median(primal_distribution(law))
+
+# `E[g(family(p))]` over the parameter law, on the quantile panels of the law
 # between its 1e-12 and 1 - 1e-12 quantiles (its support where bounded).
-function _mixed_poisson_pmf(rate, k::Integer)
-    k < 0 && return zero(float(partype(rate)))
-    lo, hi = _fourier_leaf_bounds(rate)
-    integrand(λ) = pdf(Poisson(λ), k) * pdf_ad_safe(rate, λ)
-    return _panel_integrate(integrand, lo, hi, rate)
+function _mix(g, d::Mixed)
+    lo, hi = _fourier_leaf_bounds(d.law)
+    integrand(p) = g(d.family(p)) * pdf_ad_safe(d.law, p)
+    return _panel_integrate(integrand, lo, hi, d.law)
 end
 
-function Distributions.pdf(d::Mixed{Poisson}, k::Integer)
-    return max(_mixed_poisson_pmf(d.law, k), zero(float(partype(d.law))))
+_representative(d::Mixed) = d.family(_median_parameter(d.law))
+
+Distributions.params(d::Mixed) = (d.law,)
+Base.minimum(d::Mixed) = minimum(_representative(d))
+Base.maximum(d::Mixed) = maximum(_representative(d))
+Distributions.insupport(d::Mixed, x::Real) = insupport(_representative(d), x)
+Base.eltype(::Type{<:Mixed{F, D, Discrete}}) where {F, D} = Int
+Base.eltype(::Type{<:Mixed{F, D, Continuous}}) where {F, D} = Float64
+
+Distributions.mean(d::Mixed) = _mix(mean, d)
+function Distributions.var(d::Mixed)
+    second_moment = _mix(m -> var(m) + mean(m)^2, d)
+    return second_moment - mean(d)^2
 end
-function Distributions.pdf(d::Mixed{Poisson}, x::Real)
-    return isinteger(x) ? pdf(d, Int(x)) : zero(float(partype(d.law)))
+const _MixedPoisson = Mixed{Type{Poisson}}
+Distributions.mean(d::_MixedPoisson) = mean(d.law)
+Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
+
+function Distributions.pdf(d::Mixed, x::Real)
+    insupport(d, x) || return zero(float(partype(d.law)))
+    return max(_mix(m -> pdf(m, x), d), zero(float(partype(d.law))))
 end
-function Distributions.logpdf(d::Mixed{Poisson}, x::Real)
+function Distributions.logpdf(d::Mixed, x::Real)
     insupport(d, x) || return oftype(float(partype(d.law)), -Inf)
-    return log(pdf(d, Int(x)))
+    return log(pdf(d, x))
 end
-function Distributions.cdf(d::Mixed{Poisson}, x::Real)
-    x < 0 && return zero(float(partype(d.law)))
-    return min(sum(j -> pdf(d, j), 0:floor(Int, x)), one(float(partype(d.law))))
+function Distributions.cdf(d::Mixed, x::Real)
+    one_ = one(float(partype(d.law)))
+    return clamp(_mix(m -> cdf(m, x), d), zero(one_), one_)
 end
 
-# `pgf(s) = E[e^{λ (s - 1)}]`, the rate's mgf at `s - 1`.
-pgf(d::Mixed{Poisson}, s::Real) = _mgf(d.law, s - 1)
+# `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
+# the rate law at `s - 1`.
+pgf(d::Mixed, s::Real) = _mix(m -> pgf(m, s), d)
+pgf(d::_MixedPoisson, s::Real) = _mgf(d.law, s - 1)
 
-function Base.rand(rng::AbstractRNG, d::Mixed{Poisson})
-    return rand(rng, Poisson(rand(rng, d.law)))
+function Base.rand(rng::AbstractRNG, d::Mixed)
+    return rand(rng, d.family(rand(rng, d.law)))
 end

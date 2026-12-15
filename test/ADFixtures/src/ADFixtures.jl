@@ -24,8 +24,9 @@ __precompile__(false)
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     tilted_window_cdf, tilted_window_pdf
-using Distributions: Distributions, Bernoulli, Binomial, DiscreteNonParametric,
-    Exponential, Gamma, Geometric, LogNormal, NegativeBinomial, Normal, Poisson,
+using Distributions: Distributions, Bernoulli, Beta, Binomial,
+    DiscreteNonParametric, Exponential, Gamma, Geometric, LogNormal,
+    NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -887,6 +888,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             k -> logpdf(mixed(Poisson, LogNormal(θ[1], θ[2])), k), ks
         ),
         [0.5, 0.6], (Constant(obs_discrete),)
+    )
+
+    # A law mixed over a callable: the Beta shapes of the success probability
+    # reach the mass function through the callable.
+    _push!(
+        "Mixed Binomial Beta probability logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(p -> Binomial(6, p), Beta(θ[1], θ[2])), k), ks
+        ),
+        [2.0, 3.0], (Constant([0, 1, 2, 4, 6]),)
     )
 
     # A solver payload built outside the differentiated function and passed in

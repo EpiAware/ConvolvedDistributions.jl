@@ -64,10 +64,10 @@ end
         (f(0.5 + h) - f(0.5 - h)) / (2h) atol = 1.0e-8
 end
 
-@testitem "mixed names the count family and the mixing law" begin
+@testitem "mixed names the family, the mixing law and the support" begin
     using Distributions
 
     d = mixed(Poisson, Gamma(2.0, 1.0))
-    @test d isa ConvolvedDistributions.Mixed{Poisson, <:Gamma}
+    @test d isa ConvolvedDistributions.Mixed{Type{Poisson}, <:Gamma, Discrete}
     @test params(d) == (Gamma(2.0, 1.0),)
 end
