@@ -265,7 +265,9 @@ function product(
         x, y;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    return _check_route(Product(x, y; method = method), strict)
+    d = Product(x, y; method = method)
+    _check_route(d, strict)
+    return d
 end
 
 # The component-family names for a `strict = true` construction error

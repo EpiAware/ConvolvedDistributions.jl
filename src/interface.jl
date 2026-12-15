@@ -460,8 +460,8 @@ function _check_components(components::Tuple)
 end
 
 function _check_strict(d::AbstractConvolvedDistribution, strict::Bool)
-    strict || return d
-    is_exact(d) && return d
+    strict || return nothing
+    is_exact(d) && return nothing
     throw(
         ArgumentError(
             "$(nameof(typeof(d)))(...; strict = true) requires an exact " *
@@ -491,10 +491,13 @@ end
 # `strict` check, via `_check_route`.
 
 # Shared construction check behind the public verbs: the atoms guard
-# above, then the `strict = true` promise.
+# above, then the `strict = true` promise. It only throws or returns `nothing`,
+# and the verb returns the law itself, so the Enzyme extension can mark this
+# call inactive without making the returned law a constant.
 function _check_route(d::AbstractConvolvedDistribution, strict::Bool)
     _check_atoms_visible(d)
-    return _check_strict(d, strict)
+    _check_strict(d, strict)
+    return nothing
 end
 
 # A genuine discrete leaf: the only components whose point masses are

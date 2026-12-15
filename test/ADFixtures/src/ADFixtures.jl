@@ -895,6 +895,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.5, 0.3], (Constant(obs),)
     )
 
+    # A `strict = true` construction inside the differentiated function: the
+    # construction check resolves the route and must not change the gradient.
+    _push!(
+        "Convolved strict Gamma+Uniform cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0); strict = true), x
+            ), obs
+        ),
+        [2.0, 1.0], (Constant(obs),)
+    )
+
     # pgf primitive: the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.

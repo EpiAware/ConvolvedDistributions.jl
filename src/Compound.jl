@@ -301,7 +301,9 @@ function compound(
         count, summand;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    return _check_strict(Compound(count, summand; method = method), strict)
+    d = Compound(count, summand; method = method)
+    _check_strict(d, strict)
+    return d
 end
 
 # The component-family names for a `strict = true` construction error
