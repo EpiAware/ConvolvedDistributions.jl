@@ -84,7 +84,15 @@ _additive_leaf_count(::Any) = 1
 const _FOURIER_TERMS_PER_SPREAD = 24
 const _AUTO_FOURIER_MAX_TERMS = 2048
 
+# A duck-typed leaf has no moments to size the terms from, so it keeps the
+# `FourierSolver` default.
+_has_moments(::Any) = false
+_has_moments(::Distributions.UnivariateDistribution) = true
+_has_moments(d::Convolved) = all(_has_moments, d.components)
+_has_moments(d::Difference) = _has_moments(d.x) && _has_moments(d.y)
+
 function _auto_fourier_terms(d)
+    _has_moments(d) && _has_finite_variance(d) || return 0
     a, b = _fourier_bounds(d)
     spread = Distributions.std(primal_distribution(d))
     return ceil(Int, _FOURIER_TERMS_PER_SPREAD * (b - a) / (pi * spread))
