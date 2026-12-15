@@ -60,3 +60,11 @@ end
     h = 1.0e-5
     @test ForwardDiff.derivative(f, 0.5) ≈ (f(0.5 + h) - f(0.5 - h)) / (2h) atol = 1.0e-8
 end
+
+@testitem "mixed names the count family and the mixing law" begin
+    using Distributions
+
+    d = mixed(Poisson, Gamma(2.0, 1.0))
+    @test d isa ConvolvedDistributions.Mixed{Poisson, <:Gamma}
+    @test params(d) == (Gamma(2.0, 1.0),)
+end

@@ -1,12 +1,13 @@
 # ============================================================================
-# Mixed Poisson law: a Poisson count with a random rate
+# Mixed count law: a count family with a random parameter
 # ============================================================================
 
 @doc raw"""
-    MixedPoisson(rate)
+    Mixed{F, D}
 
 A count ``N`` with ``N \mid \lambda \sim \mathrm{Poisson}(\lambda)`` and
 ``\lambda`` drawn from the non-negative continuous law `rate`.
+`F` is the count family, `Poisson` here, and `D` the type of the mixing law.
 Offspring laws with more dispersion than a negative binomial, such as the
 Poisson-lognormal and the Poisson-Weibull, are mixed Poisson laws.
 
@@ -18,8 +19,8 @@ The probability generating function is the rate's mgf at ``s - 1``.
 
 Build one with [`mixed`](@ref).
 
-# Arguments
-- `rate`: A continuous distribution with non-negative support.
+# Fields
+- `law`: A continuous distribution with non-negative support.
 
 # Examples
 ```jldoctest
@@ -36,29 +37,30 @@ true
 
 See also: [`mixed`](@ref)
 """
-struct MixedPoisson{R <: ContinuousUnivariateDistribution} <: DiscreteUnivariateDistribution
-    "The law of the Poisson rate."
-    rate::R
+struct Mixed{F, D <: ContinuousUnivariateDistribution} <:
+    DiscreteUnivariateDistribution
+    "The law of the count family's mixed parameter."
+    law::D
 
-    function MixedPoisson(rate::R) where {R <: ContinuousUnivariateDistribution}
-        minimum(rate) >= 0 || throw(
+    function Mixed{F}(law::D) where {F, D <: ContinuousUnivariateDistribution}
+        minimum(law) >= 0 || throw(
             ArgumentError(
-                "mixed(Poisson, rate) requires a rate law with non-negative " *
-                    "support, got minimum = $(minimum(rate))"
+                "mixed(Poisson, law) requires a law with non-negative " *
+                    "support, got minimum = $(minimum(law))"
             )
         )
-        return new{R}(rate)
+        return new{F, D}(law)
     end
 end
 
 @doc raw"""
-    mixed(Poisson, rate)
+    mixed(Poisson, law)
 
-The mixed Poisson law whose rate is drawn from `rate`; see [`MixedPoisson`](@ref).
+The mixed Poisson law whose rate is drawn from `law`; see [`Mixed`](@ref).
 
 # Arguments
 - `Poisson`: The count family; only `Poisson` is defined.
-- `rate`: A continuous distribution with non-negative support.
+- `law`: A continuous distribution with non-negative support.
 
 # Examples
 ```jldoctest
@@ -72,40 +74,45 @@ d = mixed(Poisson, LogNormal(0.5, 1.0))
 (true, true)
 ```
 """
-mixed(::Type{Poisson}, rate::ContinuousUnivariateDistribution) = MixedPoisson(rate)
+function mixed(::Type{Poisson}, law::ContinuousUnivariateDistribution)
+    return Mixed{Poisson}(law)
+end
 
-Distributions.params(d::MixedPoisson) = (d.rate,)
-Base.minimum(::MixedPoisson) = 0
-Base.maximum(::MixedPoisson) = Inf
-Distributions.insupport(::MixedPoisson, k::Real) = isinteger(k) && k >= 0
-Base.eltype(::Type{<:MixedPoisson}) = Int
-Distributions.mean(d::MixedPoisson) = mean(d.rate)
-Distributions.var(d::MixedPoisson) = mean(d.rate) + var(d.rate)
+Distributions.params(d::Mixed{Poisson}) = (d.law,)
+Base.minimum(::Mixed{Poisson}) = 0
+Base.maximum(::Mixed{Poisson}) = Inf
+Distributions.insupport(::Mixed{Poisson}, k::Real) = isinteger(k) && k >= 0
+Base.eltype(::Type{<:Mixed{Poisson}}) = Int
+Distributions.mean(d::Mixed{Poisson}) = mean(d.law)
+Distributions.var(d::Mixed{Poisson}) = mean(d.law) + var(d.law)
 
 # `E[Poisson(λ)(k)]` over the rate law, on the quantile panels of the rate
 # between its 1e-12 and 1 - 1e-12 quantiles (its support where bounded).
 function _mixed_poisson_pmf(rate, k::Integer)
     k < 0 && return zero(float(partype(rate)))
     lo, hi = _fourier_leaf_bounds(rate)
-    return _panel_integrate(λ -> pdf(Poisson(λ), k) * pdf_ad_safe(rate, λ), lo, hi, rate)
+    integrand(λ) = pdf(Poisson(λ), k) * pdf_ad_safe(rate, λ)
+    return _panel_integrate(integrand, lo, hi, rate)
 end
 
-function Distributions.pdf(d::MixedPoisson, k::Integer)
-    return max(_mixed_poisson_pmf(d.rate, k), zero(float(partype(d.rate))))
+function Distributions.pdf(d::Mixed{Poisson}, k::Integer)
+    return max(_mixed_poisson_pmf(d.law, k), zero(float(partype(d.law))))
 end
-Distributions.pdf(d::MixedPoisson, x::Real) = isinteger(x) ? pdf(d, Int(x)) : zero(float(partype(d.rate)))
-function Distributions.logpdf(d::MixedPoisson, x::Real)
-    insupport(d, x) || return oftype(float(partype(d.rate)), -Inf)
+function Distributions.pdf(d::Mixed{Poisson}, x::Real)
+    return isinteger(x) ? pdf(d, Int(x)) : zero(float(partype(d.law)))
+end
+function Distributions.logpdf(d::Mixed{Poisson}, x::Real)
+    insupport(d, x) || return oftype(float(partype(d.law)), -Inf)
     return log(pdf(d, Int(x)))
 end
-function Distributions.cdf(d::MixedPoisson, x::Real)
-    x < 0 && return zero(float(partype(d.rate)))
-    return min(sum(j -> pdf(d, j), 0:floor(Int, x)), one(float(partype(d.rate))))
+function Distributions.cdf(d::Mixed{Poisson}, x::Real)
+    x < 0 && return zero(float(partype(d.law)))
+    return min(sum(j -> pdf(d, j), 0:floor(Int, x)), one(float(partype(d.law))))
 end
 
 # `pgf(s) = E[e^{λ (s - 1)}]`, the rate's mgf at `s - 1`.
-pgf(d::MixedPoisson, s::Real) = _mgf(d.rate, s - 1)
+pgf(d::Mixed{Poisson}, s::Real) = _mgf(d.law, s - 1)
 
-function Base.rand(rng::AbstractRNG, d::MixedPoisson)
-    return rand(rng, Poisson(rand(rng, d.rate)))
+function Base.rand(rng::AbstractRNG, d::Mixed{Poisson})
+    return rand(rng, Poisson(rand(rng, d.law)))
 end
