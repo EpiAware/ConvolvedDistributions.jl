@@ -1,0 +1,81 @@
+@testitem "mixed over a callable matches the beta-binomial" begin
+    using Distributions
+
+    ref = BetaBinomial(5, 2.0, 3.0)
+    d = mixed(p -> Binomial(5, p), Beta(2.0, 3.0))
+    @test d isa ConvolvedDistributions.Mixed{<:Function, <:Beta, Discrete}
+    for k in 0:5
+        @test pdf(d, k) ≈ pdf(ref, k) atol = 1.0e-12
+        @test cdf(d, k) ≈ cdf(ref, k) atol = 1.0e-12
+        @test logpdf(d, k) ≈ logpdf(ref, k) atol = 1.0e-10
+    end
+    @test pdf(d, 2.5) == 0
+    @test pdf(d, 6) == 0
+    @test mean(d) ≈ mean(ref)
+    @test var(d) ≈ var(ref)
+    @test minimum(d) == 0
+    @test maximum(d) == 5
+end
+
+@testitem "mixed Poisson through a callable equals the family form" begin
+    using Distributions
+
+    by_type = mixed(Poisson, Gamma(2.0, 1.0))
+    by_function = mixed(λ -> Poisson(λ), Gamma(2.0, 1.0))
+    for k in 0:6
+        @test pdf(by_function, k) ≈ pdf(by_type, k) atol = 1.0e-12
+        @test cdf(by_function, k) ≈ cdf(by_type, k) atol = 1.0e-12
+    end
+    @test mean(by_function) ≈ mean(by_type)
+    @test var(by_function) ≈ var(by_type)
+    @test ConvolvedDistributions.pgf(by_function, 0.3) ≈
+        ConvolvedDistributions.pgf(by_type, 0.3) atol = 1.0e-12
+end
+
+@testitem "mixed random sum with a random thinning probability" begin
+    using Distributions
+    using Random: Xoshiro
+
+    # A Bernoulli count is linear in its probability, so the marginal law is
+    # the compound with the mean probability.
+    summand = Gamma(2.0, 1.0)
+    d = mixed(p -> compound(Bernoulli(p), summand), Beta(2.0, 5.0))
+    ref = compound(Bernoulli(2 / 7), summand)
+    @test d isa ConvolvedDistributions.Mixed{<:Function, <:Beta, Continuous}
+    for x in (0.0, 0.5, 1.5, 4.0)
+        @test pdf(d, x) ≈ pdf(ref, x) atol = 1.0e-12
+        @test cdf(d, x) ≈ cdf(ref, x) atol = 1.0e-12
+    end
+    @test mean(d) ≈ mean(ref)
+    @test var(d) ≈ var(ref)
+    rng = Xoshiro(2)
+    draws = [rand(rng, d) for _ in 1:100_000]
+    @test mean(draws) ≈ mean(d) atol = 0.05
+end
+
+@testitem "mixed over a callable rejects a parameter window the family refuses" begin
+    using Distributions
+
+    @test_throws ArgumentError mixed(p -> Binomial(5, p), Normal(0.5, 0.2))
+    @test_throws ArgumentError mixed(Poisson, Normal(1.0, 0.5))
+end
+
+@testitem "mixed over a callable differentiates the mixing law's parameters" begin
+    using Distributions
+    using ForwardDiff
+
+    f(θ) = logpdf(mixed(p -> Binomial(5, p), Beta(θ[1], θ[2])), 2)
+    θ = [2.0, 3.0]
+    g = ForwardDiff.gradient(f, θ)
+    h = 1.0e-6
+    for i in 1:2
+        e = zeros(2)
+        e[i] = h
+        @test g[i] ≈ (f(θ + e) - f(θ - e)) / (2h) atol = 1.0e-7
+    end
+
+    # The mean of the mixture is 5 a / (a + 3), so its derivative at a = 2 is
+    # 5 * 3 / (a + 3)^2.
+    mean_of(a) = mean(mixed(p -> Binomial(5, p), Beta(a, 3.0)))
+    @test ForwardDiff.derivative(mean_of, 2.0) ≈ 15 / 25 atol = 1.0e-8
+end
