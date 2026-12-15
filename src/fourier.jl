@@ -95,7 +95,11 @@ function _auto_fourier_terms(d)
     _has_moments(d) && _has_finite_variance(d) || return 0
     a, b = _fourier_bounds(d)
     spread = Distributions.std(primal_distribution(d))
-    return ceil(Int, _FOURIER_TERMS_PER_SPREAD * (b - a) / (pi * spread))
+    terms = _FOURIER_TERMS_PER_SPREAD * (b - a) / (pi * spread)
+    # A huge or non-finite count only has to exceed the cap, so it is clamped
+    # before it becomes an integer.
+    limit = 2 * _AUTO_FOURIER_MAX_TERMS
+    return ceil(Int, isnan(terms) ? limit : min(terms, limit))
 end
 
 _auto_fourier_solver(d) = FourierSolver(max(512, _auto_fourier_terms(d)))

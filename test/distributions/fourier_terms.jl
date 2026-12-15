@@ -49,3 +49,22 @@ end
         @test cdf(d, x) ≈ cdf(fine, x) atol = 1.0e-6
     end
 end
+
+@testitem "Auto Fourier terms clamp for an extreme component" begin
+    using ConvolvedDistributions: _auto_fourier_terms, _should_auto_fourier
+    using Distributions
+
+    # An optimiser line search can step to a Gamma whose window is hundreds of
+    # orders of magnitude wider than any usable term count; the count must not
+    # overflow an integer.
+    gt = Gamma(2.2437921678994247e29, 4.074368655183154e32)
+    inc = LogNormal(1.6, 0.5)
+    si = convolved(gt, difference(inc, inc))
+    @test _auto_fourier_terms(si) > 2048
+    @test !_should_auto_fourier(si, si.method)
+    for f in (logpdf, pdf, cdf)
+        value = f(si, 3.0)
+        @test !isnan(value)
+        @test value != Inf
+    end
+end
