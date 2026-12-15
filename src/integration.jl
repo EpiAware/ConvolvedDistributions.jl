@@ -153,9 +153,10 @@ _default_gl_payload() = GaussLegendre(_DEFAULT_NODES, _DEFAULT_GL, true)
 
 # Two solvers are equal when they integrate the same way, whether or not one
 # was marked as the default, so an explicit `GaussLegendre(; n = 64)` still takes
-# the native numeric path; `is_default_payload` is what tells them apart.
-Base.:(==)(a::GaussLegendre, b::GaussLegendre) = a.n == b.n && a.rule === b.rule
-Base.hash(a::GaussLegendre, h::UInt) = hash(a.n, hash(objectid(a.rule), h))
+# the native numeric path; `is_default_payload` is what tells them apart. The
+# rule is a function of `n`, so `n` alone decides equality.
+Base.:(==)(a::GaussLegendre, b::GaussLegendre) = a.n == b.n
+Base.hash(a::GaussLegendre, h::UInt) = hash(a.n, h)
 
 @doc "
 
