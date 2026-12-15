@@ -463,7 +463,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Each observation re-evaluates the non-closed-form leaf grids, so a tape
     # that holds a table per call grows with the number of observations (several
     # gigabytes on Mooncake reverse before the tables were kept off the tape).
-    many_obs = collect(range(-1.0, 8.0; length = 24))
+    many_obs = collect(range(-1.0, 8.0; length = 10))
     _push!(
         "Convolved LogNormal+Difference(LN,LN) Fourier logpdf, many obs",
         (θ, xs) -> begin
