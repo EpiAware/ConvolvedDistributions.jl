@@ -210,7 +210,7 @@ function _convolved_analytic_arm(
     reduced = _collapse_analytic_pair(components)
     if reduced === nothing
         if generic !== convolved_quantile && _should_auto_fourier(d, method)
-            return generic(d, components, x, FourierSolver())
+            return generic(d, components, x, _auto_fourier_solver(d))
         end
         return generic(d, components, x, NumericSolver(method.solver))
     end
@@ -894,7 +894,7 @@ function _difference_analytic_arm(
     resolved = difference_pair(components[1], components[2])
     if resolved === nothing
         if generic !== difference_quantile && _should_auto_fourier(d, method)
-            return generic(d, components, x, FourierSolver())
+            return generic(d, components, x, _auto_fourier_solver(d))
         end
         return generic(d, components, x, NumericSolver(method.solver))
     end

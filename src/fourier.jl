@@ -75,11 +75,29 @@ function _additive_leaf_count(d::Difference)
 end
 _additive_leaf_count(::Any) = 1
 
+# The COS frequencies are spaced `π / L` apart over a window of width `L`, and
+# they must resolve the law's spread `σ`. Fewer than about `24 L / (π σ)` terms
+# leave errors above 1e-6 on a window much wider than the mass, which heavy
+# tails produce. The default route takes that many terms, at least the
+# `FourierSolver` default, and keeps the quadrature route when they exceed the
+# cap, where the frequency tables of the leaves would also grow quadratically.
+const _FOURIER_TERMS_PER_SPREAD = 24
+const _AUTO_FOURIER_MAX_TERMS = 2048
+
+function _auto_fourier_terms(d)
+    a, b = _fourier_bounds(d)
+    spread = Distributions.std(primal_distribution(d))
+    return ceil(Int, _FOURIER_TERMS_PER_SPREAD * (b - a) / (pi * spread))
+end
+
+_auto_fourier_solver(d) = FourierSolver(max(512, _auto_fourier_terms(d)))
+
 function _should_auto_fourier(d, method::AnalyticalSolver)
     return method.solver isa GaussLegendre &&
         method.solver == _default_solver_payload() &&
         _additive_leaf_count(d) >= 3 &&
         _supports_fourier(d) &&
+        _auto_fourier_terms(d) <= _AUTO_FOURIER_MAX_TERMS &&
         # The COS expansion assumes a proper law, so a defective component
         # (total mass below one) keeps the quadrature route.
         occurrence_probability(d) == 1
