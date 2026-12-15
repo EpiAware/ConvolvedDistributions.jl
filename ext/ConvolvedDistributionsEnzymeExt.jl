@@ -3,7 +3,7 @@ module ConvolvedDistributionsEnzymeExt
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _panel_nodes,
-    _check_route, _check_strict
+    _check_route, _check_strict, _should_auto_fourier
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -64,5 +64,9 @@ EnzymeRules.inactive(::typeof(_panel_nodes), args...) = nothing
 # inactive so Enzyme does not compile the route resolution behind them.
 EnzymeRules.inactive(::typeof(_check_route), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_strict), args...) = nothing
+
+# `_should_auto_fourier` decides the route from the component types and the solver
+# payload: a `Bool` with no tangent or cotangent.
+EnzymeRules.inactive(::typeof(_should_auto_fourier), args...) = nothing
 
 end
