@@ -188,6 +188,8 @@ end
 # `rule`. Seeding `acc` with `weights[1] * g(nodes[1])` fixes the
 # accumulator's element type from the integrand itself, so a component
 # `Dual` flows into the result rather than being forced to `Float64`.
+# Kept out of line: inlined into a law-taking kernel, Enzyme's ADCE pass
+# segfaults on the resulting IR (Julia 1.13).
 @noinline function _gl_reduce(g::G, rule::_GL) where {G}
     n, w = rule.nodes, rule.weights
     @inbounds acc = w[1] * g(n[1])
