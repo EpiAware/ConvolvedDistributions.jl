@@ -188,7 +188,7 @@ end
 # `rule`. Seeding `acc` with `weights[1] * g(nodes[1])` fixes the
 # accumulator's element type from the integrand itself, so a component
 # `Dual` flows into the result rather than being forced to `Float64`.
-@inline function _gl_reduce(g::G, rule::_GL) where {G}
+@noinline function _gl_reduce(g::G, rule::_GL) where {G}
     n, w = rule.nodes, rule.weights
     @inbounds acc = w[1] * g(n[1])
     @inbounds for i in 2:length(n)
