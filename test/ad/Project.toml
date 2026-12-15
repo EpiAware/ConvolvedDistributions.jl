@@ -25,7 +25,7 @@ FiniteDifferences = "26cc04aa-876d-5657-8c51-4c34ba976000"
 EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}
 ADFixtures = {path = "../ADFixtures"}
 ConvolvedDistributions = {path = "../.."}
-EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "5b50d3a1a94715f6ac74c64e73822e713bedef48"}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "f33496cca5ab44fe8cfd61a3d671889f4625d115"}
 
 [compat]
 ADTypes = "1.24.0"
