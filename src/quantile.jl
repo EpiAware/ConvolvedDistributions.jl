@@ -131,3 +131,115 @@ function _validate_quantile_p(p::Real; check_nan::Bool = true)
     (p < 0 || p > 1) && throw(ArgumentError("p must be in [0, 1], got $p"))
     return nothing
 end
+
+# ---------------------------------------------------------------------------
+# Numeric quantile of a continuous fold: a bracketed solve on the cdf
+# ---------------------------------------------------------------------------
+
+# The quantile is a root of `cdf(d, q) - p`, found on primal values, so it
+# carries no tangent and needs no solver package. It is bracketed from the
+# initial guess by doubling steps inside the support, then refined by the
+# Illinois form of regula falsi.
+function _quantile_by_bracket(d, p::Real)
+    _validate_quantile_p(p)
+    pf = Float64(primal(p))
+    pf == 0 && return Float64(minimum(d))
+    pf == 1 && return Float64(maximum(d))
+    dp = primal_distribution(d)
+    lo, hi = Float64(minimum(dp)), Float64(maximum(dp))
+    start = clamp(Float64(first(quantile_initial_guess(dp, pf))), lo, hi)
+    f(x) = Float64(cdf(dp, x)) - pf
+    a, b = _bracket_root(f, start, lo, hi)
+    return _illinois_root(f, a, b)
+end
+
+# `[a, b]` inside `[lo, hi]` with `f(a) <= 0 <= f(b)`, where `f` is an
+# increasing function, found by doubling steps away from `x`.
+function _bracket_root(f, x::Float64, lo::Float64, hi::Float64)
+    fx = f(x)
+    fx == 0 && return x, x
+    step = 0.25 * max(abs(x), 1.0)
+    for _ in 1:200
+        if fx < 0
+            b = min(x + step, hi)
+            f(b) >= 0 && return x, b
+            x, step = b, 2step
+        else
+            a = max(x - step, lo)
+            f(a) <= 0 && return a, x
+            x, step = a, 2step
+        end
+    end
+    error("could not bracket the quantile")
+end
+
+function _illinois_root(
+        f, a::Float64, b::Float64; xtol = 1.0e-12, maxiter = 200
+    )
+    fa, fb = f(a), f(b)
+    a == b && return a
+    side = 0
+    c = a
+    for _ in 1:maxiter
+        c = (fa * b - fb * a) / (fa - fb)
+        isfinite(c) && a < c < b || (c = (a + b) / 2)
+        fc = f(c)
+        (fc == 0 || b - a <= xtol * max(1.0, abs(c))) && return c
+        if fc > 0
+            b, fb = c, fc
+            side == -1 && (fa /= 2)
+            side = -1
+        else
+            a, fa = c, fc
+            side == 1 && (fb /= 2)
+            side = 1
+        end
+    end
+    return c
+end
+
+# A continuous fold is inverted in core; one on the integer lattice keeps the
+# Nelder-Mead hook, which the Optimization.jl extension supplies.
+function _numeric_quantile(d, p::Real)
+    _component_support(typeof(d)) === Continuous &&
+        return _quantile_by_bracket(d, p)
+    return _lattice_numeric_quantile(d, p)
+end
+
+function _lattice_numeric_quantile(d::AbstractConvolvedDistribution, p::Real)
+    error(
+        "the numeric quantile of a $(nameof(typeof(d))) on the integer " *
+            "lattice needs Optimization.jl and OptimizationOptimJL.jl loaded"
+    )
+end
+
+for (generic, T) in (
+            (:convolved_quantile, :Convolved),
+            (:difference_quantile, :Difference),
+        ), M in (:NumericSolver, :FourierSolver)
+    @eval function $generic(d::$T, components::Tuple, p::Real, method::$M)
+        return _numeric_quantile(d, p)
+    end
+end
+
+function product_quantile(
+        d::Product, components::Tuple, p::Real, method::NumericSolver
+    )
+    return _numeric_quantile(d, p)
+end
+
+function ratio_quantile(
+        d::Ratio, components::Tuple, p::Real, method::NumericSolver
+    )
+    return _numeric_quantile(d, p)
+end
+
+# The atom at zero is answered first: for `p <= pdf(count, 0)` the quantile is
+# exactly `0`, the point mass's share, which no solve on the continuous part
+# could locate.
+function compound_quantile(
+        d::Compound, components::Tuple, p::Real, method::NumericSolver
+    )
+    p <= pdf(d.count, 0) && return zero(float(p))
+    return _numeric_quantile(d, p)
+end
