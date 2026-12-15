@@ -1,7 +1,8 @@
 module ConvolvedDistributionsChainRulesCoreExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
-    _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables
+    _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
+    _check_parameter_support
 using ChainRulesCore: ChainRulesCore
 
 # The quadrature-window endpoint is a non-differentiable hyperparameter
@@ -22,6 +23,10 @@ ChainRulesCore.@non_differentiable _lattice_quantile(::Any, ::Any)
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
 ChainRulesCore.@non_differentiable _check_atoms_visible(::Any)
+
+# `_check_parameter_support` is a construction-time guard that throws or
+# returns `nothing`.
+ChainRulesCore.@non_differentiable _check_parameter_support(::Any, ::Any)
 
 # The adaptive-quadrature segment edges are a quadrature hyperparameter
 # found on primal values, so they carry no gradient.

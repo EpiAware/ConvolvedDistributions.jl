@@ -3,7 +3,7 @@ module ConvolvedDistributionsMooncakeExt
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
-    _cf_nodes, _cf_tables
+    _cf_nodes, _cf_tables, _check_parameter_support
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -62,6 +62,12 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # value flows out of it, so it carries no derivative.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_atoms_visible), AbstractConvolvedDistribution,
+}
+
+# `_check_parameter_support(family, law)` is a construction-time guard that
+# throws or returns `nothing`; its try block would otherwise be traced.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_parameter_support), Any, Any,
 }
 
 # `_adaptive_breaks` runs the adaptive QuadGK search on primal values only:

@@ -25,7 +25,8 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     tilted_window_cdf, tilted_window_pdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
-    DiscreteNonParametric, Exponential, Gamma, Geometric, LogNormal, NegativeBinomial, Normal, Poisson,
+    DiscreteNonParametric, Exponential, Gamma, Geometric, LogNormal,
+    NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme

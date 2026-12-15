@@ -3,7 +3,8 @@ module ConvolvedDistributionsEnzymeExt
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _panel_nodes,
-    _check_route, _check_strict, _cf_nodes, _cf_tables
+    _check_route, _check_strict, _cf_nodes, _cf_tables,
+    _check_parameter_support
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -31,6 +32,10 @@ EnzymeRules.inactive(::typeof(_lattice_quantile), args...) = nothing
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
 EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
+
+# `_check_parameter_support` is a construction-time guard that throws or
+# returns `nothing`.
+EnzymeRules.inactive(::typeof(_check_parameter_support), args...) = nothing
 
 # Bookkeeping around `Convolved(...)`, built on every call inside a model, and
 # the `evaluation_path` query. None of these returns a differentiable value:

@@ -94,7 +94,7 @@ true
 """
 function mixed(family, law::ContinuousUnivariateDistribution)
     _check_parameter_support(family, law)
-    S = value_support(typeof(family(_median_parameter(law))))
+    S = _component_support(typeof(family(_median_parameter(law))))
     # A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
     F = family isa Type ? Type{family} : typeof(family)
     return Mixed{F, typeof(law), S}(family, law)
