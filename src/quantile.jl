@@ -199,12 +199,18 @@ function _illinois_root(
 end
 
 # A continuous fold is inverted in core; one on the integer lattice keeps the
-# Nelder-Mead hook, which needs Optimization.jl.
+# Nelder-Mead hook, which the Optimization.jl extension supplies.
 function _numeric_quantile(d, p::Real)
-    if _component_support(typeof(d)) === Continuous
+    _component_support(typeof(d)) === Continuous &&
         return _quantile_by_bracket(d, p)
-    end
-    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
+    return _lattice_numeric_quantile(d, p)
+end
+
+function _lattice_numeric_quantile(d::AbstractConvolvedDistribution, p::Real)
+    error(
+        "the numeric quantile of a $(nameof(typeof(d))) on the integer " *
+            "lattice needs Optimization.jl and OptimizationOptimJL.jl loaded"
+    )
 end
 
 for (generic, T) in (

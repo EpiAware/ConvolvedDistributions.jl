@@ -3,7 +3,9 @@
 
     laws = (
         convolved(Gamma(4.0, 1.5), LogNormal(0.5, 0.4)),
-        convolved(Gamma(4.0, 1.5), difference(Normal(2.0, 1.0), Normal(2.0, 1.0))),
+        convolved(
+            Gamma(4.0, 1.5), difference(Normal(2.0, 1.0), Normal(2.0, 1.0))
+        ),
         convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4), Gamma(3.0, 0.7)),
         difference(Gamma(3.0, 1.0), LogNormal(0.2, 0.5)),
         product(Gamma(3.0, 1.0), LogNormal(0.2, 0.5)),
@@ -14,7 +16,7 @@
     end
 end
 
-@testitem "numeric quantile of a continuous compound answers the atom first" begin
+@testitem "numeric compound quantile answers the atom first" begin
     using Distributions
 
     d = compound(Poisson(1.5), Gamma(2.0, 1.0))
@@ -24,7 +26,7 @@ end
     @test cdf(d, quantile(d, p)) ≈ p atol = 1.0e-10
 end
 
-@testitem "numeric quantile handles the support ends and bad probabilities" begin
+@testitem "numeric quantile support ends and bad probabilities" begin
     using Distributions
 
     d = convolved(Gamma(4.0, 1.5), LogNormal(0.5, 0.4))
@@ -42,6 +44,7 @@ end
     # The quantile is found on primal values, so a derivative through it is
     # zero rather than the implicit-function derivative.
     f(μ) = quantile(convolved(Gamma(4.0, 1.5), LogNormal(μ, 0.4)), 0.5)
-    @test f(0.5) ≈ quantile(convolved(Gamma(4.0, 1.5), LogNormal(0.5, 0.4)), 0.5)
+    d = convolved(Gamma(4.0, 1.5), LogNormal(0.5, 0.4))
+    @test f(0.5) ≈ quantile(d, 0.5)
     @test ForwardDiff.derivative(f, 0.5) == 0
 end
