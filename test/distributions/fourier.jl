@@ -226,12 +226,21 @@ end
         return re, im
     end
 
-    # Equally spaced frequencies, as the Fourier route builds them, for a
-    # narrow leaf and a wider one with longer support.
-    for leaf in (LogNormal(0.5, 0.4), Weibull(1.5, 5.0))
+    # Equally spaced frequencies, as the Fourier route builds them, for narrow
+    # leaves, a wider one with longer support, and heavy-tailed leaves whose
+    # outer panel spans a long range. The reference grid is too coarse for the
+    # highest frequencies of the longest support, so that leaf stops at 512.
+    cases = (
+        (LogNormal(0.5, 0.4), (64, 512, 2048)),
+        (Weibull(1.5, 5.0), (64, 512, 2048)),
+        (Gamma(1.5, 3.0), (64, 512, 2048)),
+        (LogNormal(0.8, 0.6), (64, 512, 2048)),
+        (LogNormal(1.0, 0.9), (64, 512)),
+    )
+    for (leaf, ns) in cases
         lo, hi = _fourier_leaf_bounds(leaf)
-        edges = range(lo, hi; length = 2001)
-        for n in (64, 512, 2048)
+        edges = range(lo, hi; length = 4001)
+        for n in ns
             ws = [k * pi / 40 for k in 1:(n - 1)]
             re, im = _leaf_cf_grid(leaf, ws)
             for k in (1, n ÷ 2, n - 1)
