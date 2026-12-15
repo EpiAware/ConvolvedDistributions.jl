@@ -65,6 +65,22 @@ const BENCHMARK_STUBS = [
     "ad-comparison.md" => "# [AD backend comparison](@id ad-comparison)\n\n## [Choosing a backend](@id ad-backends)",
 ]
 
+# Where the AD-comparison page reads the gradient numbers published by the
+# benchmark run, relative to `docs/`. With the default `nothing` the page reads
+# the `benchmarks` branch and, where that holds no gradient numbers, measures
+# every (backend, scenario) pair itself in the docs process. That is the whole
+# AD grid in one process: it exhausts the memory of a CI runner and the build
+# dies. Naming a location here means the page never measures live: a build with
+# no results renders a note that the numbers are not available. Nothing is
+# written to this location yet; once the benchmark workflow has published
+# gradient numbers from `main`, set this back to `nothing` to read them from
+# the `benchmarks` branch.
+const AD_BENCHMARK_RESULTS = "ad-benchmark-results"
+
+# The benchmark tier whose published results the page reads; `nothing` reads
+# the tier every push times.
+const AD_BENCHMARK_TIER = nothing
+
 # Regexes for URLs to skip during the (full-build) linkcheck, e.g. a page
 # published by a separate workflow that is not yet live.
 # - The stable docs URL 404s until the first tagged release deploys; drop
