@@ -510,24 +510,35 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 
 ## `Mixed`
 
-    Mixed{F, D}
+    Mixed{F, D, S}
 
-A count ``N`` with ``N \mid \lambda \sim \mathrm{Poisson}(\lambda)`` and
-``\lambda`` drawn from the non-negative continuous law `rate`.
-`F` is the count family, `Poisson` here, and `D` the type of the mixing law.
-Offspring laws with more dispersion than a negative binomial, such as the
-Poisson-lognormal and the Poisson-Weibull, are mixed Poisson laws.
+A law ``X`` with ``X \mid p \sim \mathrm{family}(p)`` and the parameter ``p``
+drawn once from the continuous law `law`: the marginal law of `X`.
+`family` is any callable from a parameter to a distribution, so
+`Poisson` gives the mixed Poisson laws (Poisson-lognormal, Poisson-Weibull,
+the negative binomial for a Gamma rate), `p -> Binomial(n, p)` gives the
+beta-binomial for a Beta `p`, and `p -> compound(summand, Bernoulli(p))`
+gives a random-sum law whose count is thinned by a random probability.
+`F` is the type of `family`, `D` the type of `law` and `S` the value support of
+the laws `family` returns.
 
-The mass function integrates ``\mathrm{Poisson}(\lambda)`` against the density
-of `rate` over its quantile panels, and the mean and variance follow from the
-rate's moments: ``E[N] = E[\lambda]`` and
-``\mathrm{Var}[N] = E[\lambda] + \mathrm{Var}[\lambda]``.
-The probability generating function is the rate's mgf at ``s - 1``.
+The mass or density, the distribution function and the probability generating
+function average the fixed-parameter quantity over the quantile panels of
+`law`, and the mean and variance follow from the laws of total expectation and
+total variance:
+``E[X] = E_p[E[X \mid p]]`` and
+``\mathrm{Var}[X] = E_p[\mathrm{Var}[X \mid p]] + \mathrm{Var}_p[E[X \mid p]]``.
+A mixed Poisson law has them in closed form from the moments of `law`, and its
+probability generating function is the mgf of `law` at ``s - 1``.
+A draw takes `p` from `law`, then a draw from `family(p)`.
 
+The support is read from `family` at the median of `law`, so it must not depend
+on the parameter.
 Build one with [`mixed`](@ref).
 
 # Fields
-- `law`: A continuous distribution with non-negative support.
+- `family`: A callable from a parameter to a distribution.
+- `law`: The continuous distribution of the parameter.
 
 # Examples
 ```jldoctest
@@ -1770,13 +1781,16 @@ true
 
 ## `mixed`
 
-    mixed(Poisson, law)
+    mixed(family, law)
 
-The mixed Poisson law whose rate is drawn from `law`; see [`Mixed`](@ref).
+The law of `family(p)` with the parameter `p` drawn from `law`; see
+[`Mixed`](@ref).
 
 # Arguments
-- `Poisson`: The count family; only `Poisson` is defined.
-- `law`: A continuous distribution with non-negative support.
+- `family`: A callable from a parameter to a distribution, such as `Poisson`
+  or `p -> Binomial(10, p)`.
+- `law`: A continuous distribution of the parameter, with support inside the
+  parameters `family` accepts.
 
 # Examples
 ```jldoctest
@@ -1788,6 +1802,18 @@ d = mixed(Poisson, LogNormal(0.5, 1.0))
 # output
 
 (true, true)
+```
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# A Beta probability of success gives the beta-binomial.
+d = mixed(p -> Binomial(5, p), Beta(2.0, 3.0))
+isapprox(pdf(d, 2), pdf(BetaBinomial(5, 2.0, 3.0), 2); atol = 1.0e-12)
+
+# output
+
+true
 ```
 
 ## `occurrence_probability`

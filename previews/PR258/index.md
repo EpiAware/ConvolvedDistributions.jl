@@ -64,7 +64,7 @@ quantile(d, 0.5)
 ```
 
 ```ansi
-4.714710420969208
+4.7146802036727316
 ```
 
 The components and their sum can be compared visually,
@@ -90,7 +90,7 @@ draw(
 )
 ```
 
-![](mdrfxrq.png){width=600px height=450px}
+![](nzjikil.png){width=600px height=450px}
 
 ## Relationship to Distributions.jl
 
