@@ -540,21 +540,10 @@ function _has_own_quantile(comp, p)::Bool
     return own
 end
 
-@noinline function _window_quantile(comp::UnivariateDistribution, p::Real)
-    # A defective law reaches only its occurrence probability `q`, so the
-    # quantile of the law conditional on occurrence is where the defective
-    # `cdf` equals `p * q`. A level above `q` is never asked for (some
-    # defective laws throw above their mass), and defectiveness comes from
-    # `occurrence_probability`, not from catching an error.
-    occ = primal(occurrence_probability(comp))
-    level = occ == 1 ? p : p * occ
-    q = try
-        float(quantile(primal_distribution(comp), level))
-    catch e
-        e isa DomainError ? NaN : rethrow()
-    end
-    return _window_bound(q, p)
-end
+# `UnivariateDistribution` types without their own `quantile` method (e.g.
+# duck-typed subtypes) share the generic `_window_quantile` above so
+# `_has_own_quantile` routes them through `cdf_bracket_quantile` instead of
+# `Statistics.quantile(itr, p)`.
 
 # Finite window bound from a primal quantile `q` at probability `p`.
 function _window_bound(q, p::Real)
