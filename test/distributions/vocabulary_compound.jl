@@ -63,6 +63,11 @@ end
     mass = occurrence_probability(c)
     @test mass ≈ exp(3.0 * (0.5 - 1.0))
     @test cdf(c, Inf) == mass
+    # Finite lattice evaluation for a defective discrete duck-typed summand
+    # matches the exact thinned-count mixture and levels off at `mass`.
+    exact = ConvolvedDistributions.Compound(Poisson(3.0 * 0.5), Poisson(2.0))
+    @test cdf(c, 5) ≈ mass * cdf(exact, 5)
+    @test cdf(c, 200) ≈ mass
     # Beyond the lattice cap a proper Compound is one, a defective one its mass.
     @test cdf(
         ConvolvedDistributions.Compound(Poisson(3.0), Poisson(2.0)), 10_000
