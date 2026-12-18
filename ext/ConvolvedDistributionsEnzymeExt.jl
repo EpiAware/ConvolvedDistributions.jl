@@ -1,7 +1,10 @@
 module ConvolvedDistributionsEnzymeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
-    _check_atoms_visible
+    _check_atoms_visible, _resolve_closed_form, _check_components,
+    _components_support, _adaptive_breaks, _panel_breaks, _panel_nodes,
+    _check_route, _check_strict, _cf_nodes, _cf_tables,
+    _check_parameter_support, _quantile_by_bracket
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -19,8 +22,7 @@ using Enzyme.EnzymeRules: EnzymeRules
 # treatment via the ChainRules `@non_differentiable` mark on
 # `_window_quantile` (this package) and on EpiAwareADTools' `primal`, plus
 # the Mooncake `@zero_derivative` rule in the Mooncake extension. The
-# gamma-CDF Enzyme rules that used to live here now ship in
-# EpiAwareADTools' Enzyme extension.
+# gamma-CDF Enzyme rules ship in EpiAwareADTools' Enzyme extension.
 EnzymeRules.inactive(::typeof(_window_quantile), args...) = nothing
 
 # `_lattice_quantile` is the same kind of non-differentiable step
@@ -30,5 +32,50 @@ EnzymeRules.inactive(::typeof(_lattice_quantile), args...) = nothing
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
 EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
+
+# `_check_parameter_support` is a construction-time guard that throws or
+# returns `nothing`.
+EnzymeRules.inactive(::typeof(_check_parameter_support), args...) = nothing
+
+# The numeric quantile is found on primal values and carries no gradient.
+EnzymeRules.inactive(::typeof(_quantile_by_bracket), args...) = nothing
+
+# Bookkeeping around `Convolved(...)`, built on every call inside a model, and
+# the `evaluation_path` query. None of these returns a differentiable value:
+# `_resolve_closed_form` gives `Bool` flags fixed by the component types (a
+# cache lookup under a lock), `_check_components` throws or returns
+# `nothing`, and `_components_support` reads only the component TYPES and
+# returns a `ValueSupport` type used for dispatch. Marking them inactive stops
+# Enzyme tracing the lock and `Dict` machinery on every gradient evaluation.
+EnzymeRules.inactive(::typeof(_resolve_closed_form), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_components), args...) = nothing
+EnzymeRules.inactive(::typeof(_components_support), args...) = nothing
+
+# `_adaptive_breaks` finds the adaptive-quadrature segment edges on primal
+# values (`ext/ConvolvedDistributionsIntegralsExt.jl`). The edges are a
+# quadrature hyperparameter, so Enzyme must not trace the adaptive QuadGK
+# control flow.
+EnzymeRules.inactive(::typeof(_adaptive_breaks), args...) = nothing
+
+# The leaf characteristic function's nodes and frequency tables are constants
+# of the primal bounds.
+EnzymeRules.inactive(::typeof(_cf_nodes), args...) = nothing
+EnzymeRules.inactive(::typeof(_cf_tables), args...) = nothing
+
+# `_panel_breaks` returns the quadrature's panel break locations: primal
+# `Float64` quantiles of the integration component, fixed hyperparameters of the
+# rule (like `_window_quantile`), with no tangent or cotangent.
+EnzymeRules.inactive(::typeof(_panel_breaks), args...) = nothing
+
+# `_panel_nodes` lays the shared panel grid's node locations from the primal
+# bounds: fixed `Float64`s of the rule, with no tangent or cotangent.
+EnzymeRules.inactive(::typeof(_panel_nodes), args...) = nothing
+
+# `_check_route` and `_check_strict` are the construction-time checks behind
+# the `convolved`, `difference`, `product`, `ratio` and `compound` verbs. They
+# only throw or return `nothing`; the verb returns the law itself. Marked
+# inactive so Enzyme does not compile the route resolution behind them.
+EnzymeRules.inactive(::typeof(_check_route), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_strict), args...) = nothing
 
 end

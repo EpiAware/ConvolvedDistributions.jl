@@ -17,6 +17,25 @@ is unbounded. `Z` is therefore not a non-negative delay distribution;
 treat a `Difference` as an observation or derived quantity, not as a delay
 leaf.
 
+# Duck-typed components
+
+A component may instead be duck-typed, implementing the
+Distributions.jl univariate interface without subtyping
+`UnivariateDistribution`. Construction does not check which methods a
+component has: what it needs depends on where it sits and which
+quantity is asked for, and a missing method fails on the call itself,
+naming what to define. Verify a leaf up front with
+`TestUtils.test_component_interface`. A duck-typed component has no
+registered [`difference_pair`](@ref) closed form, so it routes through
+numeric quadrature rather than an analytic fast path; a discrete leaf
+must define `Base.eltype` as an `Integer` type to be typed `Discrete`
+and reach the exact lattice fold. A discrete duck next to a continuous
+`UnivariateDistribution` component is NOT routed through the mixed
+fold (that requires both components to be real
+`UnivariateDistribution`s) — it evaluates by quadrature, which
+cannot see a comb of point masses, so the density is silently ~0
+there; see [`is_exact`](@ref).
+
 # Value support
 
 Derived from the components, not hardcoded: a `Difference` of two
@@ -27,7 +46,7 @@ fold over the integer lattice instead of quadrature (see
 
 A `Difference` with exactly one integer-lattice discrete side (`x` or
 `y`, not both) also evaluates exactly, folding the other side's
-density/CDF over the discrete component's own lattice window (#115);
+density/CDF over the discrete component's own lattice window;
 the two argument orders reflect differently since subtraction is not
 commutative (see the mixed fold in `src/Difference.jl`).
 
@@ -77,7 +96,7 @@ Gauss-Legendre\".
 - [`Convolved`](@ref): The dual sum ``X + Y``
 "
 struct Difference{
-        X <: UnivariateDistribution, Y <: UnivariateDistribution,
+        X, Y,
         M <: AbstractSolverMethod, S <: Distributions.ValueSupport,
     } <:
     AbstractConvolvedDistribution{Distributions.Univariate, S}
@@ -91,9 +110,9 @@ struct Difference{
     function Difference(
             x::X, y::Y;
             method::AbstractSolverMethod = AnalyticalSolver()
-        ) where {
-            X <: UnivariateDistribution, Y <: UnivariateDistribution,
-        }
+        ) where {X, Y}
+        _check_component(x)
+        _check_component(y)
         S = _components_support((x, y))
         return new{X, Y, typeof(method), S}(x, y, method)
     end
@@ -103,11 +122,10 @@ end
 # integer-lattice discrete distributions (see `_components_support` in
 # `src/interface.jl`). Used to dispatch to the exact lattice fold.
 const _DiscreteDifference = Difference{
-    <:UnivariateDistribution, <:UnivariateDistribution,
-    <:AbstractSolverMethod, Discrete,
+    <:Any, <:Any, <:AbstractSolverMethod, Discrete,
 }
 
-# Continuous-typed alias (#115): matches every `Difference` with no
+# Continuous-typed alias: matches every `Difference` with no
 # closed form, both the genuinely mixed pairs (one integer-lattice
 # discrete side) and the ordinary all-continuous pairs. `_mixed_slot`
 # (interface.jl) narrows further, by dispatch, on the component types
@@ -119,10 +137,13 @@ const _MixedableDifference = Difference{
 }
 
 # `_has_mixed_fold` (interface.jl): true exactly when one of `x`/`y` is
-# integer-lattice discrete and the other is not. `Difference` always has
-# exactly two components (unlike `Convolved`), so no arity guard is
-# needed.
+# integer-lattice discrete and the other is not, and both are genuine
+# `UnivariateDistribution`s (the `_MixedableDifference` alias's own
+# bound), so a duck-typed pair, which quadrature evaluates, never
+# reports the fold. `Difference` always has exactly two components
+# (unlike `Convolved`), so no arity guard is needed.
 function _has_mixed_fold(d::Difference)
+    _real_pair(d.x, d.y) || return false
     return _mixed_slot(
         _component_support(typeof(d.x)),
         _component_support(typeof(d.y))
@@ -143,9 +164,9 @@ non-negative delay leaf (see [`Difference`](@ref)).
 
 # Arguments
 - `x`: The minuend distribution (the `X` in `Z = X - Y`), a
-  `UnivariateDistribution`.
+  `UnivariateDistribution` or a duck-typed component.
 - `y`: The subtrahend distribution (the `Y` in `Z = X - Y`), a
-  `UnivariateDistribution`.
+  `UnivariateDistribution` or a duck-typed component.
 
 # Keyword Arguments
 - `method`: The solver method, an [`AnalyticalSolver`](@ref) (the default)
@@ -178,10 +199,12 @@ mean(d)
 - [`evaluation_path`](@ref): Check the route without asserting it.
 "
 function difference(
-        x::UnivariateDistribution, y::UnivariateDistribution;
+        x, y;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    return _check_route(Difference(x, y; method = method), strict)
+    d = Difference(x, y; method = method)
+    _check_route(d, strict)
+    return d
 end
 
 # The component-family names for a `strict = true` construction error
@@ -274,8 +297,8 @@ end
 # Numeric cross-correlation (AD-safe Gauss-Legendre dot product)
 # ---------------------------------------------------------------------------
 
-# Composite window quantile for a `Difference` component (issue #45;
-# see the `Convolved` method in `src/Convolved.jl`). The minuend
+# Composite window quantile for a `Difference` component (see
+# the `Convolved` method in `src/Convolved.jl`). The minuend
 # quantile at `p` minus the subtrahend quantile at the opposing tail
 # bounds the difference quantile on either side by a union bound,
 # trimming at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the exact
@@ -323,13 +346,17 @@ end
 #   f_Z(z) = ∫ f_X(z + y) f_Y(y) dy   over y ∈ support(Y).
 # The quadrature is quantile-panelled on Y (`_panel_integrate`, shared
 # with Convolved) so a heavy-tailed Y cannot stretch the window away
-# from the integrand's mass (issue #49).
+# from the integrand's mass.
 function _difference_numeric_pdf(d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(float(typeof(z)))
+    return _narrow(_quad_eltype(d, z), _difference_numeric_pdf_impl(d, z))
+end
+
+function _difference_numeric_pdf_impl(d::Difference, z::Real)
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
 
     lower, upper = _difference_window(d)
-    upper <= lower && return zero(float(typeof(z)))
+    upper <= lower && return zero(_quad_float(typeof(z)))
 
     result = _solver_integrate(
         d,
@@ -341,14 +368,19 @@ end
 
 # Numeric difference CDF:
 #   F_Z(z) = P(X - Y ≤ z) = ∫ F_X(z + y) f_Y(y) dy   over y ∈ support(Y),
-# quantile-panelled on Y like the density above (issue #49).
+# quantile-panelled on Y like the density above.
 function _difference_numeric_cdf(d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    return _narrow(_quad_eltype(d, z), _difference_numeric_cdf_impl(d, z))
+end
+
+function _difference_numeric_cdf_impl(d::Difference, z::Real)
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    z <= minimum(d) && return zero(_quad_float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
 
     lower, upper = _difference_window(d)
-    upper <= lower && return zero(float(typeof(z)))
+    upper <= lower && return zero(_quad_float(typeof(z)))
 
     result = _solver_integrate(
         d,
@@ -359,7 +391,7 @@ function _difference_numeric_cdf(d::Difference, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Exact discrete lattice cross-correlation (#85, #89)
+# Exact discrete lattice cross-correlation
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_DiscreteDifference` (both `x` and `y`
@@ -387,7 +419,8 @@ end
 function _difference_lattice_cdf(d::Difference, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
 
     lo, hi = _difference_window(d)
     t0, t1 = _lattice_range(lo, hi)
@@ -400,7 +433,7 @@ function _difference_lattice_cdf(d::Difference, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold (#115)
+# Mixed discrete/continuous fold
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_MixedableDifference` whose `_mixed_slot`
@@ -451,7 +484,8 @@ end
 function _difference_mixed_cdf(::Val{1}, d::Difference, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     D = d.x
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     t1 < t0 && return zero(float(typeof(z)))
@@ -463,7 +497,8 @@ end
 function _difference_mixed_cdf(::Val{2}, d::Difference, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     D = d.y
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     t1 < t0 && return zero(float(typeof(z)))
@@ -481,11 +516,13 @@ end
 # `_exact_discrete_route` predicate, so reported and executed exactness
 # cannot drift.
 _difference_pdf_route(d::Difference, z::Real) = _difference_numeric_pdf(d, z)
-_difference_pdf_route(d::_DiscreteDifference, z::Real) = _difference_lattice_pdf(d, z)
+_difference_pdf_route(d::_DiscreteDifference, z::Real) =
+    _difference_lattice_pdf(d, z)
 _difference_cdf_route(d::Difference, z::Real) = _difference_numeric_cdf(d, z)
-_difference_cdf_route(d::_DiscreteDifference, z::Real) = _difference_lattice_cdf(d, z)
+_difference_cdf_route(d::_DiscreteDifference, z::Real) =
+    _difference_lattice_cdf(d, z)
 
-# Mixed route (#115): more specific than the bare `Difference` method
+# Mixed route: more specific than the bare `Difference` method
 # above, so it wins for any `Continuous`-typed pair.
 function _difference_pdf_route(d::_MixedableDifference, z::Real)
     return _difference_mixed_pdf(

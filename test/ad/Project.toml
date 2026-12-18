@@ -18,18 +18,24 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
 ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
+Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
+FiniteDifferences = "26cc04aa-876d-5657-8c51-4c34ba976000"
 
 [sources]
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}
 ADFixtures = {path = "../ADFixtures"}
 ConvolvedDistributions = {path = "../.."}
+EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "f33496cca5ab44fe8cfd61a3d671889f4625d115"}
 
 [compat]
 ADTypes = "1.24.0"
 DifferentiationInterface = "0.7.21"
 DifferentiationInterfaceTest = "0.11.0"
+Distributions = "0.25"
 Enzyme = "0.13.199"
-EpiAwareADTools = "0.2.4"
-EpiAwarePackageTools = "0.5.3"
+EpiAwareADTools = "0.2.5"
+EpiAwarePackageTools = "0.6"
+FiniteDifferences = "0.12"
 ForwardDiff = "1.4.5"
 Integrals = "5.5.0"
 Mooncake = "0.5.47"

@@ -1,11 +1,12 @@
-"""
+@doc """
     ADFixtures
 
 Shared AD gradient scenarios and backend metadata for ConvolvedDistributions.
 Used by `test/ad/runtests.jl`. Covers the `Convolved`, `Difference`,
-`Product`, and `Ratio` densities and moments on the analytic, numeric
-(Gauss-Legendre quadrature), and exact discrete lattice/divisor fold
-(#85, #89) paths, plus custom solver payloads (a non-default
+`Product`, `Ratio`, and `Compound` densities and moments on the analytic,
+numeric (Gauss-Legendre quadrature), exact discrete lattice/divisor fold
+, and exact compound recursion/mixture paths, plus custom
+solver payloads (a non-default
 `GaussLegendre` node count and an Integrals.jl-backed solver), across the
 ForwardDiff / ReverseDiff / Enzyme / Mooncake backend matrix.
 
@@ -23,15 +24,17 @@ __precompile__(false)
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     tilted_window_cdf, tilted_window_pdf
-using Distributions: Distributions, DiscreteNonParametric, Exponential, Gamma,
-    Geometric, LogNormal, NegativeBinomial, Normal, Poisson, Uniform, Weibull,
-    mean, var, pdf, logpdf, cdf, logcdf
+using Distributions: Distributions, Bernoulli, Beta, Binomial,
+    DiscreteNonParametric, Exponential, Gamma, Geometric, LogNormal,
+    NegativeBinomial, Normal, Poisson,
+    Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
 using Integrals: QuadGKJL
+using EpiAwareADTools: truncated_ad_safe
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
@@ -69,7 +72,7 @@ function _reference(f, θ, contexts)
     )
 end
 
-"""
+@doc """
     backends()
 
 AD backends tested, as `(; name, backend)` named tuples. The `name` is what
@@ -94,13 +97,13 @@ function backends()
         (
             name = "Enzyme reverse",
             backend = AutoEnzyme(
-                mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+                mode = Enzyme.Reverse
             ),
         ),
         (
             name = "Enzyme forward",
             backend = AutoEnzyme(
-                mode = Enzyme.set_runtime_activity(Enzyme.Forward)
+                mode = Enzyme.Forward
             ),
         ),
     ]
@@ -109,27 +112,18 @@ end
 "Scenario names broken on every backend."
 broken_scenario_names() = String[]
 
-# Name of the Integrals.jl-backed solver scenario (shared with
-# `backend_broken_scenarios` below). Measured: Mooncake's reverse mode and
-# Enzyme (both modes) cannot build a derivative rule through QuadGK's
-# adaptive control flow and raise a clear error rather than a silently
-# wrong gradient; ForwardDiff, ReverseDiff, and Mooncake's forward mode
-# differentiate it correctly.
+# Name of the Integrals.jl-backed solver scenario. Every backend
+# differentiates it: the adaptive QuadGK pass only locates segment edges on
+# primal values, and the integral is a fixed-node sum on those segments.
 const _QUADGKJL_SCENARIO = "Convolved Gamma+LogNormal QuadGKJL numerical"
 
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
-function backend_broken_scenarios()
-    return Dict(
-        "Mooncake reverse" => Set([_QUADGKJL_SCENARIO]),
-        "Enzyme reverse" => Set([_QUADGKJL_SCENARIO]),
-        "Enzyme forward" => Set([_QUADGKJL_SCENARIO])
-    )
-end
+backend_broken_scenarios() = Dict{String, Set{String}}()
 
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
-"""
+@doc """
     scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
 The AD gradient scenarios. Each is a `DIT.Scenario{:gradient, :out}` whose
@@ -204,8 +198,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
     # An Integrals.jl-backed solver routes the integration window through
-    # `IntegralProblem`/`solve` instead. See `_QUADGKJL_SCENARIO` and
-    # `backend_broken_scenarios` for which backends differentiate it.
+    # adaptive QuadGK breakpoints and a fixed-node sum on each segment.
     _push!(
         _QUADGKJL_SCENARIO,
         (θ, obs) -> sum(
@@ -253,12 +246,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [0.5, 1.5], (Constant(obs),)
     )
-    # Batched vector logpdf (issues #43/#44): one composite-quadrature
+    # Batched vector logpdf: one composite-quadrature
     # solve for the whole batch, differentiated through the VECTOR
     # method rather than a scalar sum. W.r.t. parameters the final
-    # clamp/convert must promote with the quadrature result type (#43);
+    # clamp/convert must promote with the quadrature result type;
     # w.r.t. the evaluation points the accumulator must not mutate
-    # tracked storage (#44).
+    # tracked storage.
     _push!(
         "Convolved Gamma+LogNormal batched logpdf wrt params",
         (θ, obs) -> sum(
@@ -295,7 +288,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5, -0.5, 0.8], (Constant(obs),)
     )
 
-    # Uniform-window closed form (#77): `AnalyticalSolver` is the default,
+    # Uniform-window closed form: `AnalyticalSolver` is the default,
     # so these exercise the `convolved_cdf`/`convolved_pdf`/
     # `convolved_logpdf` methods in src/uniform_window.jl (Gamma/
     # LogNormal/Weibull + Uniform for cdf; any delay + Uniform for
@@ -341,7 +334,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.5], (Constant(cdf_obs),)
     )
-    # The generic uniform-window density (S3.2): `convolved_pdf`/
+    # The generic uniform-window density: `convolved_pdf`/
     # `convolved_logpdf` dispatch on any delay + `Uniform`. Gamma+Uniform
     # exercises the cancellation-guarded density; Normal+Uniform exercises
     # the density alongside its closed-form CDF below.
@@ -468,6 +461,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [1.2, 0.4, 2.5, 1.5], (Constant(si_obs),)
     )
+    # Each observation re-evaluates the non-closed-form leaf grids, so a tape
+    # that holds a table per call grows with the number of observations (several
+    # gigabytes on Mooncake reverse before the tables were kept off the tape).
+    many_obs = collect(range(-1.0, 8.0; length = 10))
+    _push!(
+        "Convolved LogNormal+Difference(LN,LN) Fourier logpdf, many obs",
+        (θ, xs) -> begin
+            shared_leaf = LogNormal(θ[3], θ[4])
+            d = convolved(
+                LogNormal(θ[1], θ[2]), difference(shared_leaf, shared_leaf)
+            )
+            return sum(x -> logpdf(d, x), xs)
+        end,
+        [0.5, 0.4, 0.3, 0.4], (Constant(many_obs),)
+    )
 
     # Difference (Z = X - Y), the dual of Convolved. The analytic Normal-Normal
     # pair differentiates through the closed-form difference; the
@@ -571,7 +579,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [3.0, 1.5, 0.5, 0.4], (Constant(obs),)
     )
 
-    # Exact discrete lattice fold (#85, #89): integer observation points
+    # Exact discrete lattice fold: integer observation points
     # select the lattice route rather than quadrature. Poisson+Geometric
     # has no registered analytic pair, so it exercises the lattice fold
     # with a gradient in the Poisson rate (the differentiated
@@ -585,7 +593,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0], (Constant(obs_discrete),)
     )
-    # The #85 object itself: NegativeBinomial+Poisson, both differentiated
+    # NegativeBinomial+Poisson, both differentiated
     # (one parameter per component), on the lattice route.
     _push!(
         "Convolved NegativeBinomial+Poisson lattice (#85)",
@@ -597,7 +605,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [0.5, 2.0], (Constant(obs_discrete),)
     )
-    # Poisson+Poisson is newly analytic (#89): the closed-form Poisson
+    # Poisson+Poisson is newly analytic: the closed-form Poisson
     # convolution differentiates through both rates.
     _push!(
         "Convolved Poisson+Poisson analytical (#89)",
@@ -627,7 +635,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5], (Constant(obs_discrete),)
     )
 
-    # Mixed discrete/continuous fold (#115): exactly one component
+    # Mixed discrete/continuous fold: exactly one component
     # (Poisson) is integer-lattice discrete, the other (Normal)
     # genuinely continuous, so the combination is typed `Continuous`
     # (`_component_support`) but folds exactly by summing the Normal
@@ -738,7 +746,211 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5, 3.0, 0.5], (Constant(obs),)
     )
 
-    # pgf primitive (#90): the closed-form Poisson pgf differentiated
+    # Compound (Z = X_1 + ... + X_N), the random-length member. Both of
+    # its routes are exact recursions rather than quadrature, so the
+    # gradient flows through the count masses and the summand masses
+    # (Panjer lattice: the `(a, b)` of the count, the pgf seed `g_0`, and
+    # every `f_j`), or through the count masses and the n-fold `Gamma`
+    # closed forms (the power mixture). The only tail hyperparameters
+    # (the count quantile `n_max` and the lattice cap) are computed on
+    # AD-stripped params through `_window_quantile`, so they stay off
+    # the tape as every quadrature window does. The lattice vectors are
+    # plain `Vector`s filled by `setindex!` on freshly allocated storage,
+    # never on tracked storage, so ReverseDiff's `TrackedArray` trap
+    # cannot arise.
+    _push!(
+        "Compound Poisson∘Poisson Panjer lattice",
+        (θ, ks) -> sum(
+            k -> logpdf(compound(Poisson(θ[1]), Poisson(θ[2])), k), ks
+        ),
+        [3.0, 2.0], (Constant(obs_discrete),)
+    )
+    _push!(
+        "Compound Poisson∘Gamma power mixture",
+        (θ, zs) -> sum(
+            z -> logpdf(compound(Poisson(θ[1]), Gamma(θ[2], θ[3])), z), zs
+        ),
+        [3.0, 2.0, 1.0], (Constant(obs),)
+    )
+    # The thinning closed form: the gradient flows through `Poisson(λ q)`.
+    _push!(
+        "Compound Poisson∘Bernoulli thinning analytical",
+        (θ, ks) -> sum(
+            k -> logpdf(compound(Poisson(θ[1]), Bernoulli(θ[2])), k), ks
+        ),
+        [2.0, 0.3], (Constant(obs_discrete),)
+    )
+    _push!(
+        "Compound Poisson∘Gamma mean+var moments",
+        (θ, _obs) -> let d = compound(
+                Poisson(θ[1]), Gamma(θ[2], θ[3])
+            )
+            mean(d) + var(d)
+        end,
+        [3.0, 2.0, 1.5], (Constant(obs),)
+    )
+    # The thinning identities of the other `(a, b, 0)` counts: the
+    # gradient flows through the thinned family's own parameters.
+    _push!(
+        "Compound Binomial/NegativeBinomial/Geometric∘Bernoulli thinning",
+        (θ, ks) -> begin
+            b = compound(Binomial(5, θ[1]), Bernoulli(θ[2]))
+            nb = compound(NegativeBinomial(θ[3], θ[1]), Bernoulli(θ[2]))
+            g = compound(Geometric(θ[1]), Bernoulli(θ[2]))
+            sum(k -> logpdf(b, k) + logpdf(nb, k) + logpdf(g, k), ks)
+        end,
+        [0.4, 0.3, 2.5], (Constant(obs_discrete),)
+    )
+    # The CDF family on the exact lattice route, for every `(a, b, 0)`
+    # count with a Panjer form and for a count outside that class (a
+    # nested compound, which takes the direct mixture); each call passes
+    # through the `AnalyticalSolver` arm first, finds no closed form, and
+    # falls through to the recursion.
+    _push!(
+        "Compound Binomial/NegativeBinomial/Geometric/nested∘Poisson " *
+            "cdf family",
+        (θ, ks) -> begin
+            b = compound(Binomial(5, θ[1]), Poisson(θ[2]))
+            nb = compound(NegativeBinomial(θ[3], θ[1]), Poisson(θ[2]))
+            g = compound(Geometric(θ[1]), Poisson(θ[2]))
+            nested = compound(
+                compound(Poisson(θ[2]), Poisson(1.0)), Poisson(θ[2])
+            )
+            sum(ks) do k
+                cdf(b, k) + logcdf(nb, k) + ccdf(g, k) + logccdf(b, k) +
+                    pdf(nb, k) + cdf(nested, k)
+            end
+        end,
+        [0.4, 1.5, 2.5], (Constant(obs_discrete),)
+    )
+
+    # A kinked remainder: `Uniform + Uniform` has a triangular density whose
+    # apex sits inside the integration window, so the quadrature splits there.
+    _push!(
+        "Convolved Uniform+Uniform+Gamma numerical cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(
+                    Uniform(0.0, 1.0), Uniform(0.0, 1.0), Gamma(θ[1], θ[2]);
+                    method = NumericSolver()
+                ), x
+            ), obs
+        ),
+        [2.0, 1.0], (Constant(obs),)
+    )
+
+    # A nested convolution under the default solver: three leaves, so the
+    # default `AnalyticalSolver` arm picks the Fourier route, and the
+    # `LogNormal` location moves the quantile panel breaks of its
+    # characteristic-function quadrature. Value and gradient match the
+    # `NumericSolver` route (see the tail-accuracy test items).
+    _push!(
+        "Convolved Uniform+(Gamma+LogNormal) nested default cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(
+                    Uniform(0.0, 1.0),
+                    convolved(Gamma(2.0, 1.0), LogNormal(θ[1], 0.4))
+                ), x
+            ), obs
+        ),
+        [0.5], (Constant(obs),)
+    )
+
+    # A heterogeneous component tuple, a plain family next to a `Difference`,
+    # as a serial interval is built (generation time plus the difference of
+    # two incubation periods). Three leaves with no analytic collapse, so the
+    # default solver takes the Fourier route and its support bounds are
+    # computed over the tuple.
+    _push!(
+        "Convolved Gamma+Difference heterogeneous default logpdf",
+        (θ, obs, inc) -> sum(
+            x -> logpdf(convolved(Gamma(θ[1], θ[2]), difference(inc, inc)), x),
+            obs
+        ),
+        [2.5, 2.0], (Constant(obs), Constant(LogNormal(1.6, 0.5)))
+    )
+
+    # The mgf of a sum with a LogNormal component, integrated numerically.
+    _push!(
+        "Convolved Gamma+LogNormal mgf",
+        (θ, obs) -> sum(
+            t -> mgf(convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4)), t),
+            -obs ./ 10
+        ),
+        [2.0, 1.0], (Constant(obs),)
+    )
+
+    # A mixed Poisson law: the mass function integrates the rate law.
+    _push!(
+        "Mixed Poisson LogNormal law logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(Poisson, LogNormal(θ[1], θ[2])), k), ks
+        ),
+        [0.5, 0.6], (Constant(obs_discrete),)
+    )
+
+    # A law mixed over a callable: the Beta shapes of the success probability
+    # reach the mass function through the callable.
+    _push!(
+        "Mixed Binomial Beta probability logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(p -> Binomial(6, p), Beta(θ[1], θ[2])), k), ks
+        ),
+        [2.0, 3.0], (Constant([0, 1, 2, 4, 6]),)
+    )
+
+    # A solver payload built outside the differentiated function and passed in
+    # as a constant: the `GaussLegendre` rule it holds is stored in the law the
+    # backends differentiate, so it must be plain `isbits` data.
+    _push!(
+        "Convolved Gamma+LogNormal solver payload held in the law",
+        (θ, obs, method) -> sum(
+            x -> logpdf(
+                convolved(
+                    Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4); method = method
+                ),
+                x
+            ), obs
+        ),
+        [2.0, 1.0],
+        (Constant(obs), Constant(NumericSolver(GaussLegendre(; n = 8))))
+    )
+
+    # Truncated components built with `truncated_ad_safe`: an exponential
+    # truncated from zero and a lognormal with no upper bound. Distributions'
+    # `truncated` gives `NaN` ForwardDiff gradients for both.
+    _push!(
+        "Convolved truncated_ad_safe Exponential+LogNormal cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(
+                    truncated_ad_safe(
+                        Exponential(θ[1]); lower = 0.0, upper = 6.0
+                    ),
+                    truncated_ad_safe(
+                        LogNormal(θ[2], 0.4); lower = 0.5, upper = Inf
+                    )
+                ), x
+            ), obs
+        ),
+        [1.5, 0.3], (Constant(obs),)
+    )
+
+    # A `strict = true` construction inside the differentiated function: the
+    # construction check resolves the route and must not change the gradient.
+    _push!(
+        "Convolved strict Gamma+Uniform cdf",
+        (θ, obs) -> sum(
+            x -> cdf(
+                convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0); strict = true),
+                x
+            ), obs
+        ),
+        [2.0, 1.0], (Constant(obs),)
+    )
+
+    # pgf primitive: the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.
     _push!(

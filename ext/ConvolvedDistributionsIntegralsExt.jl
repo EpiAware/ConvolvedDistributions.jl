@@ -8,12 +8,14 @@ module ConvolvedDistributionsIntegralsExt
 # Without this extension the package uses its lightweight default
 # `GaussLegendre` solver and never touches Integrals.jl.
 
-import ConvolvedDistributions: integrate
+import ConvolvedDistributions: integrate, gl_integrate, _adaptive_breaks,
+    _PANEL_GL, primal
 using Integrals: Integrals, IntegralProblem, solve
 # `AbstractIntegralAlgorithm` is the common supertype of every Integrals.jl
 # algorithm (QuadGKJL, HCubatureJL, ...). Reached through Integrals.jl's own
 # SciMLBase so the extension needs no separate SciMLBase dependency.
 const AbstractIntegralAlgorithm = Integrals.SciMLBase.AbstractIntegralAlgorithm
+const QuadGK = Integrals.QuadGK
 
 # Route a scalar integral through Integrals.jl. The integrand is wrapped to
 # the `(u, p)` signature Integrals.jl expects (the package's integrands are
@@ -24,6 +26,45 @@ function integrate(
     ) where {F}
     prob = IntegralProblem((u, _) -> f(u), (lower, upper))
     return solve(prob, solver)[1]
+end
+
+# `QuadGKJL` over a finite window: adaptive Gauss-Kronrod subdivision decides
+# where to split the
+# window, and the integral is then summed with a fixed Gauss-Legendre rule on
+# each segment. The adaptive pass (`_adaptive_breaks`) runs on primal values
+# and carries no derivative of its own, so every AD backend differentiates
+# only the fixed-node sum, whose derivative is the derivative of the integral
+# up to the adaptive tolerance. The outermost segment ends are the live
+# `lower`/`upper`, so the gradient flows through the window bounds.
+function integrate(solver::Integrals.QuadGKJL, f::F, lower, upper) where {F}
+    # An infinite end has no fixed-node rule: Integrals.jl's variable
+    # transformation handles it, as for any other algorithm.
+    isfinite(lower) && isfinite(upper) ||
+        return invoke(
+        integrate, Tuple{AbstractIntegralAlgorithm, Any, Any, Any},
+        solver, f, lower, upper
+    )
+    breaks = _adaptive_breaks(solver, f, lower, upper)
+    edges = vcat(lower, breaks, upper)
+    return sum(i -> _segment(f, edges[i], edges[i + 1]), 1:(length(edges) - 1))
+end
+
+@noinline _segment(f::F, a, b) where {F} = gl_integrate(f, a, b, _PANEL_GL)
+
+# Segment edges of QuadGK's adaptive subdivision, found on primal values.
+@noinline function _adaptive_breaks(
+        solver::Integrals.QuadGKJL, f::F, lower, upper
+    ) where {F}
+    lo = Float64(primal(lower))
+    hi = Float64(primal(upper))
+    hi > lo || return Float64[]
+    segbuf = QuadGK.alloc_segbuf(Float64, Float64, Float64)
+    QuadGK.quadgk(
+        t -> Float64(primal(f(t))), lo, hi;
+        order = solver.order, segbuf = segbuf
+    )
+    edges = sort!(unique!([s.b for s in segbuf]))
+    return filter!(b -> lo < b < hi, edges)
 end
 
 end

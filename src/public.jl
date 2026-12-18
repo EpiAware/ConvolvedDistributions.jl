@@ -6,8 +6,8 @@
 # is public, not exported, so it never clashes with Distributions' deprecated
 # exported `Product`; construct via the exported `product` verb. `Ratio` is
 # exported directly (`Distributions` exports no `Ratio`), so it needs no
-# `public` declaration here.
-public Convolved, Product, AbstractConvolvedDistribution
+# `public` declaration here; `Compound` is exported for the same reason.
+public Convolved, Product, AbstractConvolvedDistribution, Mixed
 
 # Interface-contract verifiers (`TestUtils.test_convolved_interface`,
 # `TestUtils.test_abstract_membership`) for downstream family members.
@@ -17,10 +17,10 @@ public TestUtils
 # in the main module.
 public AbstractSolverMethod
 
-# Queryable evaluation path (#92): reports which route (`:analytic` or
+# Queryable evaluation path: reports which route (`:analytic` or
 # `:numeric`) a Convolved/Difference/Product/Ratio will take for its density
 # and CDF, without evaluating either, and the boolean convenience form.
-# `is_exact` (#85, #89) is the orthogonal predicate for whether that route
+# `is_exact` is the orthogonal predicate for whether that route
 # carries any quadrature error at all: true for a closed form OR the exact
 # discrete lattice/divisor fold (which reports `:numeric` route-wise).
 public evaluation_path, has_closed_form, is_exact
@@ -29,12 +29,12 @@ public evaluation_path, has_closed_form, is_exact
 # quadrature helper. `GaussLegendre` stays unexported to avoid clashing with
 # `Integrals.GaussLegendre` when both are loaded; the Integrals.jl extension
 # adds an `integrate` method.
-public GaussLegendre, integrate, gl_integrate
+public GaussLegendre, integrate, gl_integrate, is_default_payload
 
-# Solver-method dispatch (#77): the per-quantity multiple-dispatch
+# Solver-method dispatch: the per-quantity multiple-dispatch
 # extension points a downstream package (or this one) adds an analytic
-# pair method to (on a tuple-typed `components` argument -- see review
-# A on #137), plus the shared uniform-window CDF arithmetic a new
+# pair method to (on a tuple-typed `components` argument), plus the shared
+# uniform-window CDF arithmetic a new
 # distribution family plugs its `partial_expectation` into.
 public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
     convolved_pdf, convolved_logpdf, convolved_quantile,
@@ -64,23 +64,32 @@ public product_cdf, product_logcdf, product_ccdf, product_logccdf,
 # `(Ratio, Tuple, Real, AnalyticalSolver)`.
 public ratio_cdf, ratio_logcdf, ratio_ccdf, ratio_logccdf, ratio_pdf,
     ratio_logpdf, ratio_quantile
-# The analytic-closed-form registries each verb consults before falling
-# back to pairwise collapse or numeric quadrature: one `*_pair` hook per
-# operation for a two-component combination, and `convolve_power` /
-# `product_power` for a k-fold repeat of one distribution. A downstream
-# package adds a method to one of these for its own distribution type to
-# register a closed form, rather than overloading a private internal.
-public convolve_pair, difference_pair, product_pair, ratio_pair,
-    convolve_power, product_power
 
-# The probability generating function primitive (#90), mirroring
+# The same per-quantity dispatch extension points as above, for
+# `Compound`: a downstream package adds its own analytic count/summand
+# pair by defining a method on a two-element tuple TYPE more specific
+# than `(Compound, Tuple, Real, AnalyticalSolver)`.
+public compound_cdf, compound_logcdf, compound_ccdf, compound_logccdf,
+    compound_pdf, compound_logpdf, compound_quantile
+# The analytic-closed-form registries each verb consults before falling
+# back to pairwise collapse, the exact recursion, or numeric quadrature:
+# one `*_pair` hook per operation for a two-component combination, and
+# `convolve_power` / `product_power` for a k-fold repeat of one
+# distribution. A downstream package adds a method to one of these for
+# its own distribution type to register a closed form, rather than
+# overloading a private internal.
+public convolve_pair, difference_pair, product_pair, ratio_pair,
+    compound_pair, convolve_power, product_power
+
+# The probability generating function primitive, mirroring
 # Distributions.jl's mgf/cf: E[s^X] for a discrete distribution, with
-# closed forms, a truncated-series fallback, and the structural Convolved
-# product. Not exported so it never shadows a downstream `pgf` (there is
-# no such name in Distributions.jl itself).
+# closed forms, a truncated-series fallback, the structural Convolved
+# product, and the structural Compound composition. Not exported so it
+# never shadows a downstream `pgf` (there is no such name in
+# Distributions.jl itself).
 public pgf
 
-# Shared numeric quantile (inverse-CDF) inversion (#112): the stub lives
+# Shared numeric quantile (inverse-CDF) inversion: the stub lives
 # in the core package so the name is public and documented from here,
 # but the method itself is added by the ConvolvedDistributionsOptimizationExt
 # extension. Other EpiAware packages needing the same numeric inversion
@@ -91,9 +100,16 @@ public pgf
 # forking the solve itself.
 public quantile_by_optimization, quantile_initial_guess
 
-# The AD-safe CDF/PDF-family hooks this package used to own
-# (`_cdf_ad_safe` and friends) now live in EpiAwareADTools.jl under
-# underscore-free names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,
+# Quantile of a duck-typed component by bracketing and bisecting its `cdf`.
+public cdf_bracket_quantile
+
+# Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
+# `get_dist_recursive`) and the probability its event ever occurs
+# (`occurrence_probability`). Wrapper packages add methods for their own types.
+public get_dist, get_dist_recursive, occurrence_probability
+
+# The AD-safe CDF/PDF-family hooks live in EpiAwareADTools.jl, under the
+# names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,
 # `logccdf_ad_safe`, `pdf_ad_safe`, plus the tape-strip pair `primal` /
 # `primal_distribution`). Wrapper packages extend those names by depending
 # on EpiAwareADTools directly; they are deliberately not re-exported here.

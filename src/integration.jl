@@ -18,12 +18,11 @@ flow and the accumulator type being seeded from the integrand make this
 the AD-safe default: every supported AD backend can differentiate through
 it, unlike adaptive schemes whose node count depends on integrand values.
 
-The reference nodes and weights are built once at construction and held on
-the solver, so the differentiated hot path is a pure weighted sum with no
-shared mutable state. This matters for trace-based reverse-mode backends
-(Enzyme, ReverseDiff): resolving the rule through a mutated global cache
-inside the integrand crashes Enzyme reverse, so the rule travels with the
-solver instead.
+The node count is part of the type, `GaussLegendre{n}`, and the reference nodes
+and weights are a compile-time constant of it, not stored in the solver.
+A solver held inside a law that an AD backend differentiates is therefore one
+`Bool` of plain data, and the differentiated hot path is a pure weighted sum
+with no shared mutable state.
 
 `n = 64` is accurate to about `1e-13` on the smooth, density-weighted
 integrands used in this package. This is the core default and needs no
@@ -53,16 +52,14 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 - [`gl_integrate`](@ref): The underlying quadrature reduction.
 - [`integrate`](@ref): The pluggable entry point dispatching on a solver.
 "
-struct GaussLegendre{R}
-    "Number of Gauss-Legendre nodes."
-    n::Int
-    "The reference Gauss-Legendre rule (nodes/weights on `[-1, 1]`)."
-    rule::R
+struct GaussLegendre{N}
+    "Whether this is the default payload an argument-free solver holds."
+    default::Bool
 end
 
 # Fixed Gauss-Legendre rule carrying its own reference nodes/weights on
-# `[-1, 1]`. Holding the nodes/weights directly (and calling the integrand
-# inline in `_gl_reduce`) rather than going through an Integrals.jl
+# `[-1, 1]`. Holding the nodes/weights directly, as tuples, (and calling the
+# integrand inline in `_gl_reduce`) rather than going through an Integrals.jl
 # `IntegralProblem`/`solve` boundary lets Julia specialise on the
 # integrand's concrete return type, so `Dual`s and AD tangents propagate
 # and the result type is inferred. This is the AD-safe pattern from
@@ -87,7 +84,7 @@ const _CONVOLVED_NODES = 192
 const _CONVOLVED_GL = _GL(_CONVOLVED_NODES)
 
 # Interior split probabilities for the quantile-panelled quadrature
-# (issue #49). Integration windows are split at the integration
+#. Integration windows are split at the integration
 # component's quantiles so node density follows its mass: a heavy tail
 # stretches the window to the 1 - 1e-8 quantile (~4.5e3 for
 # LogNormal(0, 1.5)) while the integrand's mass sits near O(1), and a
@@ -96,7 +93,7 @@ const _CONVOLVED_GL = _GL(_CONVOLVED_NODES)
 # The probabilities step geometrically toward each tail so no outer
 # panel spans orders of magnitude of density; the bulk breaks give
 # panels of roughly equal mass. A full-support window yields 12 panels
-# x 16 nodes = 192 evaluations, the cost of the old single window.
+# x 16 nodes = 192 evaluations, the cost of one 192-node window.
 const _PANEL_PROBS = (
     1.0e-6, 1.0e-4, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99,
     1 - 1.0e-4, 1 - 1.0e-6,
@@ -107,39 +104,83 @@ const _PANEL_PROBS = (
 # references, 16 nodes per quantile panel hold the worst scalar case at
 # ~5e-11 (machine precision in the bulk) and keep the batched-vs-scalar
 # gap below ~1e-8 even for batches spanning a 40x range, at roughly the
-# cost of the old fixed grids.
+# cost of a single fixed grid.
 const _PANEL_GL = _GL(16)
 
 # Number of Gauss-Legendre nodes for the default solver used by the solver
 # types (analytic/numeric quadrature fallback).
 const _DEFAULT_NODES = 64
 
-# Default solver rule, built once at load.
-const _DEFAULT_GL = _GL(_DEFAULT_NODES)
-
-# Resolve the reference rule for `n` nodes. The two defaults (192 for the
-# convolution quadrature, 64 for the solver default) are precomputed
-# constants; any other `n` builds its nodes/weights fresh. There is no
-# shared mutable cache: the rule is built at solver-construction time and
-# then held on the `GaussLegendre` solver, so the differentiated hot path
-# never resolves a rule. A mutated global cache here would be written
-# inside the traced region and crash Enzyme reverse. `gausslegendre`
-# returns plain `Float64` nodes/weights independent of any AD inputs, so
-# even building a fresh rule under tracing is differentiation-safe.
-function _gl_rule(n::Int)
-    n == _CONVOLVED_NODES && return _CONVOLVED_GL
-    n == _DEFAULT_NODES && return _DEFAULT_GL
-    return _GL(n)
+# The node count is part of the type, `GaussLegendre{N}`, and the nodes and
+# weights are not stored in the solver. `_rule` returns them as a constant
+# built once per `N` when the method is compiled, so a solver
+# held inside a law that an AD backend differentiates is one `Bool` of plain
+# data: no pointer to constant memory, and no kilobyte-sized array copied
+# into the differentiated struct. `gausslegendre` returns plain `Float64`s
+# independent of any AD inputs.
+@generated function _rule(::GaussLegendre{N}) where {N}
+    return QuoteNode(_GL(N))
 end
 
-# Build the solver with its reference rule resolved once, here at
-# construction, so `integrate` only reads `solver.rule`.
-GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre(n, _gl_rule(n))
+# `solver.n` is the node count carried by the type.
+function Base.getproperty(gl::GaussLegendre{N}, s::Symbol) where {N}
+    return s === :n ? N : getfield(gl, s)
+end
+Base.propertynames(::GaussLegendre) = (:n, :default)
+
+# `GaussLegendre(; n)` is type-unstable in `n`, as the type carries it; it runs
+# once, when a solver is built, and every integration specialises on the type.
+GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre{n}(false)
+
+# The payload the argument-free solver constructors hold: the same 64-node rule
+# an explicit `GaussLegendre(; n = 64)` builds, marked as the default.
+_default_gl_payload() = GaussLegendre{_DEFAULT_NODES}(true)
+
+# Two solvers are equal when they integrate the same way, whether or not one was
+# marked as the default, so an explicit `GaussLegendre(; n = 64)` still takes
+# the native numeric path; `is_default_payload` is what tells them apart.
+Base.:(==)(::GaussLegendre{N}, ::GaussLegendre{M}) where {N, M} = N == M
+Base.hash(::GaussLegendre{N}, h::UInt) where {N} = hash(N, h)
+
+@doc "
+
+    is_default_payload(solver)
+
+Whether `solver` is the quadrature payload held by an argument-free
+[`AnalyticalSolver`](@ref)`()` or [`NumericSolver`](@ref)`()`, rather than one
+the caller chose. An explicit `GaussLegendre(; n = 64)` has the same rule and
+numerics as the default but is not the default payload, so a package that
+substitutes its own default quadrature can leave a caller's explicit choice
+alone.
+
+# Arguments
+- `solver`: A solver payload, such as a [`GaussLegendre`](@ref).
+
+# Returns
+- `true` for the default payload, `false` for any other payload.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions
+
+default = AnalyticalSolver().solver
+explicit = ConvolvedDistributions.GaussLegendre(; n = 64)
+
+(ConvolvedDistributions.is_default_payload(default),
+    ConvolvedDistributions.is_default_payload(explicit),
+    default == explicit)
+
+# output
+
+(true, false, true)
+```
+"
+is_default_payload(solver) = solver isa GaussLegendre && solver.default
 
 # Show a Gauss-Legendre solver as its type and node count, never its node and
 # weight arrays, so a distribution holding a solver prints compactly.
-function Base.show(io::IO, gl::GaussLegendre)
-    print(io, "GaussLegendre(", gl.n, ")")
+function Base.show(io::IO, ::GaussLegendre{N}) where {N}
+    print(io, "GaussLegendre(", N, ")")
     return nothing
 end
 
@@ -147,7 +188,9 @@ end
 # `rule`. Seeding `acc` with `weights[1] * g(nodes[1])` fixes the
 # accumulator's element type from the integrand itself, so a component
 # `Dual` flows into the result rather than being forced to `Float64`.
-@inline function _gl_reduce(g::G, rule::_GL) where {G}
+# Kept out of line: inlined into a law-taking kernel, Enzyme's ADCE pass
+# segfaults on the resulting IR (Julia 1.13).
+@noinline function _gl_reduce(g::G, rule::_GL) where {G}
     n, w = rule.nodes, rule.weights
     @inbounds acc = w[1] * g(n[1])
     @inbounds for i in 2:length(n)
@@ -200,6 +243,12 @@ function gl_integrate(f::F, lo, hi, rule::_GL = _CONVOLVED_GL) where {F}
     return h * _gl_reduce(s -> f(m + h * s), rule)
 end
 
+# Interior split points of an adaptive quadrature over `[lower, upper]`, found
+# on primal values; the Integrals.jl extension adds the method for `QuadGKJL`. A
+# fixed hyperparameter of the quadrature, so every AD backend treats it as a
+# constant.
+function _adaptive_breaks end
+
 @doc "
 
 Integrate a scalar function `f` over `[lower, upper]` using `solver`.
@@ -239,5 +288,5 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 - [`gl_integrate`](@ref): The default quadrature reduction.
 "
 function integrate(solver::GaussLegendre, f::F, lower, upper) where {F}
-    return gl_integrate(f, lower, upper, solver.rule)
+    return gl_integrate(f, lower, upper, _rule(solver))
 end

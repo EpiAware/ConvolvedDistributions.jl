@@ -13,7 +13,7 @@
     # gl_integrate matches integrate through the default solver.
     @test gl_integrate(
         x -> x^2, 0.0, 1.0,
-        ConvolvedDistributions._gl_rule(64)
+        ConvolvedDistributions._rule(solver)
     ) ≈ integrate(solver, x -> x^2, 0.0, 1.0)
     # Degenerate window returns a typed zero.
     @test integrate(solver, x -> x^2, 1.0, 1.0) == 0.0
@@ -174,4 +174,31 @@ end
         @test cdf(d_gl, 1.0e6) > 0.99
         @test cdf(d_q, 1.0e6) > 0.99
     end
+end
+
+@testitem "GaussLegendre is one Bool of plain data with a constant rule" begin
+    using ConvolvedDistributions: GaussLegendre, integrate, _rule
+    using Distributions
+
+    # The node count is in the type and the rule is a constant of it, so a
+    # solver held in a law that an AD backend differentiates is plain data.
+    for n in (4, 8, 16, 64, 192)
+        solver = GaussLegendre(; n)
+        @test solver isa GaussLegendre{n}
+        @test solver.n == n
+        @test isbitstype(typeof(solver))
+        @test sizeof(solver) == 1
+        @test length(_rule(solver).nodes) == n
+        @test length(_rule(solver).weights) == n
+        @test integrate(solver, x -> x^3, 0.0, 2.0) ≈ 4.0 atol = 1.0e-12
+    end
+
+    @test isbitstype(typeof(NumericSolver().solver))
+    @test isbitstype(typeof(AnalyticalSolver().solver))
+
+    # An explicit 64-node rule still equals the default one; other node counts
+    # do not.
+    @test GaussLegendre(; n = 64) == NumericSolver().solver
+    @test hash(GaussLegendre(; n = 64)) == hash(NumericSolver().solver)
+    @test GaussLegendre(; n = 8) != NumericSolver().solver
 end

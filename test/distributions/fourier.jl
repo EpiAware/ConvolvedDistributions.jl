@@ -75,8 +75,11 @@ end
     collapsed_ref = convolved(Normal(3.0, hypot(1.0, 1.5)), Gamma(2.0, 1.0))
     @test pdf(collapsed, 5.0) ≈ pdf(collapsed_ref, 5.0) atol = 1.0e-12
 
-    # 4. Non-CF empirical quadrature fallback: LogNormal + Gamma - Gamma, Weibull
-    d_ln = convolved(LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5)))
+    # 4. Non-CF empirical quadrature fallback: LogNormal + Gamma - Gamma,
+    # Weibull
+    d_ln = convolved(
+        LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5))
+    )
     d_ln_num = convolved(
         LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5));
         method = NumericSolver(QuadGKJL())
@@ -119,14 +122,16 @@ end
     @test quantile(d, 0.5) ≈ quantile(df, 0.5) atol = 1.0e-4
 
     d32 = convolved(
-        Gamma(2.5f0, 2.0f0), difference(Gamma(3.0f0, 1.5f0), Gamma(3.0f0, 1.5f0))
+        Gamma(2.5f0, 2.0f0),
+        difference(Gamma(3.0f0, 1.5f0), Gamma(3.0f0, 1.5f0)),
     )
     @test pdf(d32, 3.0f0) isa Float32
     @test cdf(d32, 3.0f0) isa Float32
     @test pdf(d32, 3.0f0) ≈ Float32(pdf(d, 3.0)) rtol = 1.0f-3
     @test cdf(d32, 3.0f0) ≈ Float32(cdf(d, 3.0)) atol = 1.0f-3
 
-    # Non-Distribution duck-typed continuous leaf works cleanly with FourierSolver
+    # Non-Distribution duck-typed continuous leaf works cleanly with
+    # FourierSolver
     struct DuckFourierUniform{T <: Real}
         a::T
         b::T
@@ -135,7 +140,9 @@ end
         d.a <= x <= d.b ? inv(d.b - d.a) : zero(float(x))
     Distributions.cdf(d::DuckFourierUniform, x::Real) =
         clamp((x - d.a) / (d.b - d.a), zero(float(x)), one(float(x)))
-    Distributions.quantile(d::DuckFourierUniform, p::Real) = d.a + p * (d.b - d.a)
+    function Distributions.quantile(d::DuckFourierUniform, p::Real)
+        return d.a + p * (d.b - d.a)
+    end
     Distributions.params(d::DuckFourierUniform) = (d.a, d.b)
     Distributions.minimum(d::DuckFourierUniform) = d.a
     Distributions.maximum(d::DuckFourierUniform) = d.b
@@ -150,13 +157,97 @@ end
     end
 
     # Post-collapse 2-leaf tree must NOT auto-route to FourierSolver
-    d_post2 = difference(convolved(Gamma(2.0, 1.0), Gamma(3.0, 1.0)), LogNormal(1.0, 0.5))
-    @test !ConvolvedDistributions._should_auto_fourier(d_post2, AnalyticalSolver())
+    d_post2 = difference(
+        convolved(Gamma(2.0, 1.0), Gamma(3.0, 1.0)), LogNormal(1.0, 0.5)
+    )
+    @test !ConvolvedDistributions._should_auto_fourier(
+        d_post2, AnalyticalSolver()
+    )
 
-    # Infinite-variance Levy, BetaPrime(beta <= 2), and FDist(nu2 <= 4) reject FourierSolver
+    # Infinite-variance Levy, BetaPrime(beta <= 2), and FDist(nu2 <= 4) reject
+    # FourierSolver
     for bad in (Levy(0.0, 1.0), BetaPrime(2.0, 2.0), FDist(2.0, 4.0))
-        d_bad = convolved(bad, Normal(0.0, 1.0), Exponential(1.0); method = FourierSolver())
+        d_bad = convolved(
+            bad, Normal(0.0, 1.0), Exponential(1.0); method = FourierSolver()
+        )
         @test_throws ArgumentError pdf(d_bad, 2.0)
         @test_throws ArgumentError cdf(d_bad, 2.0)
+    end
+end
+
+@testitem "Default solver on a nested convolution matches the numeric route" begin
+    using Distributions
+    using ForwardDiff
+
+    # Uniform + (Gamma + LogNormal) has three leaves, so the default
+    # `AnalyticalSolver` takes the Fourier route. The LogNormal leaf has no
+    # closed-form characteristic function, so its quadrature must cover the
+    # whole window, tails included, and its quantile panels move with the
+    # location.
+    inner(θ) = convolved(Gamma(2.0, 1.0), LogNormal(θ, 0.4))
+    mk(θ, m) = convolved(Uniform(0.0, 1.0), inner(θ); method = m)
+    ref_value = 0.2180166577159912
+    ref_gradient = -0.3907320607
+
+    f(m) = θ -> cdf(mk(θ, m), 3.0)
+    @test f(AnalyticalSolver())(0.5) ≈ ref_value atol = 1.0e-10
+    @test f(NumericSolver())(0.5) ≈ ref_value atol = 1.0e-10
+    @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈
+        ref_gradient atol = 1.0e-9
+    @test ForwardDiff.derivative(f(NumericSolver()), 0.5) ≈ ref_gradient atol =
+        1.0e-9
+
+    # Automatic differentiation agrees with finite differences of the same
+    # default-solver function.
+    h = 1.0e-5
+    fd = (f(AnalyticalSolver())(0.5 + h) - f(AnalyticalSolver())(0.5 - h)) /
+        (2h)
+    @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈ fd atol = 1.0e-8
+end
+
+@testitem "Leaf characteristic function grid matches direct quadrature at large n" begin
+    using ConvolvedDistributions: _leaf_cf_grid, _fourier_leaf_bounds,
+        _rule, GaussLegendre, gl_integrate
+    using Distributions
+
+    rule = _rule(GaussLegendre(; n = 64))
+    # Direct sum of the characteristic function at one frequency.
+    function direct(leaf, edges, w)
+        re = sum(1:(length(edges) - 1)) do i
+            gl_integrate(
+                t -> pdf(leaf, t) * cos(w * t), edges[i], edges[i + 1], rule
+            )
+        end
+        im = sum(1:(length(edges) - 1)) do i
+            gl_integrate(
+                t -> pdf(leaf, t) * sin(w * t), edges[i], edges[i + 1], rule
+            )
+        end
+        return re, im
+    end
+
+    # Equally spaced frequencies, as the Fourier route builds them, for narrow
+    # leaves, a wider one with longer support, and heavy-tailed leaves whose
+    # outer panel spans a long range. The reference grid is too coarse for the
+    # highest frequencies of the longest support, so that leaf stops at 512.
+    cases = (
+        (LogNormal(0.5, 0.4), (64, 512, 2048)),
+        (Weibull(1.5, 5.0), (64, 512, 2048)),
+        (Gamma(1.5, 3.0), (64, 512, 2048)),
+        (LogNormal(0.8, 0.6), (64, 512, 2048)),
+        (LogNormal(1.0, 0.9), (64, 512)),
+    )
+    for (leaf, ns) in cases
+        lo, hi = _fourier_leaf_bounds(leaf)
+        edges = range(lo, hi; length = 4001)
+        for n in ns
+            ws = [k * pi / 40 for k in 1:(n - 1)]
+            re, im = _leaf_cf_grid(leaf, ws)
+            for k in (1, n ÷ 2, n - 1)
+                re_ref, im_ref = direct(leaf, edges, ws[k])
+                @test re[k] ≈ re_ref atol = 1.0e-8
+                @test im[k] ≈ im_ref atol = 1.0e-8
+            end
+        end
     end
 end

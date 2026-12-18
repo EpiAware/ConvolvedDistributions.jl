@@ -1,0 +1,153 @@
+# Shared vocabulary owned by this package: how a wrapper distribution exposes
+# the distribution it wraps and the probability that its event occurs.
+
+@doc raw"""
+    occurrence_probability(d)
+
+Total probability that the event described by `d` ever occurs.
+
+A proper distribution always produces an outcome, so the fallback returns `1.0`.
+The result lies in ``[0, 1]``, and it is the limit of the `cdf` as the argument
+grows: a defective law's `cdf` is its proper `cdf` scaled by the occurrence
+probability `p`, so `cdf(d, Inf) == p`.
+Wrapper packages add methods for types that can fail to occur, for example a
+censored or competing-risk distribution whose total mass is below one.
+
+A combination of independent events occurs exactly when every part occurs, so
+a [`Convolved`](@ref) has the product of its components' occurrence
+probabilities, and a `Difference`, `Product` or `Ratio` the product of its pair.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.occurrence_probability(Gamma(2.0, 1.5))
+
+# output
+
+1.0
+```
+"""
+occurrence_probability(d) = 1.0
+
+@doc raw"""
+    get_dist(d)
+
+The distribution that `d` immediately wraps.
+
+The fallback returns `d` itself (`===`) when nothing is wrapped, so an
+unwrapped distribution is its own wrapped distribution.
+Methods for the `Distributions` wrappers live here: a `Truncated` returns its
+`untruncated` distribution, a `Censored` its `uncensored` distribution, and a
+`Product` or vector-valued `product_distribution` of univariate distributions the
+vector of its component distributions.
+Wrapper packages add a method for their own types only.
+The combination types of this package unwrap to their components, so
+`get_dist_recursive` of a `Convolved` is the vector of its innermost components.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = truncated(Gamma(2.0, 1.5); upper = 4.0)
+ConvolvedDistributions.get_dist(d) == Gamma(2.0, 1.5)
+
+# output
+
+true
+```
+"""
+get_dist(d) = d
+get_dist(d::Distributions.Truncated) = d.untruncated
+get_dist(d::Distributions.Censored) = d.uncensored
+get_dist(d::Distributions.Product) = collect(d.v)
+get_dist(d::Distributions.ProductDistribution{1, 0}) = collect(d.dists)
+
+@doc raw"""
+    get_dist_recursive(d)
+
+The innermost base distribution beneath every wrapper of `d`.
+
+This is the fixed point of [`get_dist`](@ref): it unwraps one layer at a time
+until `get_dist` returns its argument.
+When a layer unwraps to a vector of distributions, as a `Product` does, the
+recursion is applied to each element and a vector is returned.
+Wrapper packages only add a [`get_dist`](@ref) method for their own types.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = truncated(truncated(Gamma(2.0, 1.5); upper = 8.0); upper = 4.0)
+ConvolvedDistributions.get_dist_recursive(d) == Gamma(2.0, 1.5)
+
+# output
+
+true
+```
+"""
+function get_dist_recursive(d)
+    next = get_dist(d)
+    next === d && return d
+    next isa AbstractVector && return map(get_dist_recursive, next)
+    return get_dist_recursive(next)
+end
+
+# The combination types unwrap to their components: one `Distribution` per
+# component for `Convolved` (any number), and the `X`/`Y` pair for the rest.
+occurrence_probability(d::Convolved) =
+    prod(occurrence_probability, d.components)
+function occurrence_probability(d::Union{Difference, Product, Ratio})
+    return occurrence_probability(d.x) * occurrence_probability(d.y)
+end
+
+get_dist(d::Convolved) = collect(d.components)
+get_dist(d::Difference) = [d.x, d.y]
+get_dist(d::Product) = [d.x, d.y]
+get_dist(d::Ratio) = [d.x, d.y]
+get_dist(d::Compound) = [d.count, d.summand]
+
+# `primal_distribution` of a combination rebuilds it from the primal law of
+# each component, keeping the solver method: the generic fallback in
+# EpiAwareADTools reads `params`, which a combination does not have. Wrapper
+# packages (thinning, modification, tilting) call it on a combination base.
+function EpiAwareADTools.primal_distribution(d::Convolved)
+    return Convolved(map(primal_distribution, d.components), d.method)
+end
+function EpiAwareADTools.primal_distribution(d::Difference)
+    return Difference(
+        primal_distribution(d.x), primal_distribution(d.y); method = d.method
+    )
+end
+function EpiAwareADTools.primal_distribution(d::Product)
+    return Product(
+        primal_distribution(d.x), primal_distribution(d.y); method = d.method
+    )
+end
+function EpiAwareADTools.primal_distribution(d::Ratio)
+    return Ratio(
+        primal_distribution(d.x), primal_distribution(d.y); method = d.method
+    )
+end
+function EpiAwareADTools.primal_distribution(d::Compound)
+    return Compound(
+        primal_distribution(d.count), primal_distribution(d.summand);
+        method = d.method
+    )
+end
+
+# A compound sum occurs when each of its `N` summands does, and `N = 0` counts
+# as occurring: ``E[q^N]``, the count's probability generating function at the
+# summand's occurrence probability `q`.
+function occurrence_probability(d::Compound)
+    return pgf(d.count, occurrence_probability(d.summand))
+end

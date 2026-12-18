@@ -7,6 +7,12 @@
 
 const _FOURIER_TAIL = 1.0e-12
 
+# Phase `wmax * span / nsub` (radians) that one sub-panel of the leaf
+# characteristic function quadrature may cover. The 16-node rule stays accurate
+# to about 1e-11 up to 24 radians and fails by 48, so 12 keeps a factor of two
+# below the last safe value.
+const _CF_RADIANS_PER_SUBPANEL = 12.0
+
 # ---------------------------------------------------------------------------
 # Finite-variance & Fourier applicability traits
 # ---------------------------------------------------------------------------
@@ -18,7 +24,8 @@ _has_finite_variance(d::Pareto) = primal(shape(d)) > 2
 _has_finite_variance(d::InverseGamma) = primal(shape(d)) > 2
 _has_finite_variance(d::BetaPrime) = primal(params(d)[2]) > 2
 _has_finite_variance(d::FDist) = primal(params(d)[2]) > 4
-_has_finite_variance(d::Distributions.AffineDistribution) = _has_finite_variance(d.ρ)
+_has_finite_variance(d::Distributions.AffineDistribution) =
+    _has_finite_variance(d.ρ)
 function _has_finite_variance(d::UnivariateMixture)
     return all(_has_finite_variance, components(d))
 end
@@ -68,11 +75,45 @@ function _additive_leaf_count(d::Difference)
 end
 _additive_leaf_count(::Any) = 1
 
+# The COS frequencies are spaced `π / L` apart over a window of width `L`, and
+# they must resolve the law's spread `σ`. Fewer than about `24 L / (π σ)` terms
+# leave errors above 1e-6 on a window much wider than the mass, which heavy
+# tails produce. The default route takes that many terms, at least the
+# `FourierSolver` default, and keeps the quadrature route when they exceed the
+# cap, where the frequency tables of the leaves would also grow quadratically.
+const _FOURIER_TERMS_PER_SPREAD = 24
+const _AUTO_FOURIER_MAX_TERMS = 2048
+
+# A duck-typed leaf has no moments to size the terms from, so it keeps the
+# `FourierSolver` default.
+_has_moments(::Any) = false
+_has_moments(::Distributions.UnivariateDistribution) = true
+_has_moments(d::Convolved) = all(_has_moments, d.components)
+_has_moments(d::Difference) = _has_moments(d.x) && _has_moments(d.y)
+
+function _auto_fourier_terms(d)
+    _has_moments(d) && _has_finite_variance(d) || return 0
+    a, b = _fourier_bounds(d)
+    spread = Distributions.std(primal_distribution(d))
+    terms = _FOURIER_TERMS_PER_SPREAD * (b - a) / (pi * spread)
+    # A huge or non-finite count only has to exceed the cap, so it is clamped
+    # before it becomes an integer. Match `terms`'s type so both branches stay
+    # concrete under strict Enzyme type analysis.
+    limit = oftype(terms, 2 * _AUTO_FOURIER_MAX_TERMS)
+    return ceil(Int, isnan(terms) ? limit : min(terms, limit))
+end
+
+_auto_fourier_solver(d) = FourierSolver(max(512, _auto_fourier_terms(d)))
+
 function _should_auto_fourier(d, method::AnalyticalSolver)
     return method.solver isa GaussLegendre &&
         method.solver == _default_solver_payload() &&
         _additive_leaf_count(d) >= 3 &&
-        _supports_fourier(d)
+        _supports_fourier(d) &&
+        _auto_fourier_terms(d) <= _AUTO_FOURIER_MAX_TERMS &&
+        # The COS expansion assumes a proper law, so a defective component
+        # (total mass below one) keeps the quadrature route.
+        occurrence_probability(d) == 1
 end
 
 # ---------------------------------------------------------------------------
@@ -82,21 +123,19 @@ end
 function _fourier_leaf_bounds(comp)
     cmin = minimum(comp)
     cmax = maximum(comp)
-    lo = isfinite(cmin) ? float(primal(cmin)) : _window_quantile(comp, _FOURIER_TAIL)
+    lo = isfinite(cmin) ? float(primal(cmin)) :
+        _window_quantile(comp, _FOURIER_TAIL)
     hi = isfinite(cmax) ? float(primal(cmax)) :
         _window_quantile(comp, 1 - _FOURIER_TAIL)
     return Float64(lo), Float64(hi)
 end
 
+# `map` over the component tuple, rather than a loop, so each element type
+# is resolved separately for a heterogeneous tuple (a `Gamma` next to a
+# `Difference`).
 function _fourier_bounds(d::Convolved)
-    lo = 0.0
-    hi = 0.0
-    for c in d.components
-        clo, chi = _fourier_bounds(c)
-        lo += clo
-        hi += chi
-    end
-    return lo, hi
+    bounds = map(_fourier_bounds, d.components)
+    return sum(first, bounds), sum(last, bounds)
 end
 
 function _fourier_bounds(d::Difference)
@@ -159,7 +198,8 @@ end
     lo, hi = minimum(d), maximum(d)
     mid = (lo + hi) / 2
     hw = ((hi - lo) / 2) * w
-    sincv = abs(primal(hw)) < 1.0e-6 ? (1 - hw^2 / 6 + hw^4 / 120) : sin(hw) / hw
+    sincv =
+        abs(primal(hw)) < 1.0e-6 ? (1 - hw^2 / 6 + hw^4 / 120) : sin(hw) / hw
     s, c = sincos(mid * w)
     return sincv * c, sincv * s
 end
@@ -203,21 +243,43 @@ end
 # strictly constant wrt AD parameters.
 function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
     lo, hi = _fourier_leaf_bounds(d)
-    breaks = _panel_breaks(d, lo, hi)
+    # The outer panels run from the window ends to the outermost quantile
+    # breaks, so the 1e-6 tails beyond those breaks are not dropped.
+    breaks = vcat(lo, _panel_breaks(d, lo, hi), hi)
+    wmax = isempty(ws) ? 0.0 : Float64(ws[end])
+    ts, wts = _cf_nodes(breaks, wmax)
+
+    if isempty(ts)
+        Tz = promote_type(Tw, typeof(pdf_ad_safe(d, Tw(lo))))
+        return zeros(Tz, length(ws)), zeros(Tz, length(ws))
+    end
+
+    # Only the density values depend on the differentiated parameters. The
+    # cosine and sine tables are constants, so the grid is two matrix-vector
+    # products and an AD tape holds one value per node, not one per node and
+    # frequency.
+    dens = [Tw(wts[m]) * pdf_ad_safe(d, Tw(ts[m])) for m in eachindex(ts)]
+    cos_table, sin_table = _cf_tables(ws, ts)
+    return cos_table * dens, sin_table * dens
+end
+
+# Quadrature nodes and weights of the leaf characteristic function over the
+# panels `breaks`, as Float64 constants of the primal bounds. The sub-panel
+# count follows the phase `wmax * span` alone, so control flow never depends on
+# the differentiated parameters; every AD backend treats the result as a
+# constant.
+function _cf_nodes(breaks::AbstractVector, wmax::Real)
     nodes = _PANEL_GL.nodes
     weights = _PANEL_GL.weights
-    wmax = isempty(ws) ? 0.0 : Float64(ws[end])
-
-    # Precompute all quadrature nodes & weights as Float64 constants.
     ts = Float64[]
     wts = Float64[]
-    n_pts = length(breaks) - 1
-    for i in 1:n_pts
+    for i in 1:(length(breaks) - 1)
         plo = breaks[i]
-        phi = breaks[i + 1]
-        span = phi - plo
+        span = breaks[i + 1] - plo
         span <= 0.0 && continue
-        nsub = max(1, min(64, ceil(Int, (wmax * span) / 4.0)))
+        # No cap on `nsub`: a wide outer panel of a heavy-tailed leaf needs
+        # as many sub-panels as its phase demands to keep the grid accurate.
+        nsub = max(1, ceil(Int, (wmax * span) / _CF_RADIANS_PER_SUBPANEL))
         sub_w = span / nsub
         half = 0.5 * sub_w
         for sub in 0:(nsub - 1)
@@ -228,38 +290,26 @@ function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
             end
         end
     end
+    return ts, wts
+end
 
-    if isempty(ts)
-        Tz = promote_type(Tw, typeof(pdf_ad_safe(d, Tw(lo))))
-        return zeros(Tz, length(ws)), zeros(Tz, length(ws))
-    end
-
-    # Accumulate across nodes with element type seeded by pdf_ad_safe(d, Tw(ts[1])).
-    t1 = Tw(ts[1])
-    wpdf1 = Tw(wts[1]) * pdf_ad_safe(d, t1)
-    re_out = [
-        begin
-            s, c = sincos(w * t1)
-            wpdf1 * c
-        end for w in ws
-    ]
-    im_out = [
-        begin
-            s, c = sincos(w * t1)
-            wpdf1 * s
-        end for w in ws
-    ]
-
-    for m in 2:length(ts)
-        tm = Tw(ts[m])
-        wpdf = Tw(wts[m]) * pdf_ad_safe(d, tm)
+# Cosine and sine of every frequency at every node, as constants. The
+# frequencies are equally spaced, `ws[k] = k * ws[1]`, so `e^{i w_k t}` follows
+# from `e^{i w_1 t}` by one complex multiplication per frequency, in place of a
+# `sincos` call. A table of this size is kept off the AD tape.
+function _cf_tables(ws::AbstractVector{Tw}, ts::AbstractVector) where {Tw}
+    cos_table = Matrix{Tw}(undef, length(ws), length(ts))
+    sin_table = Matrix{Tw}(undef, length(ws), length(ts))
+    for m in eachindex(ts)
+        s1, c1 = sincos(ws[1] * Tw(ts[m]))
+        c, s = c1, s1
         for k in eachindex(ws)
-            s, c = sincos(ws[k] * tm)
-            re_out[k] += wpdf * c
-            im_out[k] += wpdf * s
+            cos_table[k, m] = c
+            sin_table[k, m] = s
+            c, s = c * c1 - s * s1, s * c1 + c * s1
         end
     end
-    return re_out, im_out
+    return cos_table, sin_table
 end
 
 function _tree_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
@@ -277,7 +327,9 @@ function _tree_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
     return _leaf_cf_grid(d, ws)
 end
 
-function _tree_cf_grid(d::Convolved, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
+function _tree_cf_grid(
+        d::Convolved, ws::AbstractVector{Tw}
+    ) where {Tw <: AbstractFloat}
     re_acc, im_acc = _tree_cf_grid(d.components[1], ws)
     for idx in 2:length(d.components)
         re_c, im_c = _tree_cf_grid(d.components[idx], ws)
@@ -294,7 +346,9 @@ function _tree_cf_grid(d::Convolved, ws::AbstractVector{Tw}) where {Tw <: Abstra
     return re_acc, im_acc
 end
 
-function _tree_cf_grid(d::Difference, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
+function _tree_cf_grid(
+        d::Difference, ws::AbstractVector{Tw}
+    ) where {Tw <: AbstractFloat}
     rx, ix = _tree_cf_grid(d.x, ws)
     ry, iy = _tree_cf_grid(d.y, ws)
     re_out = map((r1, i1, r2, i2) -> r1 * r2 + i1 * i2, rx, ix, ry, iy)
@@ -308,7 +362,8 @@ end
 
 _safe_partype(d::Distributions.Distribution) = partype(d)
 _safe_partype(d::Convolved) = promote_type(map(_safe_partype, d.components)...)
-_safe_partype(d::Difference) = promote_type(_safe_partype(d.x), _safe_partype(d.y))
+_safe_partype(d::Difference) =
+    promote_type(_safe_partype(d.x), _safe_partype(d.y))
 @inline _safe_partype(d::Real) = typeof(d)
 @inline _safe_partype(d::AbstractArray{T}) where {T <: Real} = T
 @inline function _safe_partype(d)
@@ -357,7 +412,8 @@ function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
     su, cu = sincos(u)
     ck = one(cu)
     sk = zero(su)
-    acc = invL
+    # The constant term is the total mass, not one, for a defective law.
+    acc = _occ_as(T, occurrence_probability(d)) * invL
     two_invL = 2 * invL
     for k in eachindex(Ak)
         ck_next = ck * cu - sk * su
@@ -372,19 +428,20 @@ function _fourier_cdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
     T = promote_type(float(typeof(x)), float(_safe_partype(d)), eltype(Ak))
     isnan(x) && return convert(T, NaN)
     x <= minimum(d) && return zero(T)
-    x >= maximum(d) && return one(T)
+    mass = _occ_as(T, occurrence_probability(d))
+    x >= maximum(d) && return mass
     L = b - a
     if !(L > eps(Float64))
-        return x < a ? zero(T) : one(T)
+        return x < a ? zero(T) : mass
     end
     x <= a && return zero(T)
-    x >= b && return one(T)
+    x >= b && return mass
     invL = inv(T(L))
     u = T(pi) * (T(x) - T(a)) * invL
     su, cu = sincos(u)
     ck = one(cu)
     sk = zero(su)
-    acc = (T(x) - T(a)) * invL
+    acc = mass * (T(x) - T(a)) * invL
     two_over_pi = 2 / T(pi)
     for k in eachindex(Ak)
         ck_next = ck * cu - sk * su
@@ -412,7 +469,7 @@ function _fourier_pdf(d, n::Int, xs::AbstractVector{<:Real})
         typeof(primal(float(zero(eltype(xs)))))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
-    return map(xi -> _fourier_pdf_from_coeffs(a, b, Ak, d, xi), xs)
+    return _fourier_eval(_fourier_pdf_from_coeffs, a, b, Ak, d, xs)
 end
 
 function _fourier_logpdf(d, n::Int, x::Real)
@@ -426,11 +483,30 @@ end
 function _fourier_logpdf(d, n::Int, xs::AbstractVector{<:Real})
     ps = _fourier_pdf(d, n, xs)
     T = eltype(ps)
-    return map(zip(xs, ps)) do (xi, p)
-        isnan(xi) && return convert(T, NaN)
-        insupport(d, xi) || return convert(T, -Inf)
-        p <= 0 ? convert(T, -Inf) : log(p)
+    out = Vector{T}(undef, length(xs))
+    for i in eachindex(xs)
+        out[i] = _fourier_logpdf_point(d, xs[i], ps[i], T)
     end
+    return out
+end
+
+function _fourier_logpdf_point(d, xi, p, ::Type{T}) where {T}
+    isnan(xi) && return convert(T, NaN)
+    insupport(d, xi) || return convert(T, -Inf)
+    return p <= 0 ? convert(T, -Inf) : log(p)
+end
+
+# Evaluate `from_coeffs` at every point of `xs` with a plain loop, not a `map`
+# closure: the closure would hold the constant coefficient arrays next to the
+# differentiated law, which Enzyme without runtime activity rejects.
+function _fourier_eval(from_coeffs::F, a, b, Ak, d, xs) where {F}
+    isempty(xs) && return map(xi -> from_coeffs(a, b, Ak, d, xi), xs)
+    first_value = from_coeffs(a, b, Ak, d, xs[firstindex(xs)])
+    out = Vector{typeof(first_value)}(undef, length(xs))
+    for (j, i) in enumerate(eachindex(xs))
+        out[j] = from_coeffs(a, b, Ak, d, xs[i])
+    end
+    return out
 end
 
 function _fourier_cdf(d, n::Int, x::Real)
@@ -450,7 +526,7 @@ function _fourier_cdf(d, n::Int, xs::AbstractVector{<:Real})
         typeof(primal(float(zero(eltype(xs)))))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
-    return map(xi -> _fourier_cdf_from_coeffs(a, b, Ak, d, xi), xs)
+    return _fourier_eval(_fourier_cdf_from_coeffs, a, b, Ak, d, xs)
 end
 
 function _fourier_logcdf(d, n::Int, x::Real)

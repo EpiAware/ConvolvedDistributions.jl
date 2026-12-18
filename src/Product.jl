@@ -16,6 +16,25 @@ The support of `Z` runs from ``\\min(X)\\min(Y)`` to
 ``\\max(X)\\max(Y)``, taking the value ``\\infty`` where a component is
 unbounded.
 
+# Duck-typed components
+
+A component may instead be duck-typed, implementing the
+Distributions.jl univariate interface without subtyping
+`UnivariateDistribution`. Construction does not check which methods a
+component has: what it needs depends on where it sits and which
+quantity is asked for, and a missing method fails on the call itself,
+naming what to define. Verify a leaf up front with
+`TestUtils.test_component_interface`. A duck-typed component has no
+registered [`product_pair`](@ref) closed form, so it routes through
+numeric quadrature rather than an analytic fast path; a discrete duck-
+typed component must define `Base.eltype` as an `Integer` type to reach
+the exact divisor fold. A discrete duck next to a continuous
+`UnivariateDistribution` component is NOT routed through the mixed
+fold (that requires both components to be real
+`UnivariateDistribution`s) — it evaluates by quadrature, which
+cannot see a comb of point masses, so the density is silently ~0
+there; see [`is_exact`](@ref).
+
 # Value support
 
 Derived from the components, not hardcoded: a `Product` of two
@@ -26,7 +45,7 @@ Otherwise it is `Continuous`, as before.
 
 A `Product` with exactly one integer-lattice discrete side (`x` or `y`,
 not both) also evaluates exactly, folding the other side's density/CDF
-over the discrete component's own positive lattice window (#115). A
+over the discrete component's own positive lattice window. A
 discrete factor with mass at 0 puts an atom at 0 in `Z` mixed with a
 continuous density elsewhere -- a measure no `pdf` can represent -- so
 `product(...)` rejects that combination with an `ArgumentError` at
@@ -89,7 +108,7 @@ the closed form\", not \"run Gauss-Legendre\".
 - [`Difference`](@ref): The signed gap ``X - Y``
 "
 struct Product{
-        X <: UnivariateDistribution, Y <: UnivariateDistribution,
+        X, Y,
         M <: AbstractSolverMethod, S <: Distributions.ValueSupport,
     } <:
     AbstractConvolvedDistribution{Distributions.Univariate, S}
@@ -103,14 +122,14 @@ struct Product{
     function Product(
             x::X, y::Y;
             method::AbstractSolverMethod = AnalyticalSolver()
-        ) where {
-            X <: UnivariateDistribution, Y <: UnivariateDistribution,
-        }
+        ) where {X, Y}
+        _check_component(x)
+        _check_component(y)
         (minimum(x) >= 0 && minimum(y) >= 0) ||
             throw(
             ArgumentError(
                 "product requires components with non-negative support " *
-                    "(minimum(d) >= 0 for both); sign-crossing supports are " *
+                    "(minimum(d) >= 0 for both); negative supports are " *
                     "future work"
             )
         )
@@ -124,7 +143,7 @@ end
 # mass at zero puts an atom at 0 in `Z` (`P(Z = 0) = P(D = 0) > 0`)
 # alongside a continuous density elsewhere -- a mixed measure no `pdf`
 # can represent -- so construction rejects it outright rather than
-# silently dropping the atom (#115). Dispatches on the SAME
+# silently dropping the atom. Dispatches on the SAME
 # `_mixed_slot` trait the pdf/cdf route uses, so the guard cannot drift
 # from what would actually be evaluated; an all-discrete pair (its own
 # `P(XY = 0)` atom is already exact, see `_product_lattice_pdf`) or an
@@ -134,17 +153,20 @@ end
 # property of the discrete component's parameters, not a differentiated
 # quantity, so it must resolve identically under every AD backend.
 function _check_mixed_atom_at_zero(
-        x::UnivariateDistribution,
-        y::UnivariateDistribution
+        x,
+        y,
     )
-    slot = _mixed_slot(_component_support(typeof(x)), _component_support(typeof(y)))
+    slot = _mixed_slot(
+        _component_support(typeof(x)), _component_support(typeof(y))
+    )
     discrete_comp = _mixed_discrete_component(slot, x, y)
     discrete_comp === nothing && return nothing
     mass_at_zero = Float64(primal(pdf_ad_safe(discrete_comp, 0)))
     mass_at_zero > 0 &&
         throw(
         ArgumentError(
-            "product(...) of a discrete component ($(nameof(typeof(discrete_comp)))) " *
+            "product(...) of a discrete component " *
+                "($(nameof(typeof(discrete_comp)))) " *
                 "with mass at 0 and a continuous component puts an atom at " *
                 "0 in the product -- a mixed measure `pdf` cannot represent. " *
                 "Exclude the mass at 0 from the discrete component (e.g. a " *
@@ -158,11 +180,10 @@ end
 # integer-lattice discrete distributions (see `_components_support` in
 # `src/interface.jl`). Used to dispatch to the exact divisor fold.
 const _DiscreteProduct = Product{
-    <:UnivariateDistribution, <:UnivariateDistribution,
-    <:AbstractSolverMethod, Discrete,
+    <:Any, <:Any, <:AbstractSolverMethod, Discrete,
 }
 
-# Continuous-typed alias (#115): matches every `Product` with no closed
+# Continuous-typed alias: matches every `Product` with no closed
 # form, both the genuinely mixed pairs (one integer-lattice discrete
 # side, construction-time guaranteed to carry no mass at 0, see
 # `_check_mixed_atom_at_zero` above) and the ordinary all-continuous
@@ -176,9 +197,13 @@ const _MixedableProduct = Product{
 }
 
 # `_has_mixed_fold` (interface.jl): true exactly when one of `x`/`y` is
-# integer-lattice discrete and the other is not. `Product` always has
-# exactly two components, so no arity guard is needed.
+# integer-lattice discrete and the other is not, and both are genuine
+# `UnivariateDistribution`s (the `_MixedableProduct` alias's own bound),
+# so a duck-typed pair, which quadrature evaluates, never reports the
+# fold. `Product` always has exactly two components, so no arity guard
+# is needed.
 function _has_mixed_fold(d::Product)
+    _real_pair(d.x, d.y) || return false
     return _mixed_slot(
         _component_support(typeof(d.x)),
         _component_support(typeof(d.y))
@@ -201,9 +226,11 @@ and are future work.
 
 # Arguments
 - `x`: The multiplicand distribution (the `X` in `Z = X * Y`), a
-  `UnivariateDistribution` with non-negative support.
+  `UnivariateDistribution` or a duck-typed component, with
+  non-negative support.
 - `y`: The multiplier distribution (the `Y` in `Z = X * Y`), a
-  `UnivariateDistribution` with non-negative support.
+  `UnivariateDistribution` or a duck-typed component with
+  non-negative support.
 
 # Keyword Arguments
 - `method`: The solver method, an [`AnalyticalSolver`](@ref) (the default)
@@ -238,10 +265,12 @@ mean(d)
 - [`evaluation_path`](@ref): Check the route without asserting it.
 "
 function product(
-        x::UnivariateDistribution, y::UnivariateDistribution;
+        x, y;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    return _check_route(Product(x, y; method = method), strict)
+    d = Product(x, y; method = method)
+    _check_route(d, strict)
+    return d
 end
 
 # The component-family names for a `strict = true` construction error
@@ -272,7 +301,7 @@ function _product_repeat_build(d::UnivariateDistribution, ::Val{K}) where {K}
     return product(_product_repeat_build(d, Val(K - 1)), d)
 end
 
-@doc "
+@doc raw"""
 
     product(d::UnivariateDistribution, k::Integer)
     product(d::UnivariateDistribution, k::Val)
@@ -314,15 +343,15 @@ product(Gamma(2.0, 1.0), 4)
 
 Product distribution
 Parameters:
-  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64)))
+  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64)))
   y      = Gamma(2.0, 1.0)
-  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{ConvolvedDistributions._GL{Vector{Float64}, Vector{Float64}}}}(GaussLegendre(64))
+  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))
 ```
 
 # See also
 - [`Product`](@ref): The distribution type
 - [`convolved`](@ref): The repeated sum, `convolved(d, k)`
-"
+"""
 function product(d::UnivariateDistribution, k::Integer)
     return _repeat_combination(product_power, _product_repeat_build, d, k)
 end
@@ -465,7 +494,7 @@ end
 # Numeric Mellin convolution (AD-safe Gauss-Legendre dot product)
 # ---------------------------------------------------------------------------
 
-# Composite window quantile for a `Product` component (issue #45; see
+# Composite window quantile for a `Product` component (see
 # the `Convolved` method in `src/Convolved.jl`). With both supports
 # non-negative the product of the component quantiles at the same `p`
 # bounds the product quantile on either side by a union bound, trimming
@@ -557,13 +586,17 @@ end
 #   f_Z(z) = ∫ f_X(z / y) f_Y(y) / y dy   over y ∈ support(Y), y > 0.
 # The quadrature is quantile-panelled on Y (`_panel_integrate`, shared
 # with Convolved) so a heavy-tailed Y cannot stretch the window away
-# from the integrand's mass (issue #49).
+# from the integrand's mass.
 function _product_numeric_pdf(d::Product, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(float(typeof(z)))
+    return _narrow(_quad_eltype(d, z), _product_numeric_pdf_impl(d, z))
+end
+
+function _product_numeric_pdf_impl(d::Product, z::Real)
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
 
     lower, upper = _product_pdf_window(d, z)
-    upper <= lower && return zero(float(typeof(z)))
+    upper <= lower && return zero(_quad_float(typeof(z)))
 
     result = _solver_integrate(
         d,
@@ -580,12 +613,17 @@ end
 # (see `_product_cdf_window`). A degenerate window means the direct
 # integrand's F_X factor is 1 on all of Y's mass below `upper`, so the
 # base term alone is the answer. The quadrature is quantile-panelled on
-# Y like the density above (issue #49; a single fixed-node window
-# missed this CDF by ~1.4e-2 for a LogNormal(0, 1.5) multiplier).
+# Y like the density above (a single fixed-node window misses this CDF
+# by ~1.4e-2 for a LogNormal(0, 1.5) multiplier).
 function _product_numeric_cdf(d::Product, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    return _narrow(_quad_eltype(d, z), _product_numeric_cdf_impl(d, z))
+end
+
+function _product_numeric_cdf_impl(d::Product, z::Real)
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    z <= minimum(d) && return zero(_quad_float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
 
     lower, upper = _product_cdf_window(d, z)
     base = cdf_ad_safe(d.y, upper)
@@ -601,7 +639,7 @@ function _product_numeric_cdf(d::Product, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Exact discrete divisor fold (#85, #89)
+# Exact discrete divisor fold
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_DiscreteProduct` (both `x` and `y` integer-lattice
@@ -646,7 +684,8 @@ end
 function _product_lattice_cdf(d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
 
     zi = floor(Int, Float64(primal(z)))
     ymax = maximum(d.y)
@@ -661,7 +700,7 @@ function _product_lattice_cdf(d::Product, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold (#115)
+# Mixed discrete/continuous fold
 # ---------------------------------------------------------------------------
 #
 # Only reachable for a `_MixedableProduct` whose `_mixed_slot` resolves
@@ -726,7 +765,8 @@ _product_mixed_pdf(::Nothing, d::Product, z::Real) = _product_numeric_pdf(d, z)
 function _product_mixed_cdf(::Val{1}, d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     D = d.x
     t0, t1 = _mixed_positive_window(D)
     t1 < t0 && return zero(float(typeof(z)))
@@ -738,7 +778,8 @@ end
 function _product_mixed_cdf(::Val{2}, d::Product, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
     D = d.y
     t0, t1 = _mixed_positive_window(D)
     t1 < t0 && return zero(float(typeof(z)))
@@ -758,7 +799,7 @@ _product_pdf_route(d::_DiscreteProduct, z::Real) = _product_lattice_pdf(d, z)
 _product_cdf_route(d::Product, z::Real) = _product_numeric_cdf(d, z)
 _product_cdf_route(d::_DiscreteProduct, z::Real) = _product_lattice_cdf(d, z)
 
-# Mixed route (#115): more specific than the bare `Product` method
+# Mixed route: more specific than the bare `Product` method
 # above, so it wins for any `Continuous`-typed pair.
 function _product_pdf_route(d::_MixedableProduct, z::Real)
     return _product_mixed_pdf(

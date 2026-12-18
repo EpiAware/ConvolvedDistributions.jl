@@ -2,7 +2,8 @@ module ConvolvedDistributionsMooncakeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     AbstractSolverMethod, _resolve_closed_form,
-    _check_atoms_visible, AbstractConvolvedDistribution
+    _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
+    _cf_nodes, _cf_tables, _check_parameter_support, _quantile_by_bracket
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -27,8 +28,7 @@ using Mooncake: Mooncake
 # This also hardens the `Convolved` numeric path; the `Any` first
 # slot matches `_lattice_quantile` below so duck-typed components (not
 # subtyping `UnivariateDistribution`) are shielded too. The gamma-CDF
-# `@from_chainrules` lift that used to live here now ships in
-# EpiAwareADTools' Mooncake extension.
+# `@from_chainrules` lift ships in EpiAwareADTools' Mooncake extension.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_window_quantile), Any, Real,
 }
@@ -43,14 +43,14 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_lattice_quantile), Any, Real,
 }
 
-# `_resolve_closed_form(components, method)` answers, once at
-# construction, which quantities resolve to a closed form for
-# `components`. It probes method availability with `which()` (a pure
-# dispatch-metadata lookup), and the resulting flags are constant w.r.t.
-# the component parameters — but a `convolved(...)` built inside a
-# differentiated function would otherwise be traced through `which()`'s
+# `_resolve_closed_form(components, method)` answers which quantities
+# resolve to a closed form for `components`, when `evaluation_path` or
+# `has_closed_form` asks. It probes method availability with `which()` (a
+# pure dispatch-metadata lookup), and the resulting flags are constant w.r.t.
+# the component parameters — but a query made inside a differentiated
+# function would otherwise be traced through `which()`'s
 # `invoke_default_compiler` foreigncall, which Mooncake cannot rrule.
-# Mark it zero-derivative so construction stays off the tape.
+# Mark it zero-derivative so the query stays off the tape.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_resolve_closed_form), Tuple, AbstractSolverMethod,
 }
@@ -62,6 +62,37 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # value flows out of it, so it carries no derivative.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_atoms_visible), AbstractConvolvedDistribution,
+}
+
+# `_check_parameter_support(family, law)` is a construction-time guard that
+# throws or returns `nothing`; its try block would otherwise be traced.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_parameter_support), Any, Any,
+}
+
+# The numeric quantile is found on primal values and carries no gradient, and
+# its root-finding loop would otherwise be recorded call by call.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_quantile_by_bracket), Any, Any,
+}
+
+# `_adaptive_breaks` runs the adaptive QuadGK search on primal values only:
+# the segment edges are a quadrature hyperparameter, so both modes treat it as
+# a constant.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_adaptive_breaks), Any, Any, Any, Any,
+}
+
+# `_cf_nodes` and `_cf_tables` build the leaf characteristic function's
+# quadrature nodes and frequency tables from primal bounds. They are constants
+# of the differentiated parameters, and their loops (one step per node and
+# frequency) are kept off the tape, which would otherwise hold hundreds of
+# megabytes for one call.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_cf_nodes), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_cf_tables), Any, Any,
 }
 
 end

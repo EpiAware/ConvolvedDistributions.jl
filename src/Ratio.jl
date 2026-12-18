@@ -86,6 +86,18 @@ nesting throws an `ArgumentError` naming the offending component,
 rather than silently narrowing the outer window. Used as the outermost
 distribution, a `Ratio` has no such restriction.
 
+# Duck-typed components
+
+A component may instead be duck-typed, implementing the
+Distributions.jl univariate interface without subtyping
+`UnivariateDistribution`. Construction does not check which methods a
+component has: what it needs depends on where it sits and which
+quantity is asked for, and a missing method fails on the call itself,
+naming what to define. Verify a leaf up front with
+`TestUtils.test_component_interface`. A duck-typed component has no
+registered [`ratio_pair`](@ref) closed form, so it routes through
+numeric quadrature rather than an analytic fast path.
+
 # See also
 - [`ratio`](@ref): Constructor function
 - [`Convolved`](@ref): The sum ``X + Y``
@@ -93,7 +105,7 @@ distribution, a `Ratio` has no such restriction.
 - [`Product`](@ref): The product ``X Y``
 "
 struct Ratio{
-        X <: UnivariateDistribution, Y <: UnivariateDistribution,
+        X, Y,
         M <: AbstractSolverMethod,
     } <:
     AbstractConvolvedDistribution{Distributions.Univariate, Continuous}
@@ -107,9 +119,9 @@ struct Ratio{
     function Ratio(
             x::X, y::Y;
             method::AbstractSolverMethod = AnalyticalSolver()
-        ) where {
-            X <: UnivariateDistribution, Y <: UnivariateDistribution,
-        }
+        ) where {X, Y}
+        _check_component(x)
+        _check_component(y)
         _check_denominator(y)
         return new{X, Y, typeof(method)}(x, y, method)
     end
@@ -121,9 +133,8 @@ end
 # that event, so this is checked at construction (called from the inner
 # constructor, so `Ratio(...)` cannot bypass it), matching `Product`'s
 # construction-time rejection of sign-crossing supports.
-function _check_denominator(y::UnivariateDistribution)
-    atom = y isa DiscreteUnivariateDistribution && insupport(y, 0) &&
-        pdf(y, 0) > 0
+function _check_denominator(y)
+    atom = _has_atom_at_zero(y)
     degenerate = iszero(minimum(y)) && iszero(maximum(y))
     (atom || degenerate) && throw(
         ArgumentError(
@@ -133,6 +144,35 @@ function _check_denominator(y::UnivariateDistribution)
         )
     )
     return nothing
+end
+
+# A denominator with an actual discrete atom at zero: a genuine
+# `DiscreteUnivariateDistribution`, or a duck-typed leaf whose `eltype`
+# is an `Integer` (the package's definition of discrete, see
+# `_component_support` in `src/interface.jl`). A continuous density at
+# zero is NOT an atom (`pdf(y, 0) > 0` alone means nothing; e.g.
+# `Gamma(1, 1)` has `pdf(0) = 1` but zero mass there), so the check is
+# gated on discreteness. The `isa DiscreteUnivariateDistribution` branch
+# also catches a fractional-grid discrete leaf that `_component_support`
+# reads as continuous (only integer lattices count as `Discrete`), so a
+# stable existing behaviour is preserved, while a duck-typed leaf with
+# no `Base.eltype` is taken as continuous and not gated -- matching how
+# the package treats such a leaf elsewhere.
+#
+# `hasmethod(insupport)` guards the duck-typed branch: a discrete
+# duck (e.g. `LatticeDuckPoisson` in the tests) may not define
+# `Distributions.insupport` at all (it is only defined for
+# `UnivariateDistribution` subtypes in Distributions.jl), and a raw
+# `MethodError` at construction would be a worse failure than the
+# atom-at-zero guard it is serving. A leaf that DOES define it gets the
+# full check; a genuine `DiscreteUnivariateDistribution` always defines
+# it, so the guard never short-circuits the real path.
+function _has_atom_at_zero(y)
+    is_discrete = y isa DiscreteUnivariateDistribution ||
+        _component_support(typeof(y)) === Discrete
+    is_discrete || return false
+    hasmethod(insupport, Tuple{typeof(y), Real}) || return false
+    return insupport(y, 0) && pdf(y, 0) > 0
 end
 
 @doc "
@@ -150,9 +190,14 @@ otherwise); either component may otherwise have two-sided support.
 
 # Arguments
 - `x`: The numerator distribution (the `X` in `Z = X / Y`), a
-  `UnivariateDistribution`.
+  `UnivariateDistribution` or a duck-typed component.
 - `y`: The denominator distribution (the `Y` in `Z = X / Y`), a
-  `UnivariateDistribution` with no probability mass at zero.
+  `UnivariateDistribution` or a duck-typed component, with no
+  probability mass at zero. A discrete duck-typed denominator must
+  define `Distributions.insupport` (in addition to the interface
+  `TestUtils.test_component_interface` checks) for the atom-at-zero
+  check to apply; without it the leaf is admitted and the check is
+  skipped.
 
 # Keyword Arguments
 - `method`: The solver method, an [`AnalyticalSolver`](@ref) (the
@@ -187,10 +232,12 @@ mean(d)
 - [`evaluation_path`](@ref): Check the route without asserting it.
 "
 function ratio(
-        x::UnivariateDistribution, y::UnivariateDistribution;
+        x, y;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    return _check_route(Ratio(x, y; method = method), strict)
+    d = Ratio(x, y; method = method)
+    _check_route(d, strict)
+    return d
 end
 
 # The component-family names for a `strict = true` construction error
@@ -286,11 +333,11 @@ function _ratio_moment_source(d::Ratio)
     analytic === nothing && throw(
         ArgumentError(
             "mean(Ratio) has no closed form for components " *
-                "$(_family_names(d)): E[X / Y] = E[X] E[1/Y] needs an inverse " *
-                "moment of the denominator, which this package does not " *
-                "compute and which need not exist; the analytic pairs " *
-                "(zero-mean Normal/Normal, Gamma/Gamma, Chisq/Chisq) delegate " *
-                "to their closed form instead"
+                "$(_family_names(d)): E[X / Y] = E[X] E[1/Y] needs an " *
+                "inverse moment of the denominator, which this package does " *
+                "not compute and which need not exist; the analytic pairs " *
+                "(zero-mean Normal/Normal, Gamma/Gamma, Chisq/Chisq) " *
+                "delegate to their closed form instead"
         )
     )
     return analytic
@@ -445,8 +492,12 @@ end
 # branches of the denominator, each windowed against the numerator's
 # effective support (`_ratio_pdf_window`).
 function _ratio_numeric_pdf(d::Ratio, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(float(typeof(z)))
+    return _narrow(_quad_eltype(d, z), _ratio_numeric_pdf_impl(d, z))
+end
+
+function _ratio_numeric_pdf_impl(d::Ratio, z::Real)
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
     xlo, xhi = _ratio_x_window(d)
     neg, pos = _ratio_y_branches(d)
     integrand = y -> abs(y) * pdf_ad_safe(d.x, z * y) *
@@ -473,13 +524,21 @@ function _ratio_branch_cdf(d::Ratio, is_pos::Bool, a, b, z::Real, xlo, xhi)
     b <= a && return zero(T)
 
     lower, upper, sat_lo, sat_hi = _ratio_cdf_window(is_pos, a, b, z, xlo, xhi)
+    # A defective numerator saturates its kernel at its occurrence
+    # probability `occ_x`, not one; the `y < 0` kernel is `ccdf_X` minus the
+    # non-occurrence mass `1 - occ_x` (the event `X >= z y` needs `X` to occur).
+    occ_x = occurrence_probability(d.x)
     sat = sat_hi > sat_lo ?
-        cdf_ad_safe(d.y, sat_hi) - cdf_ad_safe(d.y, sat_lo) : zero(T)
+        occ_x * (cdf_ad_safe(d.y, sat_hi) - cdf_ad_safe(d.y, sat_lo)) : zero(T)
 
     upper <= lower && return sat
 
-    kernel = is_pos ? (y -> cdf_ad_safe(d.x, z * y)) :
-        (y -> ccdf_ad_safe(d.x, z * y))
+    # One closure for both branches (a runtime `is_pos` test inside) rather
+    # than a ternary over two closures: the ternary has a `Union` of closure
+    # types, which forces the closures built from it onto the heap on every
+    # call.
+    kernel = y -> is_pos ? cdf_ad_safe(d.x, z * y) :
+        ccdf_ad_safe(d.x, z * y) - (1 - occ_x)
     y_near = abs(lower) <= abs(upper) ? lower : upper
     c = kernel(y_near)
     base = c * (cdf_ad_safe(d.y, upper) - cdf_ad_safe(d.y, lower))
@@ -496,22 +555,30 @@ end
 # branch there, so F_Z(0) = F_X(0) P(Y > 0) + ccdf_X(0) P(Y < 0) exactly,
 # no quadrature needed.
 function _ratio_numeric_cdf(d::Ratio, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) && return one(float(typeof(z)))
+    return _narrow(_quad_eltype(d, z), _ratio_numeric_cdf_impl(d, z))
+end
+
+function _ratio_numeric_cdf_impl(d::Ratio, z::Real)
+    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
+    z <= minimum(d) && return zero(_quad_float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
 
     neg, pos = _ratio_y_branches(d)
 
     if iszero(z)
         fx0 = cdf_ad_safe(d.x, zero(z))
-        gx0 = ccdf_ad_safe(d.x, zero(z))
+        gx0 = ccdf_ad_safe(d.x, zero(z)) - (1 - occurrence_probability(d.x))
         pos_mass = pos[2] > pos[1] ?
             cdf_ad_safe(d.y, pos[2]) - cdf_ad_safe(d.y, pos[1]) :
             zero(fx0)
         neg_mass = neg[2] > neg[1] ?
             cdf_ad_safe(d.y, neg[2]) - cdf_ad_safe(d.y, neg[1]) :
             zero(fx0)
-        result = fx0 * pos_mass + gx0 * neg_mass
+        # `+ zero(...)` promotes to the quadrature branch's result type, so
+        # `Float32` components infer one type across both branches.
+        result = fx0 * pos_mass + gx0 * neg_mass +
+            zero(_quad_float(typeof(z)))
         return clamp(result, zero(result), one(result))
     end
 
@@ -522,7 +589,7 @@ function _ratio_numeric_cdf(d::Ratio, z::Real)
 end
 
 # ---------------------------------------------------------------------------
-# Nesting: composite window quantile (issue #45 style)
+# Nesting: composite window quantile
 # ---------------------------------------------------------------------------
 
 # `Ratio` with a numerator confined to `[0, Inf)` and a denominator
@@ -552,10 +619,10 @@ function _throw_ratio_window(d::Ratio)
         ArgumentError(
             "a Ratio with numerator $(nameof(typeof(d.x))) reaching below " *
                 "zero, or denominator $(nameof(typeof(d.y))) reaching below " *
-                "zero, has no cheap effective-support bound, so it cannot be a " *
-                "component of another combination's numeric quadrature; use a " *
-                "non-negative numerator with a non-negative denominator, or " *
-                "place the ratio outermost"
+                "zero, has no cheap effective-support bound, so it cannot be " *
+                "a component of another combination's numeric quadrature; " *
+                "use a non-negative numerator with a non-negative " *
+                "denominator, or place the ratio outermost"
         )
     )
 end

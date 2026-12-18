@@ -1,0 +1,172 @@
+# ============================================================================
+# Mixed law: a family of laws with a random parameter
+# ============================================================================
+
+@doc raw"""
+    Mixed{F, D, S}
+
+A law ``X`` with ``X \mid p \sim \mathrm{family}(p)`` and the parameter ``p``
+drawn once from the continuous law `law`: the marginal law of `X`.
+`family` is any callable from a parameter to a distribution, so
+`Poisson` gives the mixed Poisson laws (Poisson-lognormal, Poisson-Weibull,
+the negative binomial for a Gamma rate), `p -> Binomial(n, p)` gives the
+beta-binomial for a Beta `p`, and `p -> compound(summand, Bernoulli(p))`
+gives a random-sum law whose count is thinned by a random probability.
+`F` is the type of `family`, `D` the type of `law` and `S` the value support of
+the laws `family` returns.
+
+The mass or density, the distribution function and the probability generating
+function average the fixed-parameter quantity over the quantile panels of
+`law`, and the mean and variance follow from the laws of total expectation and
+total variance:
+``E[X] = E_p[E[X \mid p]]`` and
+``\mathrm{Var}[X] = E_p[\mathrm{Var}[X \mid p]] + \mathrm{Var}_p[E[X \mid p]]``.
+A mixed Poisson law has them in closed form from the moments of `law`, and its
+probability generating function is the mgf of `law` at ``s - 1``.
+A draw takes `p` from `law`, then a draw from `family(p)`.
+
+The support is read from `family` at the median of `law`, so it must not depend
+on the parameter.
+Build one with [`mixed`](@ref).
+
+# Fields
+- `family`: A callable from a parameter to a distribution.
+- `law`: The continuous distribution of the parameter.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = mixed(Poisson, Gamma(2.0, 1.0))
+# A Gamma mixture of Poissons is a negative binomial.
+isapprox(pdf(d, 3), pdf(NegativeBinomial(2.0, 0.5), 3); atol = 1.0e-12)
+
+# output
+
+true
+```
+
+See also: [`mixed`](@ref)
+"""
+struct Mixed{F, D <: ContinuousUnivariateDistribution, S <: ValueSupport} <:
+    Distribution{Univariate, S}
+    "The callable from a parameter to a distribution."
+    family::F
+    "The law of the parameter."
+    law::D
+end
+
+@doc raw"""
+    mixed(family, law)
+
+The law of `family(p)` with the parameter `p` drawn from `law`; see
+[`Mixed`](@ref).
+
+# Arguments
+- `family`: A callable from a parameter to a distribution, such as `Poisson`
+  or `p -> Binomial(10, p)`.
+- `law`: A continuous distribution of the parameter, with support inside the
+  parameters `family` accepts.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = mixed(Poisson, LogNormal(0.5, 1.0))
+(mean(d) ≈ mean(LogNormal(0.5, 1.0)), var(d) > mean(d))
+
+# output
+
+(true, true)
+```
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# A Beta probability of success gives the beta-binomial.
+d = mixed(p -> Binomial(5, p), Beta(2.0, 3.0))
+isapprox(pdf(d, 2), pdf(BetaBinomial(5, 2.0, 3.0), 2); atol = 1.0e-12)
+
+# output
+
+true
+```
+"""
+function mixed(family, law::ContinuousUnivariateDistribution)
+    _check_parameter_support(family, law)
+    S = _component_support(typeof(family(_median_parameter(law))))
+    # A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
+    F = family isa Type ? Type{family} : typeof(family)
+    return Mixed{F, typeof(law), S}(family, law)
+end
+
+# The parameter window the quadrature integrates over must lie inside the
+# parameters `family` accepts, so a bad pairing fails at construction.
+function _check_parameter_support(family, law)
+    lo, hi = _fourier_leaf_bounds(law)
+    try
+        family(lo)
+        family(hi)
+    catch err
+        err isa Union{ArgumentError, DomainError} || rethrow()
+        throw(
+            ArgumentError(
+                "mixed(family, law) requires a law whose support " *
+                    "[$lo, $hi] lies inside the parameters `family` accepts"
+            )
+        )
+    end
+    return nothing
+end
+
+# The median parameter on primal values, so a differentiated `law` never puts
+# a tangent through the median.
+_median_parameter(law) = median(primal_distribution(law))
+
+# `E[g(family(p))]` over the parameter law, on the quantile panels of the law
+# between its 1e-12 and 1 - 1e-12 quantiles (its support where bounded).
+function _mix(g, d::Mixed)
+    lo, hi = _fourier_leaf_bounds(d.law)
+    integrand(p) = g(d.family(p)) * pdf_ad_safe(d.law, p)
+    return _panel_integrate(integrand, lo, hi, d.law)
+end
+
+_representative(d::Mixed) = d.family(_median_parameter(d.law))
+
+Distributions.params(d::Mixed) = (d.law,)
+Base.minimum(d::Mixed) = minimum(_representative(d))
+Base.maximum(d::Mixed) = maximum(_representative(d))
+Distributions.insupport(d::Mixed, x::Real) = insupport(_representative(d), x)
+Base.eltype(::Type{<:Mixed{F, D, Discrete}}) where {F, D} = Int
+Base.eltype(::Type{<:Mixed{F, D, Continuous}}) where {F, D} = Float64
+
+Distributions.mean(d::Mixed) = _mix(mean, d)
+function Distributions.var(d::Mixed)
+    second_moment = _mix(m -> var(m) + mean(m)^2, d)
+    return second_moment - mean(d)^2
+end
+const _MixedPoisson = Mixed{Type{Poisson}}
+Distributions.mean(d::_MixedPoisson) = mean(d.law)
+Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
+
+function Distributions.pdf(d::Mixed, x::Real)
+    insupport(d, x) || return zero(float(partype(d.law)))
+    return max(_mix(m -> pdf(m, x), d), zero(float(partype(d.law))))
+end
+function Distributions.logpdf(d::Mixed, x::Real)
+    insupport(d, x) || return oftype(float(partype(d.law)), -Inf)
+    return log(pdf(d, x))
+end
+function Distributions.cdf(d::Mixed, x::Real)
+    one_ = one(float(partype(d.law)))
+    return clamp(_mix(m -> cdf(m, x), d), zero(one_), one_)
+end
+
+# `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
+# the rate law at `s - 1`.
+pgf(d::Mixed, s::Real) = _mix(m -> pgf(m, s), d)
+pgf(d::_MixedPoisson, s::Real) = _mgf(d.law, s - 1)
+
+function Base.rand(rng::AbstractRNG, d::Mixed)
+    return rand(rng, d.family(rand(rng, d.law)))
+end

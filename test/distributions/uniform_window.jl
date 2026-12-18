@@ -14,7 +14,8 @@
         for x in (0.1, 0.5, 1.0, 2.0, 3.0, 6.0, 15.0)
             @test cdf(d_analytic, x) ≈ cdf(d_numeric, x) atol = 1.0e-9
             @test logcdf(d_analytic, x) ≈ logcdf(d_numeric, x) atol = 1.0e-6
-            @test pdf(d_analytic, x) ≈ pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-3
+            @test pdf(d_analytic, x) ≈
+                pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-3
             @test logpdf(d_analytic, x) ≈ logpdf(d_numeric, x) atol = 1.0e-4
         end
         # Below the primary's minimum the CDF is exactly zero.
@@ -34,7 +35,8 @@ end
         for x in (0.1, 0.5, 1.0, 2.0, 3.0, 6.0, 15.0)
             @test cdf(d_analytic, x) ≈ cdf(d_numeric, x) atol = 1.0e-9
             @test logcdf(d_analytic, x) ≈ logcdf(d_numeric, x) atol = 1.0e-6
-            @test pdf(d_analytic, x) ≈ pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-3
+            @test pdf(d_analytic, x) ≈
+                pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-3
             @test logpdf(d_analytic, x) ≈ logpdf(d_numeric, x) atol = 1.0e-3
         end
         @test cdf(d_analytic, pmin - 1.0) == 0.0
@@ -60,7 +62,8 @@ end
             # now routes through the same closed form as `cdf` rather
             # than a fresh quadrature, its agreement with the numeric
             # arm's `logcdf` inherits the same ~0.5% ceiling.
-            @test pdf(d_analytic, x) ≈ pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-2
+            @test pdf(d_analytic, x) ≈
+                pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-2
             @test logpdf(d_analytic, x) ≈ logpdf(d_numeric, x) atol = 1.0e-2
             @test logcdf(d_analytic, x) ≈ logcdf(d_numeric, x) atol = 1.0e-4
         end
@@ -389,7 +392,8 @@ end
             3.0,
         ),
         (
-            θ -> convolved(LogNormal(θ[1], θ[2]), Uniform(0.0, 3.0)), [1.5, 0.5],
+            θ -> convolved(LogNormal(θ[1], θ[2]), Uniform(0.0, 3.0)),
+            [1.5, 0.5],
             4.0,
         ),
         (
@@ -713,16 +717,40 @@ end
         ("Erlang", Erlang(3, 1.5), (0.5, 2.0, 4.5, 9.0, 15.0)),
         ("Chisq", Chisq(4.0), (0.5, 2.0, 4.5, 9.0, 16.0)),
         ("Uniform", Uniform(0.5, 2.5), (0.2, 0.8, 1.8, 3.0, 4.2)),
-        ("InverseGamma(alpha>1)", InverseGamma(3.0, 2.0), (0.4, 1.0, 2.0, 4.0, 8.0)),
+        (
+            "InverseGamma(alpha>1)", InverseGamma(3.0, 2.0),
+            (0.4, 1.0, 2.0, 4.0, 8.0),
+        ),
         ("Pareto(alpha>1)", Pareto(2.5, 1.0), (1.1, 1.5, 2.5, 4.0, 8.0)),
+        (
+            "LogLogistic(beta>1)", LogLogistic(2.0, 3.0),
+            (0.1, 1.0, 3.0, 8.0, 50.0),
+        ),
+        (
+            "LogLogistic(beta near 1)", LogLogistic(3.0, 1.5),
+            (0.1, 1.0, 3.0, 8.0, 50.0),
+        ),
+        # The inverse chi-squared with nu degrees of freedom is
+        # `InverseGamma(nu / 2, 1 / 2)`, so it takes the InverseGamma closed
+        # form.
+        (
+            "InverseChisq(nu=6)", InverseGamma(3.0, 0.5),
+            (0.05, 0.2, 0.5, 1.0, 3.0),
+        ),
     )
 
     for (name, delay, xs) in families
         @testset "$name + Uniform" begin
             primary = Uniform(0.0, 2.0)
             for (d_a, d_n) in (
-                    (convolved(delay, primary), convolved(delay, primary; method = NumericSolver())),
-                    (convolved(primary, delay), convolved(primary, delay; method = NumericSolver())),
+                    (
+                        convolved(delay, primary),
+                        convolved(delay, primary; method = NumericSolver()),
+                    ),
+                    (
+                        convolved(primary, delay),
+                        convolved(primary, delay; method = NumericSolver()),
+                    ),
                 )
                 @test evaluation_path(d_a, cdf) === :analytic
                 @test has_closed_form(d_a, cdf)
@@ -731,7 +759,8 @@ end
                 @test evaluation_path(d_a, logccdf) === :analytic
                 for x in xs
                     @test cdf(d_a, x) ≈ cdf(d_n, x) atol = 1.0e-7 rtol = 1.0e-5
-                    @test ccdf(d_a, x) ≈ ccdf(d_n, x) atol = 1.0e-7 rtol = 1.0e-5
+                    @test ccdf(d_a, x) ≈
+                        ccdf(d_n, x) atol = 1.0e-7 rtol = 1.0e-5
                     @test logcdf(d_a, x) ≈ logcdf(d_n, x) atol = 1.0e-4
                     @test logccdf(d_a, x) ≈ logccdf(d_n, x) atol = 1.0e-4
                 end
@@ -753,6 +782,37 @@ end
     @test evaluation_path(d_ig, cdf) === :numeric
     @test 0.0 < cdf(d_ig, 2.0) < 1.0
     @test 0.0 < ccdf(d_ig, 2.0) < 1.0
+
+    # LogLogistic with beta <= 1 has no finite mean, so it also falls back to
+    # numeric rather than building a Beta with a non-positive parameter.
+    for beta in (0.8, 1.0)
+        d_ll = convolved(LogLogistic(2.0, beta), Uniform(0.0, 2.0))
+        @test evaluation_path(d_ll, cdf) === :numeric
+        @test 0.0 < cdf(d_ll, 3.0) < 1.0
+        @test 0.0 < ccdf(d_ll, 3.0) < 1.0
+        @test isfinite(logcdf(d_ll, 3.0))
+        @test isfinite(logccdf(d_ll, 3.0))
+    end
+
+    # The LogLogistic survival stays accurate deep in the upper tail, where
+    # the CDF rounds to one: S(u) ~ (a / u)^b there, so the window average is
+    # a / (w (b - 1)) times the difference of the powers.
+    a_ll, b_ll, w_ll = 2.0, 3.0, 2.0
+    d_tail = convolved(LogLogistic(a_ll, b_ll), Uniform(0.0, w_ll))
+    for x in (2.0e4, 2.0e8)
+        ref = a_ll^b_ll / (w_ll * (b_ll - 1)) *
+            ((x - w_ll)^(1 - b_ll) - x^(1 - b_ll))
+        @test ccdf(d_tail, x) ≈ ref rtol = 1.0e-6
+        @test logccdf(d_tail, x) ≈ log(ref) atol = 1.0e-6
+    end
+
+    # The public closures reject a shape with no finite mean.
+    @test_throws DomainError ConvolvedDistributions.partial_expectation(
+        LogLogistic(2.0, 1.0)
+    )
+    @test_throws DomainError ConvolvedDistributions.upper_partial_expectation(
+        LogLogistic(2.0, 0.8)
+    )
 
     # Pareto with alpha <= 1 has finite CDF/K1 closed form for all alpha > 0,
     # and infinite upper partial expectation so ccdf must avoid Inf - Inf = NaN.
@@ -782,7 +842,9 @@ end
     d_exp = convolved(Exponential(2.0f0), Uniform(0.0f0, 1.0f0))
     @test cdf(d_exp, 1.5f0) isa Float32
     @test cdf(d_exp, 1.0e-6) ≈ cdf(
-        convolved(Exponential(2.0), Uniform(0.0, 1.0); method = NumericSolver()),
+        convolved(
+            Exponential(2.0), Uniform(0.0, 1.0); method = NumericSolver()
+        ),
         1.0e-6
     ) atol = 1.0e-12
 end
@@ -853,7 +915,9 @@ end
         ref_tilted_cdf(g, 0.0, 2.0, -0.8, 3.0) atol = 1.0e-8
 
     # Large r * x stays finite (no exp(r * d) / exp(log_prefac) overflow)
-    @test isfinite(tilted_window_cdf(Normal(1000.0, 2.0), 0.0, 2.0, 1.0, 1002.0))
+    @test isfinite(
+        tilted_window_cdf(Normal(1000.0, 2.0), 0.0, 2.0, 1.0, 1002.0)
+    )
     @test isfinite(tilted_window_cdf(Exponential(1.0), 0.0, 2.0, 1.0, 1000.0))
     @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) ≈ 1.0
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) == 0.0
@@ -919,10 +983,12 @@ end
     end
 
     # Float32 return type and duck-typed component safety
-    @test tilted_window_cdf(Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0) isa
-        Float32
-    @test tilted_window_pdf(Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0) isa
-        Float32
+    @test tilted_window_cdf(
+        Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0
+    ) isa Float32
+    @test tilted_window_pdf(
+        Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0
+    ) isa Float32
 
     struct DuckTiltedExp{T <: Real}
         rate::T

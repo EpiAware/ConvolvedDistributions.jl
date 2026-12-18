@@ -1,7 +1,7 @@
 # Solver-method types shared by the convolution distributions.
 #
-# `Convolved`, `Difference`, and `Product` are parameterised on a solver method that
-# selects the CDF/PDF backend: prefer an analytic form where one exists, or
+# `Convolved`, `Difference`, and `Product` are parameterised on a solver method
+# that selects the CDF/PDF backend: prefer an analytic form where one exists, or
 # force the numeric Gauss-Legendre quadrature. The default constructors wrap
 # the package's lightweight `GaussLegendre` solver.
 
@@ -24,7 +24,7 @@ abstract type AbstractSolverMethod end
 # default, and route through the pluggable `integrate(solver, …)` contract
 # otherwise (a custom `GaussLegendre(n)`, or an Integrals.jl algorithm
 # when the extension is loaded).
-_default_solver_payload() = GaussLegendre(; n = 64)
+_default_solver_payload() = _default_gl_payload()
 
 @doc "
 Solver that attempts analytical solutions when available, falling back to
