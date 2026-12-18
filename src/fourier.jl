@@ -97,8 +97,9 @@ function _auto_fourier_terms(d)
     spread = Distributions.std(primal_distribution(d))
     terms = _FOURIER_TERMS_PER_SPREAD * (b - a) / (pi * spread)
     # A huge or non-finite count only has to exceed the cap, so it is clamped
-    # before it becomes an integer.
-    limit = 2 * _AUTO_FOURIER_MAX_TERMS
+    # before it becomes an integer. Match `terms`'s type so both branches stay
+    # concrete under strict Enzyme type analysis.
+    limit = oftype(terms, 2 * _AUTO_FOURIER_MAX_TERMS)
     return ceil(Int, isnan(terms) ? limit : min(terms, limit))
 end
 
