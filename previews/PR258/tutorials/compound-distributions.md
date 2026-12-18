@@ -145,7 +145,7 @@ sum(pdf.(aggregate, grid)) * dz + pdf(aggregate, 0.0)
 ```
 
 ```
-0.9999998323110217
+0.9999998323110219
 ```
 
 ## The thinning closed form

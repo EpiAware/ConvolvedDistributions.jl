@@ -90,7 +90,7 @@ draw(
 )
 ```
 
-![](nzjikil.png){width=600px height=450px}
+![](xwonwda.png){width=600px height=450px}
 
 ## Relationship to Distributions.jl
 
