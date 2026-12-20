@@ -1,6 +1,7 @@
 # [Getting started](@id getting-started)
 
-`ConvolvedDistributions` builds the distribution of a sum (`X + Y`, a convolution), a signed gap (`X - Y`), a product (`X * Y`), a ratio (`X / Y`), or a random sum (`X_1 + ... + X_N`) of independent random variables, for any pair of `Distributions.jl` univariate distributions.
+`ConvolvedDistributions` builds the distribution of a sum (`X + Y`, a convolution), a signed gap (`X - Y`), a product (`X * Y`), a ratio (`X / Y`), or a random sum (`X_1 + ... + X_N`).
+The variables are independent and can follow any `Distributions.jl` univariate distributions.
 Closed forms are used where they exist and an AD-safe Gauss-Legendre quadrature everywhere else, so the results can be scored, truncated, and differentiated inside a fitting loop.
 This page walks through the main entry points; the [Public API](@ref public-api) has the full interface.
 

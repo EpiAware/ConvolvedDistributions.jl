@@ -21,7 +21,9 @@ AbstractConvolvedDistribution{Distributions.Univariate, S}
 
 and remains a `UnivariateDistribution`, keeping all existing `Distributions.jl` dispatch.
 `S` is DERIVED from the member's own components, not hardcoded (`ConvolvedDistributions._components_support`, `src/interface.jl`): `Discrete` when every component is an integer-lattice discrete distribution (discrete with `eltype <: Integer`), `Continuous` otherwise.
-A member typed `Discrete` MUST provide an exact route for its density and CDF — the shared `is_exact` predicate reports it as exact automatically, keyed off the type parameter alone, so a missing route makes that report a lie (see the checklist).
+A member typed `Discrete` MUST provide an exact route for its density and CDF.
+The shared `is_exact` predicate reports it as exact automatically, keyed off the type parameter alone.
+A missing route therefore makes that report a lie (see the checklist).
 `Convolved`'s worked example (`_components_support(components)` in its inner constructor) is the pattern to copy, as the sketch below does.
 
 ## The contract
@@ -51,7 +53,8 @@ Infinite integration bounds are clamped to extreme quantiles of the integration 
 `cdf` values are clamped to `[0, 1]`, `pdf` values to non-negative, and `logpdf` returns `-Inf` outside the support and for non-positive densities, so quadrature noise never produces an invalid probability.
 
 **Exact moments where they exist.**
-`mean`, `var`, and `std` use the exact algebra of the operation (sums of component moments for `Convolved`, differences and sums for `Difference`, the laws of total expectation and total variance for `Compound`), not quadrature.
+The functions `mean`, `var`, and `std` use the exact algebra of the operation, not quadrature.
+That means sums of component moments for `Convolved`, differences and sums for `Difference`, and the laws of total expectation and total variance for `Compound`.
 A component without an analytic moment errors from its own `mean`/`var`; there is no numeric fallback.
 
 **Support, sampling, and element type.**
