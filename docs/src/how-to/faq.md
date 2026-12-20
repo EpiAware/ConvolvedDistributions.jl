@@ -72,7 +72,9 @@ ConvolvedDistributions.evaluation_path(both), pdf(both, 4.5)
 ```
 
 The grids need not match or be regular, and three or more atom sets fold pairwise.
-As on a `DiscreteNonParametric` itself, `pdf` is an exact lookup: evaluate it at values formed the same way as the atoms (`x + y` for atoms `x` and `y`), since a value that differs by one ulp reads as zero mass.
+As on a `DiscreteNonParametric` itself, `pdf` is an exact lookup.
+Evaluate it at values formed the same way as the atoms, such as `x + y` for atoms `x` and `y`.
+A value that differs by one ulp reads as zero mass.
 The same holds for `difference`, `product`, and `ratio` of two atom sets.
 An atom set next to a continuous component is a finite mixture of shifted (or scaled) copies of that component, again a closed form; next to an integer-lattice count such as a `Poisson` it evaluates on the exact mixed fold.
 Note that `Distributions.value_support` still reports such a combination as `Continuous`, because the value-support type parameter is derived from the component types and an atom set's grid is a runtime value; consult [`is_exact`](@ref ConvolvedDistributions.is_exact) instead.
@@ -83,7 +85,9 @@ Quadrature integrates densities and cannot see point masses, so the alternative 
 
 ## Why is the package called ConvolvedDistributions when it also has `difference` and `product`?
 
-Every member is a convolution in the generalised sense: the distribution of `X op Y` for independent variables is the classical convolution for sums, the reflected convolution for differences, the Mellin convolution for products, and the corresponding generalised convolution for other operations (maxima).
+Every member is a convolution in the generalised sense.
+The distribution of `X op Y` for independent variables is the classical convolution for sums and the reflected convolution for differences.
+It is the Mellin convolution for products, and the corresponding generalised convolution for other operations such as maxima.
 The family supertype is [`AbstractConvolvedDistribution`](@ref ConvolvedDistributions.AbstractConvolvedDistribution) to match.
 
 ## When should I use `convolved` rather than `Distributions.convolve`?
