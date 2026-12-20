@@ -52,5 +52,5 @@ TestItems = "1"
 
 [sources]
 ConvolvedDistributions = {path = ".."}
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "46ae57ae273453af9debf9c57fcd9126abb44a7a"}
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "2377058e5f8c75c0c236a1ad6f75394045afacfd"}
 EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "f33496cca5ab44fe8cfd61a3d671889f4625d115"}
