@@ -481,11 +481,10 @@ end
 # discrete lattice fold, the same class of union `_min2`/`_max2` guards
 # against.
 @noinline function _window_quantile(comp, p::Real)
-    # A component that is not a `UnivariateDistribution` is duck-typed. Without
-    # a `quantile` method of its own, a bare `quantile` call would reach
-    # `Statistics.quantile(itr, p)`, so bracket the quantile through `cdf`
-    # instead; otherwise invert through `quantile`, rebuilding on primal
-    # parameters when the duck type has `params`.
+    # A component without its own `quantile` method would reach
+    # `Statistics.quantile(itr, p)` on a bare `quantile` call, so bracket the
+    # quantile through `cdf` instead; otherwise invert through `quantile`,
+    # rebuilding on primal parameters when the component has `params`.
     # A defective component's `cdf` levels off at its occurrence probability
     # `q`, so the quantile of the law conditional on occurrence is where the
     # `cdf` reaches `p * q`; without this the bracket never closes for large
@@ -539,11 +538,6 @@ function _has_own_quantile(comp, p)::Bool
     end
     return own
 end
-
-# `UnivariateDistribution` types without their own `quantile` method (e.g.
-# duck-typed subtypes) share the generic `_window_quantile` above so
-# `_has_own_quantile` routes them through `cdf_bracket_quantile` instead of
-# `Statistics.quantile(itr, p)`.
 
 # Finite window bound from a primal quantile `q` at probability `p`.
 function _window_bound(q, p::Real)
