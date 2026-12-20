@@ -18,7 +18,7 @@ end
     cdf_bracket_quantile(dist, p; tail = :lower, maxexpand = 1024, niter = 60)
 
 Quantile of `dist` at probability `p`, found by bracketing and bisecting its
-`cdf`, or its `logccdf` with `tail = :upper`.
+`cdf`, or its `logccdf` with `tail = :upper` or `tail = :logccdf`.
 
 Use this for a duck-typed component that exposes `cdf` (and, optionally,
 `minimum` and `maximum`) but no `quantile`.
@@ -32,6 +32,7 @@ When one is finite it doubles a step outward from that bound until the `cdf`
 crosses `p`, then bisects.
 When neither is finite it starts at zero and walks in the direction `p` lies.
 A missing `minimum` or `maximum` method is read as an unbounded side.
+A target of one (log survival `-Inf`) returns `maximum(dist)`.
 Any other error, including a `MethodError` from `cdf`, propagates.
 
 This is a local search rather than a root-finding dependency: it is one short
@@ -40,13 +41,16 @@ direct `Roots.jl` dependency.
 
 # Arguments
 - `dist`: a distribution, or any object with `cdf(dist, x)`.
-- `p`: target probability in `[0, 1]`.
+- `p`: target probability in `[0, 1]`, or with `tail = :logccdf` the log
+  survival target `log(1 - q)` in `[-Inf, 0]`.
 
 # Keyword arguments
 - `tail`: `:lower` (the default) brackets the `cdf` against `p`. `:upper`
   brackets the `logccdf` against `log1p(-p)`, which keeps a quantile in the
   upper tail accurate where `1 - cdf` would round to zero; `dist` then needs a
-  `logccdf` method.
+  `logccdf` method. `:logccdf` takes `p` as the log survival target itself, so
+  a quantile with survival below about `1.0e-16` stays resolved where
+  `log1p(-p)` would lose it.
 - `maxexpand`: maximum number of outward doublings, default `1024`.
 - `niter`: number of bisection halvings, default `60`.
 
@@ -76,24 +80,44 @@ isapprox(q, -log1p(-p); rtol = 1.0e-10)
 
 true
 ```
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# The same quantile from its log survival target, far beyond `1 - p` rounding.
+q = ConvolvedDistributions.cdf_bracket_quantile(
+    Exponential(1.0), -100.0; tail = :logccdf
+)
+isapprox(q, 100.0; rtol = 1.0e-10)
+
+# output
+
+true
+```
 """
 function cdf_bracket_quantile(
         dist, p::Real; tail::Symbol = :lower, maxexpand::Int = 1024,
         niter::Int = 60
     )
-    zero(p) <= p <= one(p) ||
-        throw(DomainError(p, "`p` must lie in [0, 1]."))
-    tail in (:lower, :upper) ||
-        throw(ArgumentError("`tail` must be :lower or :upper, got :$tail."))
+    tail in (:lower, :upper, :logccdf) || throw(
+        ArgumentError("`tail` must be :lower, :upper or :logccdf, got :$tail.")
+    )
+    lp = tail === :logccdf
+    (lp ? p <= zero(p) : zero(p) <= p <= one(p)) || throw(
+        DomainError(
+            p, lp ? "`p` must lie in [-Inf, 0]." : "`p` must lie in [0, 1]."
+        )
+    )
     lo = _support_bound(minimum, dist, -Inf)
     hi = _support_bound(maximum, dist, Inf)
+    (lp ? p == -Inf : p == one(p)) && return hi
     # `F` is increasing and `target` is where it crosses at the quantile.
     if tail === :lower
         F = x -> float(primal(cdf(dist, x)))
         target = float(primal(p))
     else
         F = x -> -float(primal(logccdf(dist, x)))
-        target = -log1p(-float(primal(p)))
+        target = lp ? -float(primal(p)) : -log1p(-float(primal(p)))
     end
     if isfinite(lo) && isfinite(hi)
         a, b = lo, hi
