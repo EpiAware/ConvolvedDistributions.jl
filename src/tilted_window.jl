@@ -35,7 +35,7 @@ ConvolvedDistributions.exponential_moment_transform(Normal(1.5, 0.8), 0.3, 2.0)
 function exponential_moment_transform end
 
 function exponential_moment_transform(d::Normal, ξ::Real, t::Real)
-    T = promote_type(float(typeof(ξ)), float(typeof(t)), _safe_partype(d))
+    T = promote_type(float(typeof(ξ)), float(typeof(t)), safe_partype(d))
     isnan(t) && return convert(T, NaN)
     t == -Inf && return zero(T)
     μ, σ = mean(d), std(d)
@@ -46,7 +46,7 @@ function exponential_moment_transform(d::Normal, ξ::Real, t::Real)
 end
 
 function exponential_moment_transform(d::Exponential, ξ::Real, t::Real)
-    T = promote_type(float(typeof(ξ)), float(typeof(t)), _safe_partype(d))
+    T = promote_type(float(typeof(ξ)), float(typeof(t)), safe_partype(d))
     isnan(t) && return convert(T, NaN)
     t <= 0 && return zero(T)
     λ = inv(scale(d))
@@ -65,7 +65,7 @@ function exponential_moment_transform(d::Exponential, ξ::Real, t::Real)
 end
 
 function exponential_moment_transform(d::Uniform, ξ::Real, t::Real)
-    T = promote_type(float(typeof(ξ)), float(typeof(t)), _safe_partype(d))
+    T = promote_type(float(typeof(ξ)), float(typeof(t)), safe_partype(d))
     isnan(t) && return convert(T, NaN)
     c, hi = minimum(d), maximum(d)
     t <= c && return zero(T)
@@ -76,7 +76,7 @@ function exponential_moment_transform(d::Uniform, ξ::Real, t::Real)
 end
 
 function exponential_moment_transform(d::Gamma, ξ::Real, t::Real)
-    T = promote_type(float(typeof(ξ)), float(typeof(t)), _safe_partype(d))
+    T = promote_type(float(typeof(ξ)), float(typeof(t)), safe_partype(d))
     isnan(t) && return convert(T, NaN)
     t <= 0 && return zero(T)
     α, θ = shape(d), scale(d)
@@ -129,7 +129,7 @@ function _tilted_segment_integral(comp::Normal, r::Real, q::Real, d::Real)
     shifted = Normal(μ + ξ * σ^2, σ)
     if primal(log_prefac) > 500
         T = promote_type(
-            float(typeof(r)), float(typeof(d)), _safe_partype(comp)
+            float(typeof(r)), float(typeof(d)), safe_partype(comp)
         )
         if primal(d) >= primal(mean(shifted))
             lcc_q = q == -Inf ? zero(T) : logccdf_ad_safe(shifted, q)
@@ -149,11 +149,11 @@ end
 
 function _tilted_segment_integral(comp::Exponential, r::Real, q::Real, d::Real)
     d <= 0 && return zero(
-        promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp))
+        promote_type(float(typeof(r)), float(typeof(d)), safe_partype(comp))
     )
     q0 = max(q, zero(q))
     d <= q0 && return zero(
-        promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp))
+        promote_type(float(typeof(r)), float(typeof(d)), safe_partype(comp))
     )
     λ = inv(scale(comp))
     len = d - q0
@@ -166,7 +166,7 @@ function _tilted_segment_integral(comp::Uniform, r::Real, q::Real, d::Real)
     c, hi = minimum(comp), maximum(comp)
     lo = max(q, c)
     up = min(d, hi)
-    T = promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp))
+    T = promote_type(float(typeof(r)), float(typeof(d)), safe_partype(comp))
     up <= lo && return zero(T)
     len = up - lo
     w = hi - c
@@ -174,7 +174,7 @@ function _tilted_segment_integral(comp::Uniform, r::Real, q::Real, d::Real)
 end
 
 function _tilted_segment_integral(comp::Gamma, r::Real, q::Real, d::Real)
-    T = promote_type(float(typeof(r)), float(typeof(d)), _safe_partype(comp))
+    T = promote_type(float(typeof(r)), float(typeof(d)), safe_partype(comp))
     d <= 0 && return zero(T)
     q0 = max(q, zero(q))
     d <= q0 && return zero(T)
@@ -255,7 +255,7 @@ function _tilted_quadrature_pdf(
             (x - cmin) : pmax
         T = promote_type(
             float(typeof(pmin)), float(typeof(pmax)),
-            float(typeof(r)), float(typeof(x)), _safe_partype(comp)
+            float(typeof(r)), float(typeof(x)), safe_partype(comp)
         )
         primal(u_hi) <= primal(u_lo) && return zero(T)
         return integrate(
@@ -314,7 +314,7 @@ function tilted_window_cdf(
     pmax > pmin || throw(ArgumentError("pmax must exceed pmin"))
     T = promote_type(
         float(typeof(pmin)), float(typeof(pmax)),
-        float(typeof(r)), float(typeof(x)), _safe_partype(comp)
+        float(typeof(r)), float(typeof(x)), safe_partype(comp)
     )
     isnan(x) && return convert(T, NaN)
     cmin = minimum(comp)
@@ -439,7 +439,7 @@ function tilted_window_pdf(
     pmax > pmin || throw(ArgumentError("pmax must exceed pmin"))
     T = promote_type(
         float(typeof(pmin)), float(typeof(pmax)),
-        float(typeof(r)), float(typeof(x)), _safe_partype(comp)
+        float(typeof(r)), float(typeof(x)), safe_partype(comp)
     )
     isnan(x) && return convert(T, NaN)
     cmin = minimum(comp)

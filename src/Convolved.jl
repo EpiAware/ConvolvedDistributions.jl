@@ -703,10 +703,7 @@ _quad_float(::Type{T}) where {T <: Real} = float(promote_type(T, Float64))
 # weights make every numeric result `Float64`, so a point and components that
 # are all `Float16`/`Float32` get their result narrowed back to that type.
 # Anything else (`Float64`, `Dual`, tracked reals, `BigFloat`) is unchanged.
-_comp_eltype(d::Convolved) = promote_type(map(_safe_partype, d.components)...)
-# `Difference`, `Product` and `Ratio` hold their two components as `x` and `y`.
-_comp_eltype(d) = promote_type(_safe_partype(d.x), _safe_partype(d.y))
-_quad_eltype(d, z::Real) = float(promote_type(typeof(z), _comp_eltype(d)))
+_quad_eltype(d, z::Real) = float(promote_type(typeof(z), safe_partype(d)))
 @inline _narrow(::Type{T}, v::Real) where {T <: Union{Float16, Float32}} = T(v)
 @inline _narrow(::Type, v) = v
 

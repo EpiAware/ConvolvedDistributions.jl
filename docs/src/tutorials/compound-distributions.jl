@@ -3,7 +3,10 @@
 # ## Introduction
 #
 # A [`Compound`](@ref) is the random-length member of the family: it builds `Z = X_1 + ... + X_N` for a count `N` on the non-negative integers and i.i.d. non-negative summands `X_i` independent of it, with `Z = 0` when `N = 0`.
-# Where [`Convolved`](@ref ConvolvedDistributions.Convolved) (see [Convolving distributions](@ref convolving-distributions)) sums a fixed number of delays, a compound sums a random number of them, as when a Poisson number of clusters each contributes a Poisson number of cases, or a random number of claims each has a `Gamma` size.
+# A [`Convolved`](@ref ConvolvedDistributions.Convolved) (see [Convolving distributions](@ref convolving-distributions)) sums a fixed number of delays.
+# A compound sums a random number of them.
+# One example is a Poisson number of clusters that each contribute a Poisson number of cases.
+# Another is a random number of claims that each have a `Gamma` size.
 # Nothing in a compound is quadrature: a lattice summand is evaluated by the exact Panjer recursion, and a `Gamma` or `Exponential` summand by an exact mixture of its n-fold closed forms.
 #
 # ### What are we going to do in this exercise

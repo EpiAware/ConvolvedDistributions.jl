@@ -80,7 +80,7 @@ using LogExpFunctions: log1mexp, logsubexp
 import EpiAwareADTools
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
-    logccdf_ad_safe
+    logccdf_ad_safe, safe_partype
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
 # `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes

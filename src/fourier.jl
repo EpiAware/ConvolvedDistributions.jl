@@ -360,28 +360,14 @@ end
 # COS coefficients & scalar/batched evaluation
 # ---------------------------------------------------------------------------
 
-_safe_partype(d::Distributions.Distribution) = partype(d)
-_safe_partype(d::Convolved) = promote_type(map(_safe_partype, d.components)...)
-_safe_partype(d::Difference) =
-    promote_type(_safe_partype(d.x), _safe_partype(d.y))
-@inline _safe_partype(d::Real) = typeof(d)
-@inline _safe_partype(d::AbstractArray{T}) where {T <: Real} = T
-@inline function _safe_partype(d)
-    return _fold_field_partypes(d, Val(fieldcount(typeof(d))))
-end
-
-_fold_field_partypes(::Any, ::Val{0}) = Float64
-@inline function _fold_field_partypes(d, ::Val{N}) where {N}
-    ts = ntuple(i -> _field_partype(getfield(d, i)), Val(N))
-    T = foldl(promote_type, ts; init = Union{})
-    return T === Union{} ? Float64 : T
-end
-
-_field_partype(x::Real) = typeof(x)
-_field_partype(x::AbstractArray{T}) where {T <: Real} = T
-_field_partype(x::Distributions.Distribution) = partype(x)
-_field_partype(x::AbstractConvolvedDistribution) = _safe_partype(x)
-_field_partype(::Any) = Union{}
+# EpiAwareADTools' `safe_partype` folds the fields of a plain value; a
+# combination holds its components in fields that fold does not reach.
+EpiAwareADTools.safe_partype(d::Convolved) =
+    promote_type(map(safe_partype, d.components)...)
+EpiAwareADTools.safe_partype(d::Union{Difference, Product, Ratio}) =
+    promote_type(safe_partype(d.x), safe_partype(d.y))
+EpiAwareADTools.safe_partype(d::Compound) =
+    promote_type(safe_partype(d.count), safe_partype(d.summand))
 
 function _fourier_coeffs(d, n::Int, ::Type{Tw}) where {Tw <: AbstractFloat}
     a, b = _fourier_bounds(d)
@@ -401,7 +387,7 @@ function _fourier_coeffs(d, n::Int, ::Type{Tw}) where {Tw <: AbstractFloat}
 end
 
 function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
-    T = promote_type(float(typeof(x)), float(_safe_partype(d)), eltype(Ak))
+    T = promote_type(float(typeof(x)), float(safe_partype(d)), eltype(Ak))
     isnan(x) && return convert(T, NaN)
     (x <= minimum(d) || x >= maximum(d)) && return zero(T)
     L = b - a
@@ -425,7 +411,7 @@ function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
 end
 
 function _fourier_cdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
-    T = promote_type(float(typeof(x)), float(_safe_partype(d)), eltype(Ak))
+    T = promote_type(float(typeof(x)), float(safe_partype(d)), eltype(Ak))
     isnan(x) && return convert(T, NaN)
     x <= minimum(d) && return zero(T)
     mass = _occ_as(T, occurrence_probability(d))
@@ -455,7 +441,7 @@ end
 function _fourier_pdf(d, n::Int, x::Real)
     _check_fourier_support(d)
     Tw = promote_type(
-        typeof(primal(zero(float(_safe_partype(d))))),
+        typeof(primal(zero(float(safe_partype(d))))),
         typeof(primal(float(x)))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
@@ -465,7 +451,7 @@ end
 function _fourier_pdf(d, n::Int, xs::AbstractVector{<:Real})
     _check_fourier_support(d)
     Tw = promote_type(
-        typeof(primal(zero(float(_safe_partype(d))))),
+        typeof(primal(zero(float(safe_partype(d))))),
         typeof(primal(float(zero(eltype(xs)))))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
@@ -512,7 +498,7 @@ end
 function _fourier_cdf(d, n::Int, x::Real)
     _check_fourier_support(d)
     Tw = promote_type(
-        typeof(primal(zero(float(_safe_partype(d))))),
+        typeof(primal(zero(float(safe_partype(d))))),
         typeof(primal(float(x)))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)
@@ -522,7 +508,7 @@ end
 function _fourier_cdf(d, n::Int, xs::AbstractVector{<:Real})
     _check_fourier_support(d)
     Tw = promote_type(
-        typeof(primal(zero(float(_safe_partype(d))))),
+        typeof(primal(zero(float(safe_partype(d))))),
         typeof(primal(float(zero(eltype(xs)))))
     )
     a, b, Ak = _fourier_coeffs(d, n, Tw)

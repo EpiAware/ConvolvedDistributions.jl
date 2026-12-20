@@ -18,10 +18,12 @@ r = ratio(Gamma(3.0, 1.0), LogNormal(0.5, 0.4))
 cdf(d, 5.0), cdf(z, 0.0), cdf(w, 5.0), cdf(r, 5.0)
 ```
 
-`convolved` accepts two or more components as varargs, a tuple, or a vector.
-`product` requires both components to have non-negative support (sign-crossing supports are future work).
-`ratio` requires only that the denominator carry no probability mass at zero; either component may otherwise be two-sided.
-`compound` builds the random sum `X_1 + ... + X_N` from a count law on the non-negative integers and a non-negative summand law, and evaluates it exactly (the Panjer recursion for a lattice summand, a mixture of `convolve_power` closed forms for a `Gamma`/`Exponential` summand); a continuous summand outside those families is rejected rather than approximated.
+The function `convolved` accepts two or more components as varargs, a tuple, or a vector.
+The function `product` requires both components to have non-negative support, and sign-crossing supports are future work.
+The function `ratio` requires only that the denominator carry no probability mass at zero, and either component may otherwise be two-sided.
+The function `compound` builds the random sum `X_1 + ... + X_N` from a count law on the non-negative integers and a non-negative summand law.
+It evaluates the sum exactly, with the Panjer recursion for a lattice summand and a mixture of `convolve_power` closed forms for a `Gamma` or `Exponential` summand.
+A continuous summand outside those families is rejected rather than approximated.
 
 ```@example faq
 c = compound(Poisson(3.0), Poisson(2.0))
@@ -31,7 +33,9 @@ mean(c), pdf(c, 4)
 ## Can I nest combinations?
 
 Yes.
-The results are `UnivariateDistribution`s, so the combinations nest across sums, differences, and products: a `Convolved` can itself be a component of another `convolved` call, one side of a `difference`, or (with non-negative support) a factor in a `product`, and a nested convolution evaluates the same integral as its flat equivalent:
+The results are `UnivariateDistribution`s, so the combinations nest across sums, differences, and products.
+A `Convolved` can itself be a component of another `convolved` call, one side of a `difference`, or a factor in a `product` when it has non-negative support.
+A nested convolution evaluates the same integral as its flat equivalent:
 
 ```@example faq
 nested = convolved(d, Exponential(2.0))
@@ -41,9 +45,16 @@ gap = difference(d, Gamma(2.5, 1.0))
 mean(nested) ≈ mean(flat), cdf(nested, 8.0) ≈ cdf(flat, 8.0), mean(gap)
 ```
 
-A `Ratio` nests too, but only when both its numerator and its denominator are non-negative (this includes the `Gamma`/`Gamma` and `Chisq`/`Chisq` analytic pairs, and any non-negative numeric pair, but not the two-sided `Normal`/`Normal` pair): a ratio that can run negative on either side has Cauchy-like tails with no cheap effective-support bound, so nesting one throws rather than silently narrowing the outer window.
+A `Ratio` nests too, but only when both its numerator and its denominator are non-negative.
+This includes the `Gamma`/`Gamma` and `Chisq`/`Chisq` analytic pairs and any non-negative numeric pair, but not the two-sided `Normal`/`Normal` pair.
+A ratio that can run negative on either side has Cauchy-like tails with no cheap effective-support bound.
+Nesting one throws rather than silently narrowing the outer window.
 
-A `Compound` nests in two ways: a `Discrete`-typed one (lattice summand) is an ordinary lattice component of another combination's exact fold, and it can itself be the count or the summand of another `compound`; a `Continuous`-typed one nests in another combination's quadrature only when its count puts no mass at zero, because with `P(N = 0) > 0` it carries a point mass at zero that the outer quadrature would miss, so that case throws rather than silently dropping the atom.
+A `Compound` nests in two ways.
+A `Discrete`-typed one, with a lattice summand, is an ordinary lattice component of another combination's exact fold.
+It can also be the count or the summand of another `compound`.
+A `Continuous`-typed one nests in another combination's quadrature only when its count puts no mass at zero.
+With `P(N = 0) > 0` it carries a point mass at zero that the outer quadrature would miss, so that case throws rather than silently dropping the atom.
 
 The [Getting started](@ref getting-started) walkthrough and the [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions), [The product of two delays](@ref product-distributions), and [Compound distributions](@ref compound-distributions) tutorials show nesting in more detail.
 
@@ -66,7 +77,9 @@ The same holds for `difference`, `product`, and `ratio` of two atom sets.
 An atom set next to a continuous component is a finite mixture of shifted (or scaled) copies of that component, again a closed form; next to an integer-lattice count such as a `Poisson` it evaluates on the exact mixed fold.
 Note that `Distributions.value_support` still reports such a combination as `Continuous`, because the value-support type parameter is derived from the component types and an atom set's grid is a runtime value; consult [`is_exact`](@ref ConvolvedDistributions.is_exact) instead.
 
-A discrete component that no exact route can take, for example a shifted count such as `Poisson(3.0) + 0.5` next to a `Gamma`, or a `ratio` of two counts, is refused at construction: quadrature integrates densities and cannot see point masses, so the alternative would be a density of zero returned silently.
+A discrete component that no exact route can take is refused at construction.
+Examples are a shifted count such as `Poisson(3.0) + 0.5` next to a `Gamma`, or a `ratio` of two counts.
+Quadrature integrates densities and cannot see point masses, so the alternative would be a density of zero returned silently.
 
 ## Why is the package called ConvolvedDistributions when it also has `difference` and `product`?
 
@@ -75,8 +88,10 @@ The family supertype is [`AbstractConvolvedDistribution`](@ref ConvolvedDistribu
 
 ## When should I use `convolved` rather than `Distributions.convolve`?
 
-`Distributions.convolve` only handles pairs with a closed-form result (for example `Normal` + `Normal`, or two `Gamma`s with equal scale) and errors on anything else.
-`convolved` works for any pair of univariate distributions: it delegates to the closed form when one exists and falls back to AD-safe numeric quadrature otherwise.
+The function `Distributions.convolve` only handles pairs with a closed-form result, for example `Normal` + `Normal`, or two `Gamma`s with equal scale.
+It errors on anything else.
+The function `convolved` works for any pair of univariate distributions.
+It delegates to the closed form when one exists and falls back to AD-safe numeric quadrature otherwise.
 It also takes more than two components, keeps exact analytic moments, and stays differentiable with respect to the component parameters.
 If you only ever combine an analytic pair and want the closed-form type back directly, `Distributions.convolve` is fine; for anything else use `convolved`.
 
@@ -92,14 +107,19 @@ using Optimization, OptimizationOptimJL
 quantile(d, 0.5)
 ```
 
-Loading the extension also enables `rand` on `truncated` wrappers of `Convolved`, `Difference`, `Product`, `Ratio`, and a `Continuous`-typed `Compound`, which routes through the base `quantile`; a `Discrete`-typed `Compound` has an exact lattice `quantile` in core and needs no extension for it.
-`rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly and needs no extension.
+Loading the extension also enables `rand` on `truncated` wrappers of `Convolved`, `Difference`, `Product`, `Ratio`, and a `Continuous`-typed `Compound`, which routes through the base `quantile`.
+A `Discrete`-typed `Compound` has an exact lattice `quantile` in core and needs no extension for it.
+Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly and needs no extension.
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 
 Both constructors take a `method` keyword.
-The default `AnalyticalSolver()` uses the closed form when `Distributions.convolve` applies to every component pair (for `difference`, when both components are `Normal`; for `product`, when both are `LogNormal`; for `ratio`, when both are zero-mean `Normal`, both `Gamma`, or both `Chisq`; for `compound`, when the summand is `Bernoulli` and the count `Poisson`, `Binomial`, `NegativeBinomial`, or `Geometric`) and falls back to Gauss-Legendre quadrature otherwise (for `compound`, to its exact recursion).
-`NumericSolver()` forces the quadrature path (or, for `compound`, the exact recursion) even when a closed form exists.
+The default `AnalyticalSolver()` uses the closed form when `Distributions.convolve` applies to every component pair.
+For `difference` that means both components are `Normal`, and for `product` both are `LogNormal`.
+For `ratio` it means both are zero-mean `Normal`, both `Gamma`, or both `Chisq`.
+For `compound` it means the summand is `Bernoulli` and the count `Poisson`, `Binomial`, `NegativeBinomial`, or `Geometric`.
+Otherwise it falls back to Gauss-Legendre quadrature, or to the exact recursion for `compound`.
+The solver `NumericSolver()` forces the quadrature path, or the exact recursion for `compound`, even when a closed form exists.
 Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two:
 
 ```@example faq
@@ -109,12 +129,18 @@ dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
 cdf(da, 2.0), cdf(dn, 2.0)
 ```
 
-Both constructors also accept a custom solver payload that the numeric path honours: a `NumericSolver(GaussLegendre(; n = 256))` (or `AnalyticalSolver(…)`) raises the nodal accuracy of the quadrature, and — once [`Integrals.jl`](https://github.com/SciML/Integrals.jl) is loaded — an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`. For `QuadGKJL` on a finite window the adaptive pass only chooses the segment edges, and a fixed-node rule integrates each segment, so every AD backend differentiates it. The same holds for [`difference`](@ref), [`product`](@ref), and [`ratio`](@ref), each of which accepts the same `method` payload.
+Both constructors also accept a custom solver payload that the numeric path honours.
+A `NumericSolver(GaussLegendre(; n = 256))`, or `AnalyticalSolver(…)`, raises the nodal accuracy of the quadrature.
+Once [`Integrals.jl`](https://github.com/SciML/Integrals.jl) is loaded, an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`.
+For `QuadGKJL` on a finite window the adaptive pass only chooses the segment edges, and a fixed-node rule integrates each segment, so every AD backend differentiates it.
+The same holds for [`difference`](@ref), [`product`](@ref), and [`ratio`](@ref), each of which accepts the same `method` payload.
 
 ## Do batched and scalar log densities agree?
 
 Yes, to machine precision.
-Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates every point over the same window the scalar path picks, on a composite quadrature grid whose panel nodes and integration-component density are shared across the batch (plus small per-point end corrections), which is what makes the batched path cheap.
+Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates every point over the same window the scalar path picks.
+The composite quadrature grid shares its panel nodes and integration-component density across the batch, with small per-point end corrections.
+That sharing is what makes the batched path cheap.
 The widest measured batched-vs-scalar `logpdf` gap is below `4e-15`, for batches spanning 16-fold up to a thousand-fold point ranges and including heavy-tailed integration components.
 
 ## How do I convolve a numeric timeseries?
@@ -125,7 +151,9 @@ For timeseries convolution and time-varying delays, use [`ComposableRecurrences.
 ## Can I use this with automatic differentiation?
 
 Yes.
-The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction: the quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules (supplied by [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family wrapper packages extend).
+The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction.
+The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules.
+Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend.
 Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run.
 The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status.
 Note that `quantile` (via the Optimization extension) is a numeric root-find and is not intended to sit on an AD path.
