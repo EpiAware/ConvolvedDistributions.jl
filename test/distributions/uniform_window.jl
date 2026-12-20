@@ -1006,3 +1006,71 @@ end
     @test tilted_window_pdf(duck_d, 0.0, 2.0, 0.2, 2.5) ≈
         tilted_window_pdf(Exponential(2.0), 0.0, 2.0, 0.2, 2.5) atol = 1.0e-8
 end
+
+@testitem "Gamma + Uniform lower-tail logcdf is finite and matches log-space quadrature" begin
+    using Distributions
+
+    # Reference: `F_S(x) = ∫₀ʰ F(u) du / w` for a window clipped at zero,
+    # integrated in log space with the delay's own `logcdf`. The integrand is a
+    # smooth polynomial-like curve, so a 64-node rule is exact to rounding.
+    function log_window_mass(delay, h, w)
+        nodes, weights = ConvolvedDistributions._GL(64).nodes,
+            ConvolvedDistributions._GL(64).weights
+        logs = [
+            log(weights[i] * h / 2) + logcdf(delay, h * (nodes[i] + 1) / 2)
+                for i in eachindex(nodes)
+        ]
+        top = maximum(logs)
+        return top + log(sum(exp.(logs .- top))) - log(w)
+    end
+
+    for (shape, x) in ((100.0, 1.0e-3), (5.0, 1.0e-60), (5.0, 0.4), (30.0, 0.9))
+        delay = Gamma(shape, 1.0)
+        d = convolved(delay, Uniform(0.0, 1.0))
+        reference = log_window_mass(delay, x, 1.0)
+        @test isfinite(logcdf(d, x))
+        @test logcdf(d, x) ≈ reference rtol = 1.0e-10
+        @test cdf(d, x) ≈ exp(reference) rtol = 1.0e-10
+    end
+
+    # The series and the integration-by-parts form agree where both are
+    # accurate.
+    delay = Gamma(3.0, 1.2)
+    window = Uniform(0.0, 2.0)
+    k, θ = shape(delay), scale(delay)
+    closure = t -> k * θ * cdf(Gamma(k + 1, θ), t)
+    for x in (0.2, 0.7, 1.2, 1.9)
+        @test cdf(convolved(delay, window), x) ≈
+            ConvolvedDistributions.uniform_window_cdf(
+            delay, window, x, closure
+        ) rtol = 1.0e-9
+    end
+end
+
+@testitem "Uniform-window CDF and CCDF stay accurate for a window far narrower than the delay" begin
+    using Distributions
+
+    # Reference: the mean of the delay's CDF (or survival) over the window by a
+    # 64-node rule, which has no cancellation to lose.
+    function window_mean(f, l, h)
+        rule = ConvolvedDistributions._GL(64)
+        mid, half = (l + h) / 2, (h - l) / 2
+        return sum(
+            rule.weights[i] * f(mid + half * rule.nodes[i])
+                for i in eachindex(rule.nodes)
+        ) / 2
+    end
+
+    cases = (
+        (LogNormal(1.0, 0.5), 1.0e-9, 3.0),
+        (Weibull(2.0, 3.0), 1.0e-8, 2.5),
+        (Gamma(4.0, 1.5), 1.0e-9, 5.0),
+    )
+    for (delay, w, x) in cases
+        d = convolved(delay, Uniform(0.0, w))
+        cdf_mean = window_mean(u -> cdf(delay, u), x - w, x)
+        ccdf_mean = window_mean(u -> ccdf(delay, u), x - w, x)
+        @test cdf(d, x) ≈ cdf_mean rtol = 1.0e-12
+        @test ccdf(d, x) ≈ ccdf_mean rtol = 1.0e-12
+    end
+end
