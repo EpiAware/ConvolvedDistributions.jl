@@ -21,7 +21,7 @@ Raw-distribution convolution and shared numeric quadrature for any `Distribution
 
 ## Getting started
 
-See the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/) for a full walkthrough.
+See the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/) for a walkthrough.
 
 The following example convolves two delays, an incubation period and a reporting delay, and evaluates the resulting distribution:
 
@@ -110,10 +110,10 @@ When a closed form does exist, `convolved` uses it.
 
 ## Where to learn more
 
-- Want to get started running code? Check out the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/).
-- Want to understand the API? Check out our [API reference](https://convolveddistributions.epiaware.org/stable/lib/public).
-- Want to contribute to `ConvolvedDistributions`? Check the [open issues](https://github.com/EpiAware/ConvolvedDistributions.jl/issues) and the Contributing section below.
-- Want to see our code? Check out our [GitHub Repository](https://github.com/EpiAware/ConvolvedDistributions.jl).
+- To start running code, see the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/).
+- To understand the API, see the [API reference](https://convolveddistributions.epiaware.org/stable/lib/public).
+- To contribute to `ConvolvedDistributions`, check the [open issues](https://github.com/EpiAware/ConvolvedDistributions.jl/issues) and the Contributing section below.
+- The code is in the [GitHub repository](https://github.com/EpiAware/ConvolvedDistributions.jl).
 
 ## Getting help
 
@@ -129,13 +129,17 @@ for bug reports and feature requests only.
 
 ## Contributing
 
-We welcome contributions and new contributors! Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ConvolvedDistributions.jl). This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
+We welcome contributions and new contributors!
+Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ConvolvedDistributions.jl).
+This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
 ## How to cite
 
-If you use ConvolvedDistributions in your work, please cite it. Citation metadata lives in [`CITATION.cff`](https://github.com/EpiAware/ConvolvedDistributions.jl/blob/main/CITATION.cff), which GitHub renders as a "Cite this repository" button on the repository page.
+If you use ConvolvedDistributions in your work, please cite it.
+Citation metadata lives in `CITATION.cff` in the repository root, which GitHub renders as a "Cite this repository" button on the [repository page](https://github.com/EpiAware/ConvolvedDistributions.jl).
 
 ## Code of conduct
 
-Please note that the ConvolvedDistributions project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md). By contributing, you agree to abide by its terms.
+Please note that the ConvolvedDistributions project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md).
+By contributing, you agree to abide by its terms.
 <!-- standard-sections:end -->

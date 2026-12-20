@@ -98,8 +98,11 @@ mean(scaled), mean(d)
 
 ## Ratios
 
-`ratio` builds the quotient member: the distribution of `Z = X / Y` for independent `X` and `Y`, as when a rate, a proportion, or a normalised measurement is formed from two independent uncertain quantities.
-`Normal(0, σx)` / `Normal(0, σy)` uses the closed form (a `Cauchy`); `Gamma` / `Gamma` and `Chisq` / `Chisq` also have closed forms; everything else uses the numeric branch-split quadrature.
+The function `ratio` builds the quotient member, the distribution of `Z = X / Y` for independent `X` and `Y`.
+Examples are a rate, a proportion, or a normalised measurement formed from two independent uncertain quantities.
+The pair `Normal(0, σx)` / `Normal(0, σy)` uses the closed form, a `Cauchy`.
+The pairs `Gamma` / `Gamma` and `Chisq` / `Chisq` also have closed forms.
+Everything else uses the numeric branch-split quadrature.
 Unlike `product`, either component may have two-sided support — the denominator only needs to avoid probability mass at zero.
 
 ```@example getting-started
@@ -116,12 +119,18 @@ cdf(rc, 0.0), cdf(Cauchy(0.0, 4.0), 0.0)
 
 `mean`/`var`/`std` throw unless an analytic pair applies: `E[X / Y] = E[X] E[1/Y]` needs an inverse moment of the denominator, which this package does not compute and which need not exist.
 
-A `Ratio` can itself be a component of another combination only when both its numerator and its denominator are non-negative: outside that regime the ratio's tails are Cauchy-like, so nesting it throws rather than silently narrowing the outer window (see the [FAQ](@ref faq)).
+A `Ratio` can itself be a component of another combination only when both its numerator and its denominator are non-negative.
+Outside that regime the ratio's tails are Cauchy-like, so nesting it throws rather than silently narrowing the outer window (see the [FAQ](@ref faq)).
 
 ## Random sums
 
-`compound` builds the random-length member: the distribution of `Z = X_1 + ... + X_N` for a count `N` on the non-negative integers and i.i.d. non-negative summands `X_i` independent of it, as when a Poisson number of clusters each contributes a Poisson number of cases, or a random number of claims each has a `Gamma` size.
-Nothing here is quadrature: a lattice summand is evaluated by the exact Panjer recursion (or a direct mixture for a count outside the `(a, b, 0)` class), and a continuous summand must belong to a family with a `convolve_power` closed form (`Gamma`, `Exponential`), whose n-fold sums are mixed exactly.
+The function `compound` builds the random-length member, the distribution of `Z = X_1 + ... + X_N`.
+It takes a count `N` on the non-negative integers and i.i.d. non-negative summands `X_i` independent of it.
+One example is a Poisson number of clusters that each contribute a Poisson number of cases.
+Another is a random number of claims that each have a `Gamma` size.
+Nothing here is quadrature.
+A lattice summand is evaluated by the exact Panjer recursion, or a direct mixture for a count outside the `(a, b, 0)` class.
+A continuous summand must belong to a family with a `convolve_power` closed form (`Gamma`, `Exponential`), whose n-fold sums are mixed exactly.
 
 ```@example getting-started
 c = compound(Poisson(3.0), Poisson(2.0))
@@ -142,7 +151,9 @@ cg = compound(Poisson(3.0), Gamma(2.0, 1.0))
 cdf(cg, 0.0), pdf(cg, 0.0), pdf(Poisson(3.0), 0)
 ```
 
-`mean`/`var` are exact by the laws of total expectation and variance. A `Discrete`-typed compound nests in another combination's exact lattice fold; a continuous one carrying the atom cannot be a component of another combination's quadrature (see the [FAQ](@ref faq)).
+The functions `mean` and `var` are exact by the laws of total expectation and variance.
+A `Discrete`-typed compound nests in another combination's exact lattice fold.
+A continuous one carrying the atom cannot be a component of another combination's quadrature (see the [FAQ](@ref faq)).
 
 ## Convolving a timeseries
 
@@ -206,13 +217,15 @@ Gradients with respect to the component parameters are tested on ForwardDiff, Re
 
 ## Learning more
 
-- New to the package? [Installation](@ref installation) covers installing by URL and the optional quantile extension; for setting up Julia itself, see the [EpiAware site](https://epiaware.org/).
+- [Installation](@ref installation) covers installing by URL and the optional quantile extension.
+  For setting up Julia itself, see the [EpiAware site](https://epiaware.org/).
 - Common questions (solver choice, timeseries convolutions, the extension, AD support) are answered in the [FAQ](@ref faq).
-- Want the full interface? See the [Public API](@ref public-api).
-- Curious how the numeric layer is put together? The internal quadrature (`integrate`, `gl_integrate`, `GaussLegendre`) is documented in the [Internal API](../lib/internals.md), and an Integrals.jl backend is available as an extension.
-- Want the packages ConvolvedDistributions works alongside? See
+- The full interface is in the [Public API](@ref public-api).
+- The internal quadrature (`integrate`, `gl_integrate`, `GaussLegendre`) is documented in the [Internal API](../lib/internals.md).
+  An Integrals.jl backend is available as an extension.
+- The packages ConvolvedDistributions works alongside are listed under
   [Related packages](../index.md) on the home page.
-- Contributing, or adding a new member of the combination family? Start from the [developer documentation](@ref developer), the [Contributing guide](@ref developer-contributing), and [Adding a new combination](@ref extending).
-- Found a bug? Open a [GitHub issue](https://github.com/EpiAware/ConvolvedDistributions.jl/issues).
-- Have a usage question? Ask on the [Julia Discourse](https://discourse.julialang.org)
+- To contribute or add a new member of the combination family, start from the [developer documentation](@ref developer), the [Contributing guide](@ref developer-contributing), and [Adding a new combination](@ref extending).
+- Report a bug in a [GitHub issue](https://github.com/EpiAware/ConvolvedDistributions.jl/issues).
+- Ask a usage question on the [Julia Discourse](https://discourse.julialang.org)
   or the [epinowcast community forum](https://community.epinowcast.org).

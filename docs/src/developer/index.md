@@ -1,11 +1,11 @@
 # [Developer documentation](@id developer)
 
-Welcome to the ConvolvedDistributions.jl developer documentation.
-This section contains guides and resources for contributors and maintainers.
+This section is the developer documentation for ConvolvedDistributions.jl.
+It contains guides and resources for contributors and maintainers.
 
 ## Contributing to ConvolvedDistributions.jl
 
-New to contributing? Start here:
+These pages cover contributing:
 
 - **[Contributing guide](@ref developer-contributing)**: How to contribute code, documentation, and issues, plus the Taskfile workflow and quality gates
 - **[Adding a new combination](@ref extending)**: The `AbstractConvolvedDistribution` contract and the conventions `Convolved`, `Difference`, and `Product` follow, as a template for a new family member

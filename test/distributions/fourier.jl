@@ -251,3 +251,26 @@ end
         end
     end
 end
+
+@testitem "safe_partype reads the components of every combination" begin
+    using Distributions, ForwardDiff
+    using EpiAwareADTools: safe_partype
+
+    a = Normal(1.0f0, 2.0f0)
+    b = Gamma(2.0f0, 1.0f0)
+    D = ForwardDiff.Dual{Nothing, Float64, 1}
+    dual = Gamma(ForwardDiff.Dual(2.0, 1.0), 1.0)
+
+    @test safe_partype(convolved(a, b)) === Float32
+    @test safe_partype(difference(a, b)) === Float32
+    @test safe_partype(product(Gamma(2.0f0, 1.0f0), Gamma(3.0f0, 1.0f0))) ===
+        Float32
+    @test safe_partype(ratio(Gamma(2.0f0, 1.0f0), Gamma(3.0f0, 1.0f0))) ===
+        Float32
+    @test safe_partype(compound(Poisson(2.0), b)) === Float64
+
+    # A nested combination carries the dual of its inner component.
+    @test safe_partype(convolved(a, dual)) <: ForwardDiff.Dual
+    @test safe_partype(difference(convolved(a, dual), b)) <: ForwardDiff.Dual
+    @test safe_partype(convolved(a, difference(a, dual), b)) <: D
+end

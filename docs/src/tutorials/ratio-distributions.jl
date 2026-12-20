@@ -56,14 +56,16 @@ draw(
     axis = (xlabel = "Value", ylabel = "Density")
 )
 
-# Dividing one positive delay by another puts the ratio density on a positive axis with a different shape than either component: the mass concentrates around the typical multiple of the numerator per denominator unit, and it is heavier-tailed than the components it came from.
+# Dividing one positive delay by another puts the ratio density on a positive axis with a different shape than either component.
+# The mass concentrates around the typical multiple of the numerator per denominator unit.
+# The ratio is heavier-tailed than the components it came from.
 
 mean(z_dist)
 
 # ## A Gamma ratio is a scaled Beta-Prime
 #
 # The `Gamma`/`Gamma` pair has a closed form: `Gamma(αₓ, θₓ) / Gamma(αᵧ, θᵧ)` is `(θₓ / θᵧ) * BetaPrime(αₓ, αᵧ)`.
-# So a rate formed from two independent Gamma quantities is simply a scaled Beta distribution of the second kind, and `mean`, `var` and the CDF all delegate to that closed form rather than going through quadrature.
+# So a rate formed from two independent Gamma quantities is a scaled Beta distribution of the second kind, and `mean`, `var` and the CDF all delegate to that closed form rather than going through quadrature.
 # The raw formula for our pair is `(1.0 / 1.0) * BetaPrime(3.0, 2.0)`: both scales are 1.0, so the `θₓ / θᵧ` prefix is exactly 1.
 # Forcing the [`NumericSolver`](@ref) on the same pair exercises the quadrature path, which we overlay on the closed form.
 

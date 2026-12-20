@@ -1,11 +1,8 @@
-# PACKAGE-OWNED — scaffold writes this once and never overwrites it.
-# The test environment. Seeded with the deps the shared QA helpers and AD
-# harness need; add the package's own test-only deps here. EpiAwarePackageTools
-# supplies the helpers, depended on as a registered release (`[compat]` below).
 [deps]
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 BenchmarkTools = "6e4b80f9-dd63-53aa-95a3-0cdb28fa8baf"
+ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
 DifferentiationInterfaceTest = "a82114a7-5aa3-49a8-9643-716bb13727a3"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
@@ -23,11 +20,12 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 TestItemRunner = "f8b46487-2199-4994-9208-9a1283c18c0a"
 TestItems = "1c621080-faea-4a02-84b6-bbd5e436b8fe"
-ConvolvedDistributions = "f5b942c9-bc5b-4664-8486-7f531bb06742"
 
-# Bounded compat for the seeded QA + AD deps (mirrors CensoredDistributions.jl).
-# The package under test is pinned by `[sources]`, so it carries no compat
-# entry. Add a bound for each test-only dep you add.
+[sources]
+ConvolvedDistributions = {path = ".."}
+EpiAwareADTools = {rev = "f5f2d60cdcf01d05bddbdebe5f741ecfd516a92a", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
+EpiAwarePackageTools = {rev = "8239f3dac187e81d4af5e2372b773ef996be437d", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+
 [compat]
 ADTypes = "1"
 Aqua = "0.8"
@@ -49,8 +47,3 @@ Statistics = "1"
 Test = "1"
 TestItemRunner = "1.3"
 TestItems = "1"
-
-[sources]
-ConvolvedDistributions = {path = ".."}
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "2377058e5f8c75c0c236a1ad6f75394045afacfd"}
-EpiAwarePackageTools = {url = "https://github.com/EpiAware/EpiAwarePackageTools.jl", rev = "f33496cca5ab44fe8cfd61a3d671889f4625d115"}
