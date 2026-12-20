@@ -254,7 +254,34 @@ end
     q0 = cdf_bracket_quantile(Uniform(1.0, 3.0), 0.0; tail = :upper)
     @test q0 ≈ 1.0 atol = 1.0e-9
     @test_throws DomainError cdf_bracket_quantile(Normal(), 1.5; tail = :upper)
+    @test_throws DomainError cdf_bracket_quantile(
+        Normal(), 0.5; tail = :logccdf
+    )
+
+    # A target of one is the upper end of the support, not a bracket artefact.
+    for tail in (:lower, :upper)
+        @test cdf_bracket_quantile(Normal(), 1.0; tail) == Inf
+        @test cdf_bracket_quantile(Uniform(1.0, 3.0), 1.0; tail) == 3.0
+    end
+    @test cdf_bracket_quantile(Normal(), -Inf; tail = :logccdf) == Inf
     @test_throws ArgumentError cdf_bracket_quantile(
         Normal(), 0.5; tail = :middle
     )
+end
+
+@testitem "cdf_bracket_quantile resolves a deep-tail log survival" begin
+    using Distributions
+    using ConvolvedDistributions: cdf_bracket_quantile
+
+    # Survival `exp(-100)` is far below where `-expm1(lp)` rounds to one.
+    q = cdf_bracket_quantile(Exponential(1.0), -100.0; tail = :logccdf)
+    @test q ≈ 100.0 rtol = 1.0e-10
+
+    q = cdf_bracket_quantile(Normal(), -100.0; tail = :logccdf)
+    @test q ≈ invlogccdf(Normal(), -100.0) atol = 1.0e-8
+
+    # It agrees with the probability form where both resolve.
+    p = 0.99
+    @test cdf_bracket_quantile(Gamma(2.0, 1.5), log1p(-p); tail = :logccdf) ≈
+        cdf_bracket_quantile(Gamma(2.0, 1.5), p; tail = :upper) atol = 1.0e-8
 end
