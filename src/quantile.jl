@@ -38,9 +38,10 @@ solve stop early.
   returns a value for a `NaN` target.
 - `solver`: The Optim.jl solver passed to `solve`. Defaults to
   `NelderMead()`.
-- `solve_kwargs...`: Passed through to `solve`, merged over the defaults
-  `reltol = 1e-8`, `abstol = 1e-8`, `maxiters = 10000` (explicit values
-  win).
+- `atol`, `rtol`: The absolute and relative tolerances of the solve, both
+  `1e-8` by default; Optimization.jl's `abstol` and `reltol`.
+- `maxiters`: The iteration limit of the solve, `10000` by default.
+- `solve_kwargs...`: Any further keywords, passed through to `solve`.
 
 # Returns
 - The quantile `q` such that `cdf(d, q) ≈ p`, after `postprocess`.
@@ -54,7 +55,7 @@ using ConvolvedDistributions, Distributions
 using Optimization, OptimizationOptimJL
 
 d = Normal(0.0, 1.0)
-ConvolvedDistributions.quantile_by_optimization(d, 0.5, [0.0])
+ConvolvedDistributions.quantile_by_optimisation(d, 0.5, [0.0])
 
 # output
 
@@ -63,7 +64,7 @@ ConvolvedDistributions.quantile_by_optimization(d, 0.5, [0.0])
 
 See also: [`cdf`](@ref)
 "
-function quantile_by_optimization end
+function quantile_by_optimisation end
 
 # Declared here so the name is public and documented from the core
 # package; default methods for Convolved/Difference/Product/Ratio sit
@@ -72,7 +73,7 @@ function quantile_by_optimization end
 @doc "
 
 Called as `quantile_initial_guess(d, p)`, gives the `initial_guess` for
-[`quantile_by_optimization`](@ref)'s Nelder-Mead solve, as a length-1
+[`quantile_by_optimisation`](@ref)'s Nelder-Mead solve, as a length-1
 vector.
 
 Each of `Convolved`, `Difference`, `Product`, and `Ratio` ships a default
@@ -97,12 +98,12 @@ ConvolvedDistributions.quantile_initial_guess(
 ConvolvedDistributions.quantile_initial_guess(d, 0.3)
 ```
 
-See also: [`quantile_by_optimization`](@ref)
+See also: [`quantile_by_optimisation`](@ref)
 "
 function quantile_initial_guess end
 
 # Rounds a continuous Normal-approximation guess onto the integer lattice
-# when `d` is integer-lattice discrete. `quantile_by_optimization`'s
+# when `d` is integer-lattice discrete. `quantile_by_optimisation`'s
 # objective penalises any evaluation point outside `insupport(d, ·)`
 # steeply (`1e10 + q_val^2`, growing away from zero) to guide Nelder-Mead
 # back inside the support; for an integer-lattice `d` a non-integer point
@@ -116,13 +117,13 @@ _discrete_guess(::Distributions.DiscreteUnivariateDistribution, guess::Real) =
 _discrete_guess(::UnivariateDistribution, guess::Real) = guess
 
 # `quantile_initial_guess(d, p)` is a call argument, evaluated before
-# `quantile_by_optimization`'s body -- so its own `p`-range check never
+# `quantile_by_optimisation`'s body -- so its own `p`-range check never
 # gets a chance to run first. Each `quantile_initial_guess` method builds
 # its guess from a component's own `quantile(comp, p)` (or `1 - p`),
 # which throws its own family-specific error for an out-of-range or `NaN`
 # `p` (e.g. a bare `DomainError` from deep inside `Gamma`'s quantile), so
 # each needs this same guard to surface the clean `ArgumentError` instead.
-# Shared with `quantile_by_optimization`'s own check (the
+# Shared with `quantile_by_optimisation`'s own check (the
 # `ConvolvedDistributionsOptimizationExt` extension), so the condition and
 # message live in one place.
 function _validate_quantile_p(p::Real; check_nan::Bool = true)

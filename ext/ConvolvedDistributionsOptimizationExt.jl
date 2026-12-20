@@ -1,13 +1,13 @@
 module ConvolvedDistributionsOptimizationExt
 
-# Optional Nelder-Mead inverse-CDF: `quantile_by_optimization`, for a
+# Optional Nelder-Mead inverse-CDF: `quantile_by_optimisation`, for a
 # distribution the core package cannot invert itself.
 #
 # A continuous `Convolved`, `Difference`, `Product`, `Ratio` or `Compound`
 # is inverted in core by a bracketed solve on its `cdf`
 # (`_quantile_by_bracket`), which needs no solver package. This extension
 # keeps the Nelder-Mead solve for an integer-lattice fold whose exact lattice
-# scan is unreachable, and for callers of `quantile_by_optimization` on their
+# scan is unreachable, and for callers of `quantile_by_optimisation` on their
 # own distribution. The solver stack (Optimization.jl + OptimizationOptimJL.jl)
 # is a weak dependency.
 # Ported from CensoredDistributions `src/utils/quantile_optimization.jl`.
@@ -18,7 +18,7 @@ module ConvolvedDistributionsOptimizationExt
 
 using ConvolvedDistributions: Convolved, Difference, Product, Ratio, Compound,
     _validate_quantile_p
-import ConvolvedDistributions: quantile_by_optimization, quantile_initial_guess,
+import ConvolvedDistributions: quantile_by_optimisation, quantile_initial_guess,
     _lattice_numeric_quantile
 using Distributions: UnivariateDistribution, cdf, insupport
 using Optimization: OptimizationFunction, OptimizationProblem, solve,
@@ -37,11 +37,12 @@ end
 # Minimises the squared log-odds residual, not the plain squared residual
 # on `cdf`, because the latter is nearly flat in `q` in the far tails and
 # the solve stopped early there.
-function quantile_by_optimization(
+function quantile_by_optimisation(
         d::UnivariateDistribution, p::Real,
         initial_guess::AbstractVector{<:Real};
         postprocess = identity, check_nan::Bool = true,
-        solver = NelderMead(), solve_kwargs...
+        solver = NelderMead(), atol::Real = 1.0e-8, rtol::Real = 1.0e-8,
+        maxiters::Integer = 10000, solve_kwargs...
     )
     _validate_quantile_p(p; check_nan)
 
@@ -77,9 +78,9 @@ function quantile_by_optimization(
     optfun = OptimizationFunction(objective)
     prob = OptimizationProblem(optfun, initial_guess, nothing)
 
-    default_solve_kwargs =
-        (; reltol = 1.0e-8, abstol = 1.0e-8, maxiters = 10000)
-    sol = solve(prob, solver; merge(default_solve_kwargs, solve_kwargs)...)
+    sol = solve(
+        prob, solver; abstol = atol, reltol = rtol, maxiters, solve_kwargs...
+    )
 
     if sol.retcode == ReturnCode.Success || sol.retcode == ReturnCode.Default
         return postprocess(sol.u[1])
@@ -92,7 +93,7 @@ end
 function _lattice_numeric_quantile(
         d::Union{Convolved, Difference, Product, Ratio, Compound}, p::Real
     )
-    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
+    return quantile_by_optimisation(d, p, quantile_initial_guess(d, p))
 end
 
 end # module

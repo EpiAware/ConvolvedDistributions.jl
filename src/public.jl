@@ -98,7 +98,7 @@ public pgf
 # starting point: default methods live with each type in the core
 # package, so a downstream package can override the guess without
 # forking the solve itself.
-public quantile_by_optimization, quantile_initial_guess
+public quantile_by_optimisation, quantile_initial_guess
 
 # Quantile of a duck-typed component by bracketing and bisecting its `cdf`.
 public cdf_bracket_quantile
