@@ -67,17 +67,41 @@ function uniform_window_cdf(
     isinf(h) && return one(T)
     l = max(h - w, dmin)
     F_h = cdf_ad_safe(component, h)
-    M_h = _partial_expectation_at(partial_expectation, h, F_h)
-    val = if l > dmin
+    val = if l > dmin && _narrow_window(h, w)
+        _window_mean(u -> cdf_ad_safe(component, u), l, h)
+    elseif l > dmin
         F_l = cdf_ad_safe(component, l)
         _uniform_window_ibp(
             h, l, F_h, F_l,
-            M_h, _partial_expectation_at(partial_expectation, l, F_l), w
+            _partial_expectation_at(partial_expectation, h, F_h),
+            _partial_expectation_at(partial_expectation, l, F_l), w
         )
     else
-        (h * F_h - M_h) / w
+        _uw_clipped_mass(partial_expectation, h, F_h, w)
     end
     return convert(T, clamp(val, zero(val), one(val)))::T
+end
+
+# A window much narrower than the delay it sits on: the integration by parts
+# subtracts two terms of size `h F(h)` to leave `w F`, so the rounding error
+# of the difference grows like `h / w`. The mean of `F` over the window is the
+# same quantity, and a short Gauss-Legendre rule gives it with no
+# cancellation. The ratio is the one primarycensored switches at.
+const _NARROW_WINDOW_RATIO = 1.0e6
+const _NARROW_WINDOW_GL = _GL(8)
+
+@inline _narrow_window(h, w) = primal(h) > _NARROW_WINDOW_RATIO * primal(w)
+
+# Mean of `f` over `[l, h]` by the fixed rule above.
+function _window_mean(f::F, l, h) where {F}
+    mid, half = (l + h) / 2, (h - l) / 2
+    return _gl_reduce(s -> f(mid + half * s), _NARROW_WINDOW_GL) / 2
+end
+
+# `(h F(h) - M(h)) / w` for a window clipped at the support edge, where `M`
+# is the partial expectation: the mass the window puts below `h`.
+@inline function _uw_clipped_mass(pe, h, F_h, w)
+    return (h * F_h - _partial_expectation_at(pe, h, F_h)) / w
 end
 
 @doc "
@@ -150,6 +174,36 @@ end
 # recomputes what it needs.
 @inline _partial_expectation_at(pe, t, F) = pe(t)
 @inline _partial_expectation_at(pe::_GammaPartialExpectation, t, F) = pe(t, F)
+
+# The mass a clipped window puts below `h` for a `Gamma`, `θ E[(y - T)+] / w`
+# with `y = h / θ`. For `y <= 1` it is summed as a series, which keeps the
+# lower tail free of the cancellation between `h F(h)` and `M(h)`:
+# `y^(k+1) / Γ(k+2) * Σ_j (-y)^j / j! * k (k+1) / ((k+j) (k+j+1))`.
+const _GAMMA_LOWER_TERMS = 20
+
+function _gamma_lower_series(k, y)
+    term = one(y)
+    acc = one(y)
+    for j in 1:_GAMMA_LOWER_TERMS
+        term *= -y / j
+        acc += term * (k / (k + j)) * ((k + 1) / (k + j + 1))
+    end
+    return acc
+end
+
+function _gamma_lower_logmass(g::_GammaPartialExpectation, h, w)
+    k, θ = shape(g.component), scale(g.component)
+    y = h / θ
+    return log(θ) + (k + 1) * log(y) - SpecialFunctions.loggamma(k + 2) +
+        log(_gamma_lower_series(k, y)) - log(w)
+end
+
+@inline function _uw_clipped_mass(g::_GammaPartialExpectation, h, F_h, w)
+    if primal(h) / primal(scale(g.component)) <= 1
+        return exp(_gamma_lower_logmass(g, h, w))
+    end
+    return (h * F_h - g(h, F_h)) / w
+end
 
 # The partial expectation is the mean times the CDF of the
 # parameter-shifted LogNormal(μ + σ², σ).
@@ -807,6 +861,10 @@ function uniform_window_ccdf(
         p = uniform_window_cdf(component, window, x, partial_expectation)
         return convert(T, one(p) - p)::T
     end
+    if _narrow_window(h, w)
+        val = _window_mean(u -> _survival(component, u), l, h)
+        return convert(T, clamp(val, zero(val), one(val)))::T
+    end
     S_h = _survival(component, h)
     S_l = _survival(component, l)
     val = (
@@ -825,6 +883,38 @@ end
 # same distribution reports.
 @inline _uw_log_prob(p) = p <= 0 ? oftype(float(p), -Inf) : log(p)
 
+_uw_logcdf(component, window, x, pe) =
+    _uw_log_prob(uniform_window_cdf(component, window, x, pe))
+
+# A `Gamma` window mass in the lower tail underflows in linear space long
+# before its log does, so a window clipped at zero is evaluated in log space:
+# by the series of `_gamma_lower_logmass` for `h <= θ`, and otherwise from the
+# log CDFs of the shape-`k` and shape-`k + 1` gammas when the linear value is
+# `0`. This is the same quantity `uniform_window_cdf` returns where that is
+# positive.
+function _uw_logcdf(
+        component::Gamma, window, x, pe::_GammaPartialExpectation
+    )
+    a = minimum(window)
+    w = maximum(window) - a
+    h = x - a
+    T = promote_type(float(typeof(x)), partype(component), partype(window))
+    if !(primal(h) > 0 && primal(h) <= primal(w) && isfinite(primal(h)))
+        return _uw_log_prob(uniform_window_cdf(component, window, x, pe))
+    end
+    if primal(h) / primal(scale(component)) <= 1
+        return convert(T, min(_gamma_lower_logmass(pe, h, w), zero(T)))::T
+    end
+    p = uniform_window_cdf(component, window, x, pe)
+    primal(p) > 0 && return log(p)
+    k, θ = shape(component), scale(component)
+    log_hF = log(h) + logcdf_ad_safe(component, h)
+    log_M = log(k * θ) + logcdf_ad_safe(Gamma(k + 1, θ), h)
+    primal(log_M) < primal(log_hF) || return oftype(float(p), -Inf)
+    out = log_hF + log1p(-exp(log_M - log_hF)) - log(w)
+    return convert(T, min(out, zero(out)))::T
+end
+
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{_WINDOW_FAMILIES, Uniform}, x::Real,
@@ -832,9 +922,7 @@ function convolved_logcdf(
     )
     component, window = components
     base = _uniform_window_base(component)
-    return _uw_log_prob(
-        uniform_window_cdf(base, window, x, partial_expectation(base))
-    )
+    return _uw_logcdf(base, window, x, partial_expectation(base))
 end
 
 function convolved_logcdf(
