@@ -918,16 +918,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
 
     # Truncated components built with `truncated_ad_safe`: an exponential
-    # truncated from zero and a lognormal with no upper bound. Distributions'
-    # `truncated` gives `NaN` ForwardDiff gradients for both.
+    # truncated above and a lognormal with no upper bound. Distributions'
+    # `truncated` gives `NaN` ForwardDiff gradients for a bound at the
+    # support edge. The result type of `truncated_ad_safe` follows its bound
+    # values, so a literal edge bound next to a kept one infers a `Union`
+    # that Enzyme cannot type under coverage. The exponential therefore
+    # passes no lower bound, the same law as a lower bound of zero, and the
+    # lognormal keeps an infinite upper bound, which infers one type.
     _push!(
         "Convolved truncated_ad_safe Exponential+LogNormal cdf",
         (θ, obs) -> sum(
             x -> cdf(
                 convolved(
-                    truncated_ad_safe(
-                        Exponential(θ[1]); lower = 0.0, upper = 6.0
-                    ),
+                    truncated_ad_safe(Exponential(θ[1]); upper = 6.0),
                     truncated_ad_safe(
                         LogNormal(θ[2], 0.4); lower = 0.5, upper = Inf
                     )
