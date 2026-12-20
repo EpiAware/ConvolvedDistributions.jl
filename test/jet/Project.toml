@@ -7,7 +7,7 @@ JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 [sources]
 ConvolvedDistributions = {path = "../.."}
 EpiAwareADTools = {rev = "a9b80cad31f04fcf2cf154e4e4733799dd3ce23a", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
-EpiAwarePackageTools = {rev = "d679a674448c463d57dd80821fd9466c5bdffac6", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+EpiAwarePackageTools = {rev = "20f02cce20ea1e0e17d9a14b3df576142a8e883e", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 
 [compat]
 EpiAwareADTools = "0.2.5"
