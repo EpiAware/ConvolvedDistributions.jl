@@ -15,10 +15,10 @@ function _support_bound(f, dist, default)
 end
 
 @doc raw"""
-    cdf_bracket_quantile(dist, p; maxexpand = 1024, niter = 60)
+    cdf_bracket_quantile(dist, p; tail = :lower, maxexpand = 1024, niter = 60)
 
 Quantile of `dist` at probability `p`, found by bracketing and bisecting its
-`cdf`.
+`cdf`, or its `logccdf` with `tail = :upper`.
 
 Use this for a duck-typed component that exposes `cdf` (and, optionally,
 `minimum` and `maximum`) but no `quantile`.
@@ -43,6 +43,10 @@ direct `Roots.jl` dependency.
 - `p`: target probability in `[0, 1]`.
 
 # Keyword arguments
+- `tail`: `:lower` (the default) brackets the `cdf` against `p`. `:upper`
+  brackets the `logccdf` against `log1p(-p)`, which keeps a quantile in the
+  upper tail accurate where `1 - cdf` would round to zero; `dist` then needs a
+  `logccdf` method.
 - `maxexpand`: maximum number of outward doublings, default `1024`.
 - `niter`: number of bisection halvings, default `60`.
 
@@ -57,15 +61,40 @@ q ≈ quantile(Gamma(2.0, 1.5), 0.5)
 
 true
 ```
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# A quantile far in the upper tail, where `cdf` is within rounding of one.
+p = 1 - 1.0e-12
+q = ConvolvedDistributions.cdf_bracket_quantile(
+    Exponential(1.0), p; tail = :upper
+)
+isapprox(q, -log1p(-p); rtol = 1.0e-10)
+
+# output
+
+true
+```
 """
 function cdf_bracket_quantile(
-        dist, p::Real; maxexpand::Int = 1024, niter::Int = 60
+        dist, p::Real; tail::Symbol = :lower, maxexpand::Int = 1024,
+        niter::Int = 60
     )
     zero(p) <= p <= one(p) ||
         throw(DomainError(p, "`p` must lie in [0, 1]."))
+    tail in (:lower, :upper) ||
+        throw(ArgumentError("`tail` must be :lower or :upper, got :$tail."))
     lo = _support_bound(minimum, dist, -Inf)
     hi = _support_bound(maximum, dist, Inf)
-    F(x) = float(primal(cdf(dist, x)))
+    # `F` is increasing and `target` is where it crosses at the quantile.
+    if tail === :lower
+        F = x -> float(primal(cdf(dist, x)))
+        target = float(primal(p))
+    else
+        F = x -> -float(primal(logccdf(dist, x)))
+        target = -log1p(-float(primal(p)))
+    end
     if isfinite(lo) && isfinite(hi)
         a, b = lo, hi
     else
@@ -75,13 +104,13 @@ function cdf_bracket_quantile(
         elseif isfinite(hi)
             -1.0
         else
-            F(anchor) < p ? 1.0 : -1.0
+            F(anchor) < target ? 1.0 : -1.0
         end
         step = 1.0
         prev = anchor
         x = anchor + dir * step
         for _ in 1:maxexpand
-            (dir > 0 ? F(x) >= p : F(x) <= p) && break
+            (dir > 0 ? F(x) >= target : F(x) <= target) && break
             prev = x
             step *= 2
             x = anchor + dir * step
@@ -90,7 +119,7 @@ function cdf_bracket_quantile(
     end
     for _ in 1:niter
         mid = (a + b) / 2
-        if F(mid) < p
+        if F(mid) < target
             a = mid
         else
             b = mid

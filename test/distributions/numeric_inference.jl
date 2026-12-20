@@ -233,3 +233,28 @@ end
     @test isfinite(g)
     @test g ≈ (f(1.5 + 1.0e-6) - f(1.5 - 1.0e-6)) / 2.0e-6 rtol = 1.0e-4
 end
+
+@testitem "cdf_bracket_quantile upper tail uses the log survival function" begin
+    using Distributions
+    using ConvolvedDistributions: cdf_bracket_quantile
+
+    for d in (Normal(1.0, 2.0), Gamma(2.0, 1.5), LogNormal(0.2, 0.7))
+        for p in (0.1, 0.5, 0.9, 0.999)
+            q = cdf_bracket_quantile(d, p; tail = :upper)
+            @test q ≈ quantile(d, p) atol = 1.0e-8
+        end
+    end
+
+    # Where `cdf` is within rounding of one, only the log survival function
+    # resolves the quantile: the Exponential quantile is `-log1p(-p)`.
+    p = 1 - 1.0e-12
+    q = cdf_bracket_quantile(Exponential(1.0), p; tail = :upper)
+    @test q ≈ -log1p(-p) rtol = 1.0e-10
+
+    q0 = cdf_bracket_quantile(Uniform(1.0, 3.0), 0.0; tail = :upper)
+    @test q0 ≈ 1.0 atol = 1.0e-9
+    @test_throws DomainError cdf_bracket_quantile(Normal(), 1.5; tail = :upper)
+    @test_throws ArgumentError cdf_bracket_quantile(
+        Normal(), 0.5; tail = :middle
+    )
+end

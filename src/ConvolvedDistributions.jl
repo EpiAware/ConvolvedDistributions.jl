@@ -183,7 +183,7 @@ include("quantile.jl")
 # above. Everything else -- the numeric `Convolved` fallback, and
 # `Difference`/`Product` `quantile` entirely -- lives in the
 # ConvolvedDistributionsOptimizationExt extension, built on
-# `quantile_by_optimization` above.
+# `quantile_by_optimisation` above.
 
 # Interface-contract verifiers, shipped so downstream family members can
 # self-verify (mirrors CensoredDistributions.TestUtils).
