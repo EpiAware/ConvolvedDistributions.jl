@@ -23,10 +23,10 @@ __precompile__(false)
 
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
-    tilted_window_cdf, tilted_window_pdf
+    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
-    DiscreteNonParametric, Exponential, Gamma, Geometric, LogNormal,
-    NegativeBinomial, Normal, Poisson,
+    DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
+    LogNormal, NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
@@ -407,6 +407,66 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             xs
         ),
         [2.0, 1.5, 0.0], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved tilted_window_cdf Weibull series",
+        (θ, xs) -> sum(
+            x -> tilted_window_cdf(
+                Weibull(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [1.5, 2.0, 0.25], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved tilted_window_ccdf Weibull series",
+        (θ, xs) -> sum(
+            x -> tilted_window_ccdf(
+                Weibull(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [1.5, 2.0, -0.3], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved tilted_window_cdf LogNormal series",
+        (θ, xs) -> sum(
+            x -> tilted_window_cdf(
+                LogNormal(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [0.5, 0.6, -0.3], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved tilted_window_pdf LogNormal series",
+        (θ, xs) -> sum(
+            x -> tilted_window_pdf(
+                LogNormal(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [0.5, 0.6, 0.25], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved tilted_window_ccdf LogLogistic series",
+        (θ, xs) -> sum(
+            x -> tilted_window_ccdf(
+                LogLogistic(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [2.0, 3.0, 0.25], (Constant(cdf_obs),)
+    )
+    _push!(
+        "Convolved tilted_window_pdf LogLogistic series",
+        (θ, xs) -> sum(
+            x -> tilted_window_pdf(
+                LogLogistic(θ[1], θ[2]), 0.0, 2.0, θ[3], x
+            ),
+            xs
+        ),
+        [2.0, 3.0, -0.3], (Constant(cdf_obs),)
     )
     si_obs = [1.5, 4.0, 7.5]
     _push!(
