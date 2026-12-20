@@ -1,4 +1,4 @@
-# ConvolvedDistributions <img src="docs/src/assets/logo.svg" width="150" alt="ConvolvedDistributions logo" align="right">
+# ConvolvedDistributions <picture><source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/logo-dark.svg"><img src="docs/src/assets/logo.svg" width="150" alt="ConvolvedDistributions logo" align="right"></picture>
 
 <!-- badges:start -->
 | **Documentation** | **Build Status** | **Code Quality** | **License & DOI** | **Downloads** |
