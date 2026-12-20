@@ -32,7 +32,6 @@ if @isdefined(JET_REPORT_FILTER)
     println("JET: no reports survived the configured filter")
 else
     JET.test_package(
-        ConvolvedDistributions;
-        target_modules = (ConvolvedDistributions,)
+        ConvolvedDistributions; target_modules = (ConvolvedDistributions,)
     )
 end
