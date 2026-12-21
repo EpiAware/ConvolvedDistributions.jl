@@ -60,12 +60,13 @@ end
 
 @testitem "Integrals.jl solvers return a concrete type that AD can infer" begin
     using Distributions, ForwardDiff
+    using ConvolvedDistributions: integrate
     using Integrals: QuadGKJL, HCubatureJL
 
     f(u) = exp(-u^2)
     for solver in (QuadGKJL(), HCubatureJL())
-        @test @inferred(ConvolvedDistributions.integrate(solver, f, 0.0, 1.5)) isa
-            Float64
+        value = @inferred integrate(solver, f, 0.0, 1.5)
+        @test value isa Float64
     end
 
     # The same holds for a convolution built on the solver, with a dual
