@@ -111,8 +111,8 @@ struct Difference{
             x::X, y::Y;
             method::AbstractSolverMethod = AnalyticalSolver()
         ) where {X, Y}
-        _check_component(x)
-        _check_component(y)
+        _check_component(x, "difference")
+        _check_component(y, "difference")
         S = _components_support((x, y))
         return new{X, Y, typeof(method), S}(x, y, method)
     end

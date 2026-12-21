@@ -4,7 +4,8 @@ using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _panel_nodes,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
-    _check_parameter_support, _check_law_methods, _quantile_by_bracket
+    _check_parameter_support, _check_law_methods, _check_component,
+    _quantile_by_bracket
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -37,6 +38,7 @@ EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
 # returns `nothing`.
 EnzymeRules.inactive(::typeof(_check_parameter_support), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_law_methods), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_component), args...) = nothing
 
 # The numeric quantile is found on primal values and carries no gradient.
 EnzymeRules.inactive(::typeof(_quantile_by_bracket), args...) = nothing

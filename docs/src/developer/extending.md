@@ -190,7 +190,8 @@ A downstream author can then use their own `Uniform`-ish type as a component of 
 A duck-typed component has no registered closed form, so it always evaluates through numeric quadrature rather than an analytic fast path.
 It may sit in any position, including the integration slot ("last"), where the CDF quantities route through it.
 
-Construction deliberately checks **no method list**.
+Construction checks **no method list** beyond a density.
+A value with neither `pdf` nor `logpdf` (a `String`, a `Tuple`, a bare struct) is not a law, and construction throws an `ArgumentError` naming the missing method.
 Which methods a component needs depends on where it sits and which quantity is asked for.
 A fixed list would be too strict, because it rejects a type that dispatches through a supertype or gains the method later, and too incomplete.
 A missing method instead fails on the call itself, naming what to define.
@@ -201,6 +202,8 @@ The optional methods warn by default and fail under `strict = true`.
 See `?TestUtils.test_component_interface` for the full per-tier method list.
 
 For a discrete leaf on an integer lattice, defining `Base.eltype` as an `Integer` type is essential: `convolved` reads support from `eltype` alone, so Base's `Any` fallback quietly routes it to quadrature instead of the exact discrete fold.
+A duck-typed discrete leaf can only be combined with other integer-lattice leaves.
+Beside a continuous leaf it would be integrated as a density, so the constructor throws an `ArgumentError` instead of returning a wrong number.
 
 One check the verifier does NOT make is the atom at zero of a discrete denominator.
 A discrete leaf used as a [`ratio`](@ref) *denominator* must also define `Distributions.insupport` for the construction-time atom-at-zero check to apply.
