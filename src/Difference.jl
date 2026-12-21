@@ -336,9 +336,10 @@ end
 function _difference_window(d::Difference)
     ymin = minimum(d.y)
     ymax = maximum(d.y)
-    lo = isfinite(ymin) ? float(ymin) : _window_quantile(d.y, _CONVOLVED_TAIL)
+    lo = isfinite(ymin) ? float(ymin) :
+        Float64(_window_quantile(d.y, _CONVOLVED_TAIL))
     hi = isfinite(ymax) ? float(ymax) :
-        _window_quantile(d.y, 1 - _CONVOLVED_TAIL)
+        Float64(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
     return lo, hi
 end
 
