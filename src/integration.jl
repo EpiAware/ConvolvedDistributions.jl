@@ -18,11 +18,13 @@ flow and the accumulator type being seeded from the integrand make this
 the AD-safe default: every supported AD backend can differentiate through
 it, unlike adaptive schemes whose node count depends on integrand values.
 
-The node count is part of the type, `GaussLegendre{n}`, and the reference nodes
-and weights are a compile-time constant of it, not stored in the solver.
-A solver held inside a law that an AD backend differentiates is therefore one
-`Bool` of plain data, and the differentiated hot path is a pure weighted sum
-with no shared mutable state.
+The node count is part of the type, `GaussLegendre{n, D}`, and the reference
+nodes and weights are a compile-time constant of it, not stored in the solver.
+`D` marks the default payload an argument-free solver holds (see
+[`is_default_payload`](@ref)).
+A solver held inside a law that an AD backend differentiates is therefore
+empty, and the differentiated hot path is a pure weighted sum with no shared
+mutable state.
 
 `n = 64` is accurate to about `1e-13` on the smooth, density-weighted
 integrands used in this package. This is the core default and needs no
@@ -52,10 +54,7 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 - [`gl_integrate`](@ref): The underlying quadrature reduction.
 - [`integrate`](@ref): The pluggable entry point dispatching on a solver.
 "
-struct GaussLegendre{N}
-    "Whether this is the default payload an argument-free solver holds."
-    default::Bool
-end
+struct GaussLegendre{N, D} end
 
 # Fixed Gauss-Legendre rule carrying its own reference nodes/weights on
 # `[-1, 1]`. Holding the nodes/weights directly, as tuples, (and calling the
@@ -130,34 +129,37 @@ end
 # types (analytic/numeric quadrature fallback).
 const _DEFAULT_NODES = 64
 
-# The node count is part of the type, `GaussLegendre{N}`, and the nodes and
+# The node count is part of the type, `GaussLegendre{N, D}`, and the nodes and
 # weights are not stored in the solver. `_rule` returns them as a constant
 # built once per `N` when the method is compiled, so a solver
-# held inside a law that an AD backend differentiates is one `Bool` of plain
-# data: no pointer to constant memory, and no kilobyte-sized array copied
-# into the differentiated struct. `gausslegendre` returns plain `Float64`s
+# held inside a law that an AD backend differentiates is empty: no pointer to
+# constant memory, and no kilobyte-sized array copied into the differentiated
+# struct. `gausslegendre` returns plain `Float64`s
 # independent of any AD inputs.
 @generated function _rule(::GaussLegendre{N}) where {N}
     return QuoteNode(_GL(N))
 end
 
 # `solver.n` is the node count carried by the type.
-function Base.getproperty(gl::GaussLegendre{N}, s::Symbol) where {N}
-    return s === :n ? N : getfield(gl, s)
+function Base.getproperty(::GaussLegendre{N, D}, s::Symbol) where {N, D}
+    s === :n && return N
+    s === :default && return D
+    throw(ErrorException("type GaussLegendre has no field $s"))
 end
 Base.propertynames(::GaussLegendre) = (:n, :default)
 
 # `GaussLegendre(; n)` is type-unstable in `n`, as the type carries it; it runs
 # once, when a solver is built, and every integration specialises on the type.
-GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre{n}(false)
+GaussLegendre(; n::Int = _DEFAULT_NODES) = GaussLegendre{n, false}()
 
 # The payload the argument-free solver constructors hold: the same 64-node rule
 # an explicit `GaussLegendre(; n = 64)` builds, marked as the default.
-_default_gl_payload() = GaussLegendre{_DEFAULT_NODES}(true)
+_default_gl_payload() = GaussLegendre{_DEFAULT_NODES, true}()
 
 # Two solvers are equal when they integrate the same way, whether or not one was
 # marked as the default, so an explicit `GaussLegendre(; n = 64)` still takes
-# the native numeric path; `is_default_payload` is what tells them apart.
+# the native numeric path; `is_default_payload` is what tells them apart. The
+# marker is a type parameter, so that answer is known at compile time.
 Base.:(==)(::GaussLegendre{N}, ::GaussLegendre{M}) where {N, M} = N == M
 Base.hash(::GaussLegendre{N}, h::UInt) where {N} = hash(N, h)
 
@@ -194,7 +196,8 @@ explicit = ConvolvedDistributions.GaussLegendre(; n = 64)
 (true, false, true)
 ```
 "
-is_default_payload(solver) = solver isa GaussLegendre && solver.default
+is_default_payload(::GaussLegendre{N, D}) where {N, D} = D
+is_default_payload(::Any) = false
 
 # Show a Gauss-Legendre solver as its type and node count, never its node and
 # weight arrays, so a distribution holding a solver prints compactly.

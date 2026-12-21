@@ -199,18 +199,18 @@ end
     end
 end
 
-@testitem "GaussLegendre is one Bool of plain data with a constant rule" begin
+@testitem "GaussLegendre is empty plain data with a constant rule" begin
     using ConvolvedDistributions: GaussLegendre, integrate, _rule
     using Distributions
 
     # The node count is in the type and the rule is a constant of it, so a
-    # solver held in a law that an AD backend differentiates is plain data.
+    # solver held in a law that an AD backend differentiates holds no data.
     for n in (4, 8, 16, 64, 192)
         solver = GaussLegendre(; n)
         @test solver isa GaussLegendre{n}
         @test solver.n == n
         @test isbitstype(typeof(solver))
-        @test sizeof(solver) == 1
+        @test sizeof(solver) == 0
         @test length(_rule(solver).nodes) == n
         @test length(_rule(solver).weights) == n
         @test integrate(solver, x -> x^3, 0.0, 2.0) ≈ 4.0 atol = 1.0e-12
