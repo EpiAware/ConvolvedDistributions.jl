@@ -401,12 +401,14 @@ end
 # narrowing against X (not just Y) is what keeps the far-tail CDF/PDF
 # accurate (§4.2 of the design note; the central numerical difference
 # from `Product`).
-function _ratio_x_window(d::Ratio)
+# `T` is the window type, as in `_difference_window`.
+function _ratio_x_window(d::Ratio, ::Type{T} = Float64) where {T}
     xmin = minimum(d.x)
     xmax = maximum(d.x)
-    lo = isfinite(xmin) ? xmin : Float64(_window_quantile(d.x, _CONVOLVED_TAIL))
-    hi = isfinite(xmax) ? xmax :
-        Float64(_window_quantile(d.x, 1 - _CONVOLVED_TAIL))
+    lo = isfinite(xmin) ? _narrow(T, xmin) :
+        T(_window_quantile(d.x, _CONVOLVED_TAIL))
+    hi = isfinite(xmax) ? _narrow(T, xmax) :
+        T(_window_quantile(d.x, 1 - _CONVOLVED_TAIL))
     return lo, hi
 end
 
@@ -415,12 +417,13 @@ end
 # `_product_mass_window` a zero endpoint is NOT nudged: the `|y|` factor
 # in the density (and the boundedness of F_X/ccdf_X in the CDF) leaves
 # the integrand bounded there, so there is no singularity to avoid.
-function _ratio_y_branches(d::Ratio)
+function _ratio_y_branches(d::Ratio, ::Type{T} = Float64) where {T}
     ymin = minimum(d.y)
     ymax = maximum(d.y)
-    lo = isfinite(ymin) ? ymin : Float64(_window_quantile(d.y, _CONVOLVED_TAIL))
-    hi = isfinite(ymax) ? ymax :
-        Float64(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
+    lo = isfinite(ymin) ? _narrow(T, ymin) :
+        T(_window_quantile(d.y, _CONVOLVED_TAIL))
+    hi = isfinite(ymax) ? _narrow(T, ymax) :
+        T(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
     neg = (lo, _min2(hi, zero(hi)))
     pos = (_max2(lo, zero(lo)), hi)
     return neg, pos
@@ -500,8 +503,9 @@ end
 function _ratio_numeric_pdf_impl(d::Ratio, z::Real)
     isnan(z) && return convert(_quad_float(typeof(z)), NaN)
     (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
-    xlo, xhi = _ratio_x_window(d)
-    neg, pos = _ratio_y_branches(d)
+    T = _small_float(_quad_eltype(d, z))
+    xlo, xhi = _ratio_x_window(d, T)
+    neg, pos = _ratio_y_branches(d, T)
     integrand = y -> abs(y) * pdf_ad_safe(d.x, z * y) *
         pdf_ad_safe(d.y, y)
     nl, nu = _ratio_pdf_window(neg[1], neg[2], z, xlo, xhi)
@@ -529,7 +533,7 @@ function _ratio_branch_cdf(d::Ratio, is_pos::Bool, a, b, z::Real, xlo, xhi)
     # A defective numerator saturates its kernel at its occurrence
     # probability `occ_x`, not one; the `y < 0` kernel is `ccdf_X` minus the
     # non-occurrence mass `1 - occ_x` (the event `X >= z y` needs `X` to occur).
-    occ_x = occurrence_probability(d.x)
+    occ_x = _occ_as(T, occurrence_probability(d.x))
     sat = sat_hi > sat_lo ?
         occ_x * (cdf_ad_safe(d.y, sat_hi) - cdf_ad_safe(d.y, sat_lo)) : zero(T)
 
@@ -566,11 +570,13 @@ function _ratio_numeric_cdf_impl(d::Ratio, z::Real)
     z >= maximum(d) &&
         return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
 
-    neg, pos = _ratio_y_branches(d)
+    T = _small_float(_quad_eltype(d, z))
+    neg, pos = _ratio_y_branches(d, T)
 
     if iszero(z)
         fx0 = cdf_ad_safe(d.x, zero(z))
-        gx0 = ccdf_ad_safe(d.x, zero(z)) - (1 - occurrence_probability(d.x))
+        occ_x0 = _occ_as(typeof(fx0), occurrence_probability(d.x))
+        gx0 = ccdf_ad_safe(d.x, zero(z)) - (1 - occ_x0)
         pos_mass = pos[2] > pos[1] ?
             cdf_ad_safe(d.y, pos[2]) - cdf_ad_safe(d.y, pos[1]) :
             zero(fx0)
@@ -584,7 +590,7 @@ function _ratio_numeric_cdf_impl(d::Ratio, z::Real)
         return clamp(result, zero(result), one(result))
     end
 
-    xlo, xhi = _ratio_x_window(d)
+    xlo, xhi = _ratio_x_window(d, T)
     result = _ratio_branch_cdf(d, true, pos[1], pos[2], z, xlo, xhi) +
         _ratio_branch_cdf(d, false, neg[1], neg[2], z, xlo, xhi)
     return clamp(result, zero(result), one(result))
