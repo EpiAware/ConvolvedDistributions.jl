@@ -369,6 +369,14 @@ EpiAwareADTools.safe_partype(d::Union{Difference, Product, Ratio}) =
 EpiAwareADTools.safe_partype(d::Compound) =
     promote_type(safe_partype(d.count), safe_partype(d.summand))
 
+# `Distributions.partype` of a combination is the promotion of its components'
+# parameter types, so a component with `Dual` or tracked parameters gives a
+# `Dual` or tracked answer. Without these the fallback reads `params`, which
+# holds no number, and answers `Float64`, which then fails to hold a `Dual`.
+Distributions.partype(d::Convolved) = safe_partype(d)
+Distributions.partype(d::Union{Difference, Product, Ratio}) = safe_partype(d)
+Distributions.partype(d::Compound) = safe_partype(d)
+
 function _fourier_coeffs(d, n::Int, ::Type{Tw}) where {Tw <: AbstractFloat}
     a, b = _fourier_bounds(d)
     L = b - a
