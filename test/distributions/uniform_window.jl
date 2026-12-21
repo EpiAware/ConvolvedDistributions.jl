@@ -1074,3 +1074,57 @@ end
         @test ccdf(d, x) ≈ ccdf_mean rtol = 1.0e-12
     end
 end
+
+@testitem "Vector uniform_window_cdf and ccdf match the scalar methods" begin
+    using Distributions
+    const CD = ConvolvedDistributions
+
+    # A regular grid spaced by the window width shares the component CDF
+    # between adjacent windows; the other grids cover points below the
+    # support, at infinity, repeated, out of order and off the grid.
+    grids = (
+        collect(0.0:1.0:40.0), collect(0.25:0.5:15.0),
+        [-2.0, 0.0, 0.5, 1.0, 1.5, 3.0, 7.0, Inf],
+        [5.0, 3.0, 4.0, 4.0, 1.0e7, 0.2], collect(0.0f0:1.0f0:20.0f0),
+        Float64[],
+    )
+    comps = (
+        Gamma(2.0, 1.5), Gamma(0.7, 3.0), LogNormal(1.5, 0.75),
+        Weibull(1.5, 3.0), Exponential(2.0), Normal(5.0, 2.0),
+    )
+    windows = (Uniform(0.0, 1.0), Uniform(0.0, 0.5), Uniform(-1.0, 2.0))
+    for c in comps, w in windows, xs in grids
+        pe = CD.partial_expectation(c)
+        upe = CD.upper_partial_expectation(c)
+        @test isequal(
+            CD.uniform_window_cdf(c, w, xs),
+            [CD.uniform_window_cdf(c, w, x, pe) for x in xs]
+        )
+        @test isequal(
+            CD.uniform_window_ccdf(c, w, xs),
+            [CD.uniform_window_ccdf(c, w, x, pe, upe) for x in xs]
+        )
+    end
+
+    d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0))
+    xs = collect(0.0:1.0:40.0)
+    @test cdf(d, xs) == [cdf(d, x) for x in xs]
+end
+
+@testitem "Vector uniform_window_cdf ForwardDiff gradient" begin
+    using Distributions
+    using ForwardDiff
+    const CD = ConvolvedDistributions
+
+    xs = collect(0.0:1.0:30.0)
+    w = Uniform(0.0, 1.0)
+    shared(θ) = sum(CD.uniform_window_cdf(Gamma(θ[1], θ[2]), w, xs))
+    function pointwise(θ)
+        c = Gamma(θ[1], θ[2])
+        pe = CD.partial_expectation(c)
+        return sum(CD.uniform_window_cdf(c, w, x, pe) for x in xs)
+    end
+    θ = [2.0, 1.5]
+    @test ForwardDiff.gradient(shared, θ) ≈
+        ForwardDiff.gradient(pointwise, θ) rtol = 1.0e-12
+end
