@@ -4,7 +4,7 @@ using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
-    _quantile_by_bracket
+    _check_component, _quantile_by_bracket
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -72,6 +72,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_law_methods), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_component), Any, Any,
 }
 
 # The numeric quantile is found on primal values and carries no gradient, and

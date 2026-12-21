@@ -152,8 +152,8 @@ struct Compound{
             count::N, summand::X;
             method::AbstractSolverMethod = AnalyticalSolver()
         ) where {N, X}
-        _check_component(count)
-        _check_component(summand)
+        _check_component(count, "compound")
+        _check_component(summand, "compound")
         _check_count(count)
         _check_summand(summand)
         S = _component_support(X)

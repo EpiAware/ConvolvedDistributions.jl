@@ -439,7 +439,7 @@ end
 # and no real component is a `Number`. Shared by every member that accepts a
 # duck-typed component (`Convolved`, `Compound`); the members typed on
 # `UnivariateDistribution` never see a `Number`.
-function _check_component(c)
+function _check_component(c, who)
     c isa Number &&
         throw(
         ArgumentError(
@@ -448,16 +448,32 @@ function _check_component(c)
                 "fold silently and return a wrong answer"
         )
     )
+    c isa UnivariateDistribution || _check_density_method(c, who)
     return nothing
 end
 
-# Reject a `Number` among a tuple of components (the whole-argument
-# `Convolved` constructor); the two-component constructors check `x` and
-# `y` individually.
+# Construction checks no full method list for a duck-typed component (see the
+# developer docs), but a value with no density at all is not a law: a `String`,
+# a `Tuple` or a bare struct would fold silently and fail later with an
+# unrelated error. It is refused here, naming the missing method.
+function _check_density_method(c, who)
+    applicable(pdf, c, 0.5) || applicable(logpdf, c, 0.5) ||
+        throw(
+        ArgumentError(
+            "$who needs a component with the method `pdf` or `logpdf`, " *
+                "but a value of type $(typeof(c)) has neither"
+        )
+    )
+    return nothing
+end
+
+# Reject a `Number` or a non-law among a tuple of components (the
+# whole-argument `Convolved` constructor); the two-component constructors check
+# `x` and `y` individually.
 function _check_components(components::Tuple)
     length(components) >= 1 ||
         throw(ArgumentError("Convolved needs at least one component"))
-    foreach(_check_component, components)
+    foreach(c -> _check_component(c, "convolved"), components)
     return nothing
 end
 
@@ -502,10 +518,15 @@ function _check_route(d::AbstractConvolvedDistribution, strict::Bool)
     return nothing
 end
 
-# A genuine discrete leaf: the only components whose point masses are
-# known here. A duck-typed leaf declares no value support and is taken at
+# A discrete leaf: a genuine `DiscreteUnivariateDistribution`, or a duck-typed
+# component that declares integer values through `Base.eltype`. A duck-typed
+# component with any other `eltype` declares no value support and is taken at
 # its word, as everywhere else in the package.
-_is_discrete_leaf(c) = c isa DiscreteUnivariateDistribution
+function _is_discrete_leaf(c)
+    c isa DiscreteUnivariateDistribution && return true
+    c isa UnivariateDistribution && return false
+    return _component_support(typeof(c)) === Discrete
+end
 
 # Marked non-differentiable in the ChainRulesCore, Enzyme and Mooncake
 # extensions: it only ever throws or returns, and the residual scan it

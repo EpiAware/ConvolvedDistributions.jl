@@ -639,14 +639,9 @@ end
         @test pdf(dp, k) ≈ pdf(refp, k) rtol = 1.0e-10
     end
 
-    # A discrete duck with NO mass at zero pairs with a continuous leaf
-    # as a mixed pair that stays `Continuous` and routes through
-    # quadrature (the mixed fold is restricted to
-    # `UnivariateDistribution` components, mirroring `Convolved`), so
-    # `is_exact` and the executed route cannot drift. Quadrature cannot
-    # see an integer lattice of point masses, so the density evaluates
-    # to ~0 -- the same silent-lattice caveat documented for
-    # `Convolved` -- but evaluating it at all proves the route executes.
+    # A discrete duck pairs with a continuous leaf only through quadrature,
+    # which cannot see an integer lattice of point masses, so the pair is
+    # refused at construction instead of returning a density of zero.
     # A discrete duck WITH mass at zero is rejected at construction by
     # `_check_mixed_atom_at_zero`, exactly as a real discrete factor
     # would be.
@@ -671,8 +666,7 @@ end
     Distributions.maximum(::ZeroFreeDuckPoisson) = Inf
     Base.eltype(::Type{ZeroFreeDuckPoisson}) = Int
 
-    dmix = product(ZeroFreeDuckPoisson(), Gamma(2.0, 1.0))
-    @test Distributions.value_support(typeof(dmix)) === Continuous
-    @test !CD.is_exact(dmix)
-    @test isfinite(pdf(dmix, 1.0)) && pdf(dmix, 1.0) < 1.0e-6
+    @test_throws ArgumentError product(
+        ZeroFreeDuckPoisson(), Gamma(2.0, 1.0)
+    )
 end

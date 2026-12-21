@@ -120,8 +120,8 @@ struct Ratio{
             x::X, y::Y;
             method::AbstractSolverMethod = AnalyticalSolver()
         ) where {X, Y}
-        _check_component(x)
-        _check_component(y)
+        _check_component(x, "ratio")
+        _check_component(y, "ratio")
         _check_denominator(y)
         return new{X, Y, typeof(method)}(x, y, method)
     end

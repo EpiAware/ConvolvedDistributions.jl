@@ -499,15 +499,8 @@ end
         @test pdf(d, k) ≈ pdf(ref, k) rtol = 1.0e-10
     end
 
-    # A duck-typed discrete + continuous pair stays `Continuous` and
-    # routes through quadrature (the mixed fold is restricted to
-    # `UnivariateDistribution` components, mirroring `Convolved`), so
-    # `is_exact` and the executed route cannot drift. Quadrature cannot
-    # see an integer lattice of point masses, so evaluating the density
-    # returns ~0 -- the same silent-lattice caveat documented for
-    # `Convolved` -- but evaluating it at all proves the route executes.
-    dmix = difference(LatticeDuckPoisson(), Gamma(2.0, 1.0))
-    @test Distributions.value_support(typeof(dmix)) === Continuous
-    @test !CD.is_exact(dmix)
-    @test isfinite(pdf(dmix, 1.0)) && pdf(dmix, 1.0) < 1.0e-6
+    # A duck-typed discrete + continuous pair would run quadrature, which
+    # cannot see an integer lattice of point masses, so it is refused at
+    # construction instead of returning a density of zero.
+    @test_throws ArgumentError difference(LatticeDuckPoisson(), Gamma(2.0, 1.0))
 end

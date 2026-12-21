@@ -123,8 +123,8 @@ struct Product{
             x::X, y::Y;
             method::AbstractSolverMethod = AnalyticalSolver()
         ) where {X, Y}
-        _check_component(x)
-        _check_component(y)
+        _check_component(x, "product")
+        _check_component(y, "product")
         (minimum(x) >= 0 && minimum(y) >= 0) ||
             throw(
             ArgumentError(

@@ -444,10 +444,9 @@ end
 
     @test_throws ArgumentError ratio(Gamma(2.0, 1.0), DuckPoisson())
 
-    # A discrete duck WITHOUT `insupport` is admitted: `Distributions`
-    # defines `insupport` only for `UnivariateDistribution` subtypes, so
-    # the atom-at-zero check is guarded with `hasmethod` rather than
-    # throwing a raw `MethodError` at construction.
+    # A discrete duck WITHOUT `insupport` still cannot be a denominator:
+    # the ratio would run quadrature over its point masses, so the atoms
+    # guard refuses it rather than the atom-at-zero check.
     struct NoInsupportDuckPoisson end
     Distributions.logpdf(::NoInsupportDuckPoisson, x::Real) =
         logpdf(Poisson(3.0), x)
@@ -457,8 +456,7 @@ end
     Distributions.maximum(::NoInsupportDuckPoisson) = Inf
     Base.eltype(::Type{NoInsupportDuckPoisson}) = Int
 
-    d_noins = ratio(Gamma(2.0, 1.0), NoInsupportDuckPoisson())
-    @test d_noins isa ConvolvedDistributions.Ratio
+    @test_throws ArgumentError ratio(Gamma(2.0, 1.0), NoInsupportDuckPoisson())
 
     # A continuous duck reaching zero is NOT an atom (`pdf(0) > 0`
     # alone carries no mass), so construction is fine.
