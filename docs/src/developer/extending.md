@@ -263,6 +263,7 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
   The fallback is `1.0` for a proper distribution.
   Define a method for a type whose total mass can fall below one, for example a defective or censored distribution.
   A defective law's `cdf` is its proper `cdf` scaled by that probability `p`, so `cdf(d, Inf) == p`; the window and quadrature code relies on this.
+  Its `ccdf` is `1 - cdf`, so `ccdf(d, Inf) == 1 - p`; the survival conditional on occurrence is `1 - cdf(d, x) / p`.
   Its `quantile` follows the same convention: it inverts the defective `cdf`, so it is defined for levels up to `p` and a level above `p` is an error.
   The window code therefore asks a defective component for the level `u * p`, the quantile of the law conditional on occurrence at `u`.
 

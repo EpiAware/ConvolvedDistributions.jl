@@ -669,6 +669,18 @@ function logcdf(d::Ratio, z::Real)
     return ratio_logcdf(d, (d.x, d.y), z, d.method)
 end
 
+@doc "
+
+Compute the complementary cumulative distribution function.
+
+It is `1 - cdf(d, x)`. For a defective law that counts the mass that never
+occurs as the event `X = Inf`, so `ccdf(d, Inf)` is
+`1 - occurrence_probability(d)` and not zero; the survival conditional on
+occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
+[`occurrence_probability`](@ref).
+
+See also: [`cdf`](@ref)
+"
 function ccdf(d::Ratio, z::Real)
     return ratio_ccdf(d, (d.x, d.y), z, d.method)
 end
