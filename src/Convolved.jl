@@ -563,7 +563,7 @@ end
 
 # Composite window quantile for a `Convolved` component. A
 # composite cannot round-trip through the generic `D(params...)` rebuild
-# above, and its exact quantile needs the Optimization extension — but
+# above, and its exact quantile is a numeric solve — but
 # the window clamp only needs an effective-support bound. The sum of the
 # per-component window quantiles at the same `p` over-covers either tail
 # (union bound: if the sum lies beyond it, some component lies beyond
@@ -1460,12 +1460,11 @@ Compute the quantile (inverse CDF) of the convolution.
 
 Routes through [`convolved_quantile`](@ref) exact
 where the components collapse to a named distribution (e.g.
-`Normal`+`Normal`, equal-scale `Gamma`, equal-rate `Exponential`), with
-no dependency on Optimization.jl. A fold that gets stuck falls back to
-the numeric quantile in the `ConvolvedDistributionsOptimizationExt`
-extension, for any number of components.
-A `Discrete`-typed convolution instead returns an exact lattice point
-from an upward summation scan, also with no Optimization.jl dependency.
+`Normal`+`Normal`, equal-scale `Gamma`, equal-rate `Exponential`). A
+fold that gets stuck falls back to the numeric quantile in
+`src/quantile.jl`, for any number of components. A `Discrete`-typed
+convolution instead returns an exact lattice point from an upward
+summation scan.
 
 See also: [`cdf`](@ref)
 "
@@ -1475,8 +1474,7 @@ function quantile(d::Convolved, p::Real)
 end
 
 # Exact lattice quantile, more specific than the method above so it
-# wins for a `Discrete`-typed convolution without needing
-# Optimization.jl loaded at all. `minimum(d)` is finite for every
+# wins for a `Discrete`-typed convolution. `minimum(d)` is finite for every
 # ordinary discrete component, but not for one unbounded below (e.g. a
 # `Skellam` component); an interior `p` then has no lattice point to
 # start the scan from and falls back to the method above via `invoke`.

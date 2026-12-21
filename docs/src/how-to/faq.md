@@ -99,7 +99,7 @@ It delegates to the closed form when one exists and falls back to AD-safe numeri
 It also takes more than two components, keeps exact analytic moments, and stays differentiable with respect to the component parameters.
 If you only ever combine an analytic pair and want the closed-form type back directly, `Distributions.convolve` is fine; for anything else use `convolved`.
 
-## How is `quantile` computed?
+## [How is `quantile` computed?](@id faq-quantile)
 
 There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level.
 It needs no extra package, and `rand` on a `truncated` wrapper routes through it.

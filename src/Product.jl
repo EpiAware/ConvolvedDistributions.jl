@@ -498,8 +498,8 @@ end
 # the `Convolved` method in `src/Convolved.jl`). With both supports
 # non-negative the product of the component quantiles at the same `p`
 # bounds the product quantile on either side by a union bound, trimming
-# at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the exact inversion's
-# starting guess in the Optimization extension.
+# at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the starting guess of
+# the Nelder-Mead inversion (`quantile_initial_guess`).
 @noinline function _window_quantile(d::Product, p::Real)
     return _window_quantile(d.x, p) * _window_quantile(d.y, p)
 end
@@ -885,10 +885,9 @@ end
 Compute the quantile (inverse CDF) of the product.
 
 Routes through [`product_quantile`](@ref), so a registered analytic
-pair (currently `LogNormal`*`LogNormal`) is answered exactly with no
-dependency on Optimization.jl. Any other pair falls through to the
-`NumericSolver` arm, which lives in the
-`ConvolvedDistributionsOptimizationExt` extension.
+pair (currently `LogNormal`*`LogNormal`) is answered exactly. Any other
+pair falls through to the `NumericSolver` arm, which inverts the `cdf`
+in core.
 
 See also: [`cdf`](@ref)
 "

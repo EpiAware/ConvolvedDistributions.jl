@@ -301,8 +301,8 @@ end
 # the `Convolved` method in `src/Convolved.jl`). The minuend
 # quantile at `p` minus the subtrahend quantile at the opposing tail
 # bounds the difference quantile on either side by a union bound,
-# trimming at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the exact
-# inversion's starting guess in the Optimization extension.
+# trimming at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the starting
+# guess of the Nelder-Mead inversion (`quantile_initial_guess`).
 @noinline function _window_quantile(d::Difference, p::Real)
     return _window_quantile(d.x, p) - _window_quantile(d.y, 1 - p)
 end
@@ -605,10 +605,9 @@ end
 Compute the quantile (inverse CDF) of the difference.
 
 Routes through [`difference_quantile`](@ref), so a registered analytic
-pair (currently `Normal`-`Normal`) is answered exactly with no
-dependency on Optimization.jl. Any other pair falls through to the
-`NumericSolver` arm, which lives in the
-`ConvolvedDistributionsOptimizationExt` extension.
+pair (currently `Normal`-`Normal`) is answered exactly. Any other pair
+falls through to the `NumericSolver` arm, which inverts the `cdf` in
+core.
 
 See also: [`cdf`](@ref)
 "
