@@ -107,6 +107,25 @@ const _PANEL_PROBS = (
 # cost of a single fixed grid.
 const _PANEL_GL = _GL(16)
 
+# The reference rule held at the element type `T`. `Float64` (and every type
+# that is not a `Float16`/`Float32`, such as a `Dual` or `BigFloat`) keeps the
+# rule as built; a `Float16`/`Float32` bound gets the nodes and weights
+# converted once, so the quadrature runs in that type instead of widening to
+# `Float64`. The two default rules have their `Float32` copy built at load.
+_as_eltype(rule::_GL, ::Type) = rule
+function _as_eltype(rule::_GL, ::Type{T}) where {T <: Union{Float16, Float32}}
+    return _GL(T.(rule.nodes), T.(rule.weights))
+end
+
+const _CONVOLVED_GL_F32 = _as_eltype(_CONVOLVED_GL, Float32)
+const _PANEL_GL_F32 = _as_eltype(_PANEL_GL, Float32)
+
+function _as_eltype(rule::_GL, ::Type{Float32})
+    rule === _CONVOLVED_GL && return _CONVOLVED_GL_F32
+    rule === _PANEL_GL && return _PANEL_GL_F32
+    return _GL(Float32.(rule.nodes), Float32.(rule.weights))
+end
+
 # Number of Gauss-Legendre nodes for the default solver used by the solver
 # types (analytic/numeric quadrature fallback).
 const _DEFAULT_NODES = 64
@@ -240,7 +259,7 @@ function gl_integrate(f::F, lo, hi, rule::_GL = _CONVOLVED_GL) where {F}
     hi <= lo && return zero(f(lo))
     h = (hi - lo) / 2
     m = (lo + hi) / 2
-    return h * _gl_reduce(s -> f(m + h * s), rule)
+    return h * _gl_reduce(s -> f(m + h * s), _as_eltype(rule, typeof(h)))
 end
 
 # Interior split points of an adaptive quadrature over `[lower, upper]`, found
