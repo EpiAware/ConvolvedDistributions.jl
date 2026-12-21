@@ -82,6 +82,114 @@ function uniform_window_cdf(
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
+@doc "
+
+    uniform_window_cdf(component, window, xs::AbstractVector,
+        pe = partial_expectation(component))
+
+[`uniform_window_cdf`](@ref) at each point of `xs`, returning a vector the
+same length as `xs`.
+
+Each point needs the component CDF at both ends of its window, `h = x - a`
+and `l = h - w`. When the lower end of a point is the upper end of the point
+before it, as on a grid of boundaries spaced by the window width `w`, that
+CDF is reused rather than evaluated again, so a regular grid costs one
+component CDF per point instead of two. Every value equals the scalar
+method's. Pass `xs` in ascending order to share the evaluations.
+
+Sharing the evaluations between adjacent windows follows Jessica Cox's
+WrenOpt in JuliaBayes/Wren.jl.
+
+# Arguments
+- `component`: The non-`Uniform` distribution.
+- `window`: The `Uniform` window distribution.
+- `xs`: Evaluation points.
+- `pe`: `t -> ∫₀ᵗ u f(u) du` for `component`; defaults to
+  [`partial_expectation`](@ref)`(component)`.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+component = Gamma(2.0, 1.5)
+xs = [1.0, 2.0, 3.0]
+ConvolvedDistributions.uniform_window_cdf(component, Uniform(0.0, 1.0), xs) ==
+    [ConvolvedDistributions.uniform_window_cdf(
+        component, Uniform(0.0, 1.0), x,
+        ConvolvedDistributions.partial_expectation(component)) for x in xs]
+
+# output
+
+true
+```
+"
+function uniform_window_cdf(
+        component::UnivariateDistribution, window::Uniform,
+        xs::AbstractVector{<:Real},
+        pe::F = partial_expectation(component)
+    ) where {F}
+    a = minimum(window)
+    w = maximum(window) - a
+    dmin = minimum(component)
+    T = promote_type(float(eltype(xs)), partype(component), partype(window))
+    out = Vector{T}(undef, length(xs))
+    # A plain loop rather than `findfirst` with a closure: a closure holding
+    # constant data next to the active law is rejected by strict Enzyme.
+    i0 = 0
+    for (j, x) in enumerate(xs)
+        if dmin < x - a < Inf
+            i0 = j
+            break
+        end
+    end
+    if i0 == 0
+        for (j, x) in enumerate(xs)
+            out[j] = x - a <= dmin ? zero(T) : one(T)
+        end
+        return out
+    end
+    # The upper end and CDF of the last evaluated point, typed by a real
+    # evaluation so a tracked AD value is never converted, and reused when a
+    # later point needs the CDF at the same place.
+    x0 = xs[firstindex(xs) + i0 - 1]
+    h_prev = primal(x0 - a)
+    F_prev = cdf_ad_safe(component, x0 - a)
+    for (j, x) in enumerate(xs)
+        h = x - a
+        if h <= dmin
+            out[j] = zero(T)
+            continue
+        elseif isinf(h)
+            out[j] = one(T)
+            continue
+        end
+        F_h = primal(h) == h_prev ? F_prev : cdf_ad_safe(component, h)
+        val = _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
+        out[j] = convert(T, clamp(val, zero(val), one(val)))::T
+        h_prev = primal(h)
+        F_prev = F_h
+    end
+    return out
+end
+
+# The unclamped `uniform_window_cdf` value at `h = x - a` given `F_h`, taking
+# the CDF at the lower end `l` from `F_prev` when `l` is `h_prev`. The same
+# branches, in the same order, as the scalar method.
+@inline function _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
+    l = max(h - w, dmin)
+    if l > dmin && _narrow_window(h, w)
+        return _window_mean(u -> cdf_ad_safe(component, u), l, h)
+    elseif l > dmin
+        F_l = primal(l) == h_prev ? F_prev : cdf_ad_safe(component, l)
+        return _uniform_window_ibp(
+            h, l, F_h, F_l,
+            _partial_expectation_at(pe, h, F_h),
+            _partial_expectation_at(pe, l, F_l), w
+        )
+    end
+    return _uw_clipped_mass(pe, h, F_h, w)
+end
+
 # A window much narrower than the delay it sits on: the integration by parts
 # subtracts two terms of size `h F(h)` to leave `w F`, so the rounding error
 # of the difference grows like `h / w`. The mean of `F` over the window is the
@@ -756,17 +864,17 @@ function convolved_cdf(
     return convolved_cdf(d, reverse(components), x, m)
 end
 
-# Vector-`x` form: `partial_expectation` is built once and shared
-# across points, so `Convolved`'s batched `cdf` keeps the closed form's
-# speed instead of falling back to quadrature (solver_dispatch.jl).
+# Vector-`x` form: `partial_expectation` is built once and the vector
+# `uniform_window_cdf` shares component CDFs between adjacent windows, so
+# `Convolved`'s batched `cdf` keeps the closed form's speed instead of falling
+# back to quadrature (solver_dispatch.jl).
 function convolved_cdf(
         d::Convolved, components::Tuple{_WINDOW_FAMILIES, Uniform},
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
     base = _uniform_window_base(component)
-    pe = partial_expectation(base)
-    return map(xi -> uniform_window_cdf(base, window, xi, pe), x)
+    return uniform_window_cdf(base, window, x, partial_expectation(base))
 end
 
 function convolved_cdf(
@@ -781,8 +889,9 @@ function convolved_cdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    pe = partial_expectation(component)
-    return map(xi -> uniform_window_cdf(component, window, xi, pe), x)
+    return uniform_window_cdf(
+        component, window, x, partial_expectation(component)
+    )
 end
 
 function convolved_cdf(
@@ -872,6 +981,124 @@ function uniform_window_ccdf(
             (upper_partial_expectation(l) - upper_partial_expectation(h))
     ) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
+end
+
+@doc "
+
+    uniform_window_ccdf(component, window, xs::AbstractVector,
+        pe = partial_expectation(component),
+        upe = upper_partial_expectation(component))
+
+[`uniform_window_ccdf`](@ref) at each point of `xs`, returning a vector the
+same length as `xs`.
+
+As for the vector [`uniform_window_cdf`](@ref), the component CDF and
+survival function at the lower end of a point's window are reused from the
+point before it when that point's upper end is the same place, so a grid of
+boundaries spaced by the window width costs one evaluation of each per point.
+Every value equals the scalar method's. Pass `xs` in ascending order to share
+the evaluations.
+
+Sharing the evaluations between adjacent windows follows Jessica Cox's
+WrenOpt in JuliaBayes/Wren.jl.
+
+# Arguments
+- `component`: The non-`Uniform` distribution.
+- `window`: The `Uniform` window distribution.
+- `xs`: Evaluation points.
+- `pe`: `t -> ∫₀ᵗ u f(u) du` for `component`; defaults to
+  [`partial_expectation`](@ref)`(component)`.
+- `upe`: `t -> ∫ₜ^∞ u f(u) du` for `component`; defaults to
+  [`upper_partial_expectation`](@ref)`(component)`.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+component = Gamma(2.0, 1.5)
+pe = ConvolvedDistributions.partial_expectation(component)
+upe = ConvolvedDistributions.upper_partial_expectation(component)
+xs = [10.0, 11.0, 12.0]
+ConvolvedDistributions.uniform_window_ccdf(component, Uniform(0.0, 1.0), xs) ==
+    [ConvolvedDistributions.uniform_window_ccdf(
+        component, Uniform(0.0, 1.0), x, pe, upe) for x in xs]
+
+# output
+
+true
+```
+"
+function uniform_window_ccdf(
+        component::UnivariateDistribution, window::Uniform,
+        xs::AbstractVector{<:Real},
+        pe::F = partial_expectation(component),
+        upe::G = upper_partial_expectation(component)
+    ) where {F, G}
+    a = minimum(window)
+    w = maximum(window) - a
+    dmin = minimum(component)
+    T = promote_type(float(eltype(xs)), partype(component), partype(window))
+    out = Vector{T}(undef, length(xs))
+    # A plain loop rather than `findfirst` with a closure: a closure holding
+    # constant data next to the active law is rejected by strict Enzyme.
+    i0 = 0
+    for (j, x) in enumerate(xs)
+        if dmin < x - a < Inf
+            i0 = j
+            break
+        end
+    end
+    if i0 == 0
+        for (j, x) in enumerate(xs)
+            out[j] = x - a <= dmin ? one(T) : zero(T)
+        end
+        return out
+    end
+    # The CDF and survival function at the upper end of the last evaluated
+    # point, typed by a real evaluation so a tracked AD value is never
+    # converted. The survival function is only held once a point has
+    # evaluated it.
+    x0 = xs[firstindex(xs) + i0 - 1]
+    h_prev = primal(x0 - a)
+    F_prev = cdf_ad_safe(component, x0 - a)
+    S_prev = zero(F_prev)
+    S_held = false
+    for (j, x) in enumerate(xs)
+        h = x - a
+        if h <= dmin
+            out[j] = one(T)
+            S_held = false
+            continue
+        elseif isinf(h)
+            out[j] = zero(T)
+            S_held = false
+            continue
+        end
+        l = h - w
+        same = primal(h) == h_prev
+        F_h = same ? F_prev : cdf_ad_safe(component, h)
+        if l <= dmin || F_h < oftype(F_h, 0.5)
+            val = _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
+            p = convert(T, clamp(val, zero(val), one(val)))::T
+            out[j] = convert(T, one(p) - p)::T
+            S_held = same && S_held
+        elseif _narrow_window(h, w)
+            val = _window_mean(u -> _survival(component, u), l, h)
+            out[j] = convert(T, clamp(val, zero(val), one(val)))::T
+            S_held = same && S_held
+        else
+            S_h = same && S_held ? S_prev : _survival(component, h)
+            S_l = S_held && primal(l) == h_prev ? S_prev :
+                _survival(component, l)
+            val = (h * S_h - l * S_l + (upe(l) - upe(h))) / w
+            out[j] = convert(T, clamp(val, zero(val), one(val)))::T
+            S_prev = S_h
+            S_held = true
+        end
+        h_prev = primal(h)
+        F_prev = F_h
+    end
+    return out
 end
 
 # Log CDF: the log of the same closed form `convolved_cdf` returns, so

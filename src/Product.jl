@@ -343,9 +343,9 @@ product(Gamma(2.0, 1.0), 4)
 
 Product distribution
 Parameters:
-  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64)))
+  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64, true}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64, true}}(GaussLegendre(64)))
   y      = Gamma(2.0, 1.0)
-  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))
+  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64, true}}(GaussLegendre(64))
 ```
 
 # See also
