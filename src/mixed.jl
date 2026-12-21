@@ -104,6 +104,7 @@ end
 # The parameter window the quadrature integrates over must lie inside the
 # parameters `family` accepts, so a bad pairing fails at construction.
 function _check_parameter_support(family, law)
+    _check_law_methods(law)
     lo, hi = _fourier_leaf_bounds(law)
     try
         family(lo)
@@ -118,6 +119,31 @@ function _check_parameter_support(family, law)
         )
     end
     return nothing
+end
+
+# A law that is not a `Distribution` must still have the methods `mixed` calls
+# at construction, so a missing one is named rather than left as a
+# `MethodError` from inside the quadrature. `minimum` and `maximum` exist for
+# any iterable, so they are called rather than looked up.
+function _check_law_methods(law)
+    for f in (pdf, cdf)
+        applicable(f, law, 0.5) ||
+            throw(ArgumentError(_missing_law_method(f, law)))
+    end
+    for f in (minimum, maximum)
+        try
+            f(law)
+        catch err
+            err isa MethodError || rethrow()
+            throw(ArgumentError(_missing_law_method(f, law)))
+        end
+    end
+    return nothing
+end
+
+function _missing_law_method(f, law)
+    return "mixed(family, law) needs the method `$f` on a law of type " *
+        "$(typeof(law)), which has none"
 end
 
 # The median parameter on primal values, so a differentiated `law` never puts

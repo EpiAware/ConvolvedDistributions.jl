@@ -62,6 +62,46 @@ end
 
     # A pairing the family refuses still fails at construction.
     @test_throws ArgumentError mixed(Poisson, DuckLaw(Normal(0.0, 1.0)))
+
+    # A count thinned by a random probability, the shape of a controlled
+    # reproduction number: the same as with the `Beta` law itself.
+    thinned(q) = compound(Poisson(3.0), Bernoulli(q))
+    thinned_duck = mixed(thinned, DuckLaw(Beta(2.0, 2.0)))
+    thinned_law = mixed(thinned, Beta(2.0, 2.0))
+    for k in 0:3
+        @test pdf(thinned_duck, k) ≈ pdf(thinned_law, k) atol = 1.0e-10
+    end
+    @test mean(thinned_duck) ≈ mean(thinned_law)
+end
+
+@testitem "mixed names the method a duck-typed law is missing" begin
+    using Distributions
+    import Distributions: pdf, cdf, minimum, maximum
+
+    # Each law type lacks one method.
+    struct NoPdf end
+    cdf(::NoPdf, x::Real) = x
+    minimum(::NoPdf) = 0.0
+    maximum(::NoPdf) = 1.0
+    struct NoCdf end
+    pdf(::NoCdf, x::Real) = x
+    minimum(::NoCdf) = 0.0
+    maximum(::NoCdf) = 1.0
+    struct NoMaximum end
+    pdf(::NoMaximum, x::Real) = x
+    cdf(::NoMaximum, x::Real) = x
+    minimum(::NoMaximum) = 0.0
+
+    missing_one = ((NoPdf(), "pdf"), (NoCdf(), "cdf"), (NoMaximum(), "maximum"))
+    for (law, name) in missing_one
+        err = try
+            mixed(p -> Bernoulli(p), law)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("`$name`", err.msg)
+    end
 end
 
 @testitem "mixed Poisson through a callable equals the family form" begin
