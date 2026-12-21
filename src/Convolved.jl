@@ -491,13 +491,13 @@ end
     # `p`, and a `quantile` above the mass may throw.
     occ = primal(occurrence_probability(comp))
     level = occ == 1 ? p : p * occ
-    _has_own_quantile(comp, p) ||
-        return _window_bound(cdf_bracket_quantile(comp, level), p)
     pd = try
         primal_distribution(comp)
     catch e
         e isa ArgumentError ? comp : rethrow()
     end
+    _has_own_quantile(comp, p) ||
+        return _window_bound(cdf_bracket_quantile(pd, level), p)
     q = try
         float(quantile(pd, level))
     catch e
