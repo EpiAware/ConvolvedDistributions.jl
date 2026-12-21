@@ -71,6 +71,8 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
   `EpiAwareADTools.primal_distribution` method that returns the same law on
   primal parameters, so the quadrature window carries no gradient, and a
   differentiable `pdf`.
+  A duck-typed law must be continuous; a discrete one gives a mass function
+  that is zero everywhere.
 
 # Examples
 ```jldoctest
