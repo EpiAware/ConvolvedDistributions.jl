@@ -67,7 +67,10 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 - `law`: A continuous law of the parameter, with support inside the
   parameters `family` accepts. It need not subtype `Distribution`: it needs
   `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the
-  moments and `rand` for sampling.
+  moments and `rand` for sampling. Under AD it also needs a
+  `EpiAwareADTools.primal_distribution` method that returns the same law on
+  primal parameters, so the quadrature window carries no gradient, and a
+  differentiable `pdf`.
 
 # Examples
 ```jldoctest
@@ -104,7 +107,8 @@ end
 # The parameter window the quadrature integrates over must lie inside the
 # parameters `family` accepts, so a bad pairing fails at construction.
 function _check_parameter_support(family, law)
-    _check_law_methods(law)
+    _check_law_methods(law, "mixed(family, law)")
+    _check_continuous_law(law)
     lo, hi = _fourier_leaf_bounds(law)
     try
         family(lo)
@@ -121,29 +125,44 @@ function _check_parameter_support(family, law)
     return nothing
 end
 
-# A law that is not a `Distribution` must still have the methods `mixed` calls
-# at construction, so a missing one is named rather than left as a
-# `MethodError` from inside the quadrature. `minimum` and `maximum` exist for
-# any iterable, so they are called rather than looked up.
-function _check_law_methods(law)
+# A law that is not a `Distribution` must still have the methods a caller
+# uses, so a missing one is named rather than left as a `MethodError` from
+# inside the quadrature, and a value that is not a law at all gets the same
+# error. `minimum` and `maximum` exist for any iterable, so they are called
+# rather than looked up.
+function _check_law_methods(law, who)
     for f in (pdf, cdf)
         applicable(f, law, 0.5) ||
-            throw(ArgumentError(_missing_law_method(f, law)))
+            throw(ArgumentError(_missing_law_method(f, law, who)))
     end
     for f in (minimum, maximum)
         try
             f(law)
         catch err
             err isa MethodError || rethrow()
-            throw(ArgumentError(_missing_law_method(f, law)))
+            throw(ArgumentError(_missing_law_method(f, law, who)))
         end
     end
     return nothing
 end
 
-function _missing_law_method(f, law)
-    return "mixed(family, law) needs the method `$f` on a law of type " *
+function _missing_law_method(f, law, who)
+    return "$who needs the method `$f` on a value of type " *
         "$(typeof(law)), which has none"
+end
+
+# A discrete law would give a probability of zero at every point the family
+# can reach, so it is refused rather than mixed over.
+function _check_continuous_law(law)
+    if law isa DiscreteUnivariateDistribution || eltype(law) <: Integer
+        throw(
+            ArgumentError(
+                "mixed(family, law) needs a continuous law of the " *
+                    "parameter, not the discrete law $(typeof(law))"
+            )
+        )
+    end
+    return nothing
 end
 
 # The median parameter on primal values, so a differentiated `law` never puts

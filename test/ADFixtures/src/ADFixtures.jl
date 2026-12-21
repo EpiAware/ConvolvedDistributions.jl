@@ -34,7 +34,7 @@ using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
 using Integrals: QuadGKJL
-using EpiAwareADTools: truncated_ad_safe
+using EpiAwareADTools: EpiAwareADTools, truncated_ad_safe
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
@@ -63,6 +63,22 @@ Distributions.maximum(::_DuckExponential) = Inf
 Distributions.mean(d::_DuckExponential) = 1 / d.rate
 Distributions.var(d::_DuckExponential) = 1 / d.rate^2
 Base.eltype(::Type{<:_DuckExponential}) = Float64
+
+# A mixing law that is not a `Distribution` and has no `quantile`: it gives
+# `mixed` the methods it calls and a `primal_distribution`, which is what a
+# duck-typed law needs under AD.
+struct _DuckLaw{D}
+    law::D
+end
+Distributions.pdf(d::_DuckLaw, x::Real) = pdf(d.law, x)
+Distributions.cdf(d::_DuckLaw, x::Real) = cdf(d.law, x)
+Distributions.minimum(d::_DuckLaw) = Distributions.minimum(d.law)
+Distributions.maximum(d::_DuckLaw) = Distributions.maximum(d.law)
+Distributions.mean(d::_DuckLaw) = mean(d.law)
+Distributions.var(d::_DuckLaw) = var(d.law)
+function EpiAwareADTools.primal_distribution(d::_DuckLaw)
+    return _DuckLaw(EpiAwareADTools.primal_distribution(d.law))
+end
 
 # `contexts` is a tuple of `Constant`-wrapped data passed positionally to DI's
 # `gradient` and to the differentiated function.
@@ -948,6 +964,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             k -> logpdf(mixed(Poisson, LogNormal(θ[1], θ[2])), k), ks
         ),
         [0.5, 0.6], (Constant(obs_discrete),)
+    )
+
+    # A mixing law that is not a `Distribution`: the Gamma parameters reach the
+    # mass function through the law's own methods.
+    _push!(
+        "Mixed Poisson duck-typed Gamma law logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(Poisson, _DuckLaw(Gamma(θ[1], θ[2]))), k), ks
+        ),
+        [2.0, 1.0], (Constant(obs_discrete),)
     )
 
     # A law mixed over a callable: the Beta shapes of the success probability

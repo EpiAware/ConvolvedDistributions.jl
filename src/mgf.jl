@@ -19,6 +19,7 @@ end
 _mgf_fallback(c::DiscreteUnivariateDistribution, t::Real) = pgf(c, exp(t))
 
 function _mgf_fallback(c, t::Real)
+    _check_law_methods(c, "the mgf by quadrature")
     # The integral is finite for sure only where `exp(t x)` decays across the
     # unbounded side of the support; anything else may diverge (a `LogNormal`
     # at `t > 0`), and quadrature would return a finite wrong number.

@@ -102,6 +102,36 @@ end
         @test err isa ArgumentError
         @test occursin("`$name`", err.msg)
     end
+
+    # A value that is not a law at all gets the same named error.
+    for value in (3.0, nothing, [1.0, 2.0])
+        err = try
+            mixed(Poisson, value)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("`pdf`", err.msg)
+    end
+
+    # So does the mgf quadrature, rather than a `MethodError` from `cdf`.
+    @test_throws ArgumentError ConvolvedDistributions._mgf_fallback(3.0, 0.5)
+end
+
+@testitem "mixed rejects a discrete mixing law" begin
+    using Distributions
+
+    # A discrete law gives a probability of zero at every reachable point,
+    # which used to return a mass function that was `0` everywhere.
+    for law in (Poisson(2.0), Binomial(5, 0.4), Geometric(0.3))
+        err = try
+            mixed(p -> Binomial(5, 0.3), law)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("continuous", err.msg)
+    end
 end
 
 @testitem "mixed Poisson through a callable equals the family form" begin
