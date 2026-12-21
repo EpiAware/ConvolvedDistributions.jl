@@ -31,7 +31,7 @@ Build one with [`mixed`](@ref).
 
 # Fields
 - `family`: A callable from a parameter to a distribution.
-- `law`: The continuous distribution of the parameter.
+- `law`: The continuous law of the parameter.
 
 # Examples
 ```jldoctest
@@ -48,8 +48,7 @@ true
 
 See also: [`mixed`](@ref)
 """
-struct Mixed{F, D <: ContinuousUnivariateDistribution, S <: ValueSupport} <:
-    Distribution{Univariate, S}
+struct Mixed{F, D, S <: ValueSupport} <: Distribution{Univariate, S}
     "The callable from a parameter to a distribution."
     family::F
     "The law of the parameter."
@@ -65,8 +64,10 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
   or `p -> Binomial(10, p)`.
-- `law`: A continuous distribution of the parameter, with support inside the
-  parameters `family` accepts.
+- `law`: A continuous law of the parameter, with support inside the
+  parameters `family` accepts. It need not subtype `Distribution`: it needs
+  `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the
+  moments and `rand` for sampling.
 
 # Examples
 ```jldoctest
@@ -92,7 +93,7 @@ isapprox(pdf(d, 2), pdf(BetaBinomial(5, 2.0, 3.0), 2); atol = 1.0e-12)
 true
 ```
 """
-function mixed(family, law::ContinuousUnivariateDistribution)
+function mixed(family, law)
     _check_parameter_support(family, law)
     S = _component_support(typeof(family(_median_parameter(law))))
     # A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
@@ -121,7 +122,7 @@ end
 
 # The median parameter on primal values, so a differentiated `law` never puts
 # a tangent through the median.
-_median_parameter(law) = median(primal_distribution(law))
+_median_parameter(law) = _window_quantile(law, 0.5)
 
 # `E[g(family(p))]` over the parameter law, on the quantile panels of the law
 # between its 1e-12 and 1 - 1e-12 quantiles (its support where bounded).
@@ -150,15 +151,15 @@ Distributions.mean(d::_MixedPoisson) = mean(d.law)
 Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
 
 function Distributions.pdf(d::Mixed, x::Real)
-    insupport(d, x) || return zero(float(partype(d.law)))
-    return max(_mix(m -> pdf(m, x), d), zero(float(partype(d.law))))
+    insupport(d, x) || return zero(float(safe_partype(d.law)))
+    return max(_mix(m -> pdf(m, x), d), zero(float(safe_partype(d.law))))
 end
 function Distributions.logpdf(d::Mixed, x::Real)
-    insupport(d, x) || return oftype(float(partype(d.law)), -Inf)
+    insupport(d, x) || return float(safe_partype(d.law))(-Inf)
     return log(pdf(d, x))
 end
 function Distributions.cdf(d::Mixed, x::Real)
-    one_ = one(float(partype(d.law)))
+    one_ = one(float(safe_partype(d.law)))
     return clamp(_mix(m -> cdf(m, x), d), zero(one_), one_)
 end
 

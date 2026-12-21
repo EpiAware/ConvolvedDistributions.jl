@@ -10,11 +10,58 @@
         @test logpdf(d, k) ≈ logpdf(ref, k) atol = 1.0e-10
     end
     @test pdf(d, 2.5) == 0
+    @test logpdf(d, 6) == -Inf
     @test pdf(d, 6) == 0
     @test mean(d) ≈ mean(ref)
     @test var(d) ≈ var(ref)
     @test minimum(d) == 0
     @test maximum(d) == 5
+end
+
+@testitem "mixed takes a duck-typed mixing law" begin
+    using Distributions, Random
+    import Distributions: pdf, cdf, logpdf, mean, var, minimum, maximum
+
+    # Not a `Distribution`, and with no `quantile` or `params`.
+    struct DuckLaw{D}
+        law::D
+    end
+    for f in (:pdf, :cdf, :logpdf)
+        @eval $f(d::DuckLaw, x::Real) = $f(d.law, x)
+    end
+    for f in (:mean, :var, :minimum, :maximum)
+        @eval $f(d::DuckLaw) = $f(d.law)
+    end
+    Base.rand(rng::AbstractRNG, d::DuckLaw) = rand(rng, d.law)
+
+    cases = (
+        (p -> Binomial(5, p), Beta(2.0, 3.0)),
+        (q -> Bernoulli(q), Beta(2.0, 4.0)),
+        (Poisson, Gamma(2.0, 1.0)),
+    )
+    for (family, law) in cases
+        reference = mixed(family, law)
+        duck = mixed(family, DuckLaw(law))
+        for k in 0:3
+            @test pdf(duck, k) ≈ pdf(reference, k) atol = 1.0e-12
+            @test cdf(duck, k) ≈ cdf(reference, k) atol = 1.0e-12
+            @test logpdf(duck, k) ≈ logpdf(reference, k) atol = 1.0e-10
+        end
+        @test mean(duck) ≈ mean(reference)
+        @test var(duck) ≈ var(reference)
+        draw_duck = rand(MersenneTwister(1), duck)
+        @test draw_duck == rand(MersenneTwister(1), reference)
+    end
+
+    # The mixed Poisson probability generating function is the law's mgf.
+    pgf_duck = ConvolvedDistributions.pgf(
+        mixed(Poisson, DuckLaw(Gamma(2.0, 1.0))), 0.4
+    )
+    pgf_law = ConvolvedDistributions.pgf(mixed(Poisson, Gamma(2.0, 1.0)), 0.4)
+    @test pgf_duck ≈ pgf_law
+
+    # A pairing the family refuses still fails at construction.
+    @test_throws ArgumentError mixed(Poisson, DuckLaw(Normal(0.0, 1.0)))
 end
 
 @testitem "mixed Poisson through a callable equals the family form" begin
