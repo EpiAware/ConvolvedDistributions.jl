@@ -349,3 +349,56 @@ end
         @test cdf(t32, x) ≈ cdf(t64, Float64(x)) rtol = 5.0e-4 atol = 1.0f-6
     end
 end
+
+@testitem "Difference, Product and Ratio windows of Float32 laws are Float32" begin
+    using Distributions, Test
+    using ConvolvedDistributions: _difference_window, _product_mass_window
+    using ConvolvedDistributions: _product_pdf_window, _product_cdf_window
+    using ConvolvedDistributions: _ratio_x_window, _ratio_y_branches
+
+    g = Gamma(2.0f0, 1.0f0)
+    g3 = Gamma(3.0f0, 1.0f0)
+    n = Normal(1.0f0, 0.5f0)
+    n2 = Normal(3.0f0, 0.5f0)
+    z = 1.5f0
+
+    dd = difference(g, g3; method = NumericSolver())
+    @test all(isa.(@inferred(_difference_window(dd, Float32)), Float32))
+    @test all(isa.(_difference_window(dd), Float64))
+
+    pd = product(g, g3; method = NumericSolver())
+    @test all(isa.(@inferred(_product_mass_window(pd, Float32)), Float32))
+    @test all(isa.(@inferred(_product_pdf_window(pd, z)), Float32))
+    @test all(isa.(@inferred(_product_cdf_window(pd, z)), Float32))
+    @test all(isa.(_product_mass_window(pd), Float64))
+    @test all(isa.(_product_pdf_window(pd, 1.5), Float64))
+
+    rd = ratio(n, n2; method = NumericSolver())
+    @test all(isa.(@inferred(_ratio_x_window(rd, Float32)), Float32))
+    neg, pos = _ratio_y_branches(rd, Float32)
+    @test all(isa.(neg, Float32)) && all(isa.(pos, Float32))
+    @test all(isa.(_ratio_x_window(rd), Float64))
+end
+
+@testitem "Float32 difference, product and ratio agree with Float64" begin
+    using Distributions, Test
+
+    g32, g64 = Gamma(2.0f0, 1.0f0), Gamma(2.0, 1.0)
+    h32, h64 = Gamma(3.0f0, 1.0f0), Gamma(3.0, 1.0)
+    n32, n64 = Normal(1.0f0, 0.5f0), Normal(1.0, 0.5)
+    m32, m64 = Normal(3.0f0, 0.5f0), Normal(3.0, 0.5)
+    cases = (
+        (difference(g32, h32; method = NumericSolver()),
+            difference(g64, h64; method = NumericSolver()), (-2.0f0, 0.5f0)),
+        (product(g32, h32; method = NumericSolver()),
+            product(g64, h64; method = NumericSolver()), (1.5f0, 6.0f0)),
+        (ratio(n32, m32; method = NumericSolver()),
+            ratio(n64, m64; method = NumericSolver()), (0.2f0, 0.4f0)),
+    )
+    for (d32, d64, xs) in cases, x in xs
+        @test @inferred(cdf(d32, x)) isa Float32
+        @test @inferred(pdf(d32, x)) isa Float32
+        @test cdf(d32, x) ≈ cdf(d64, Float64(x)) rtol = 5.0e-4 atol = 1.0f-6
+        @test pdf(d32, x) ≈ pdf(d64, Float64(x)) rtol = 5.0e-4 atol = 1.0f-6
+    end
+end

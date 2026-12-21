@@ -333,13 +333,18 @@ end
 # types here the ternary would infer a `Union{Int, Float64}` result —
 # the same class of union `_min2`/`_max2` guard against, and one Enzyme
 # rejects outright on the exact discrete lattice fold.
-function _difference_window(d::Difference)
+#
+# `T` is the window type: `Float32`/`Float16` for a numeric route whose point
+# and components all are, so the window is held in that type and the quantile
+# is never widened, and `Float64` otherwise (`_narrow` leaves a live `Dual`
+# bound alone).
+function _difference_window(d::Difference, ::Type{T} = Float64) where {T}
     ymin = minimum(d.y)
     ymax = maximum(d.y)
-    lo = isfinite(ymin) ? float(ymin) :
-        Float64(_window_quantile(d.y, _CONVOLVED_TAIL))
-    hi = isfinite(ymax) ? float(ymax) :
-        Float64(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
+    lo = isfinite(ymin) ? _narrow(T, float(ymin)) :
+        T(_window_quantile(d.y, _CONVOLVED_TAIL))
+    hi = isfinite(ymax) ? _narrow(T, float(ymax)) :
+        T(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
     return lo, hi
 end
 
@@ -356,7 +361,7 @@ function _difference_numeric_pdf_impl(d::Difference, z::Real)
     isnan(z) && return convert(_quad_float(typeof(z)), NaN)
     (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
 
-    lower, upper = _difference_window(d)
+    lower, upper = _difference_window(d, _small_float(_quad_eltype(d, z)))
     upper <= lower && return zero(_quad_float(typeof(z)))
 
     result = _solver_integrate(
@@ -380,7 +385,7 @@ function _difference_numeric_cdf_impl(d::Difference, z::Real)
     z >= maximum(d) &&
         return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
 
-    lower, upper = _difference_window(d)
+    lower, upper = _difference_window(d, _small_float(_quad_eltype(d, z)))
     upper <= lower && return zero(_quad_float(typeof(z)))
 
     result = _solver_integrate(

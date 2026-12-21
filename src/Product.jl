@@ -531,13 +531,14 @@ end
 # on the already-set branches matches `_window_quantile`'s own
 # `float(...)` wrap, keeping the pair type-stable regardless of whether
 # `Y` is continuous or discrete (see `_difference_window`).
-function _product_mass_window(d::Product)
+# `T` is the window type, as in `_difference_window`.
+function _product_mass_window(d::Product, ::Type{T} = Float64) where {T}
     ymin = minimum(d.y)
     ymax = maximum(d.y)
-    lo = ymin > 0 ? float(ymin) :
-        Float64(_window_quantile(d.y, _CONVOLVED_TAIL))
-    hi = isfinite(ymax) ? float(ymax) :
-        Float64(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
+    lo = ymin > 0 ? _narrow(T, float(ymin)) :
+        T(_window_quantile(d.y, _CONVOLVED_TAIL))
+    hi = isfinite(ymax) ? _narrow(T, float(ymax)) :
+        T(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
     return lo, hi
 end
 
@@ -548,9 +549,10 @@ end
 # gives y <= z / min(X) (Inf when min(X) = 0, harmless under `_min2`).
 # Callers guard z > minimum(d) >= 0, so the divisions are well defined.
 function _product_pdf_window(d::Product, z::Real)
-    lo, hi = _product_mass_window(d)
-    lower = _max2(lo, z / maximum(d.x))
-    upper = _min2(hi, z / minimum(d.x))
+    T = _small_float(_quad_eltype(d, z))
+    lo, hi = _product_mass_window(d, T)
+    lower = _max2(lo, _narrow(T, z / maximum(d.x)))
+    upper = _min2(hi, _narrow(T, z / minimum(d.x)))
     return lower, upper
 end
 
@@ -574,12 +576,13 @@ end
 # quantile of Y; the mass above it contributes at most the tail
 # fraction.
 function _product_cdf_window(d::Product, z::Real)
-    ymin = minimum(d.y)
-    ymax = maximum(d.y)
-    upper_exact = _min2(ymax, z / minimum(d.x))
+    T = _small_float(_quad_eltype(d, z))
+    ymin = _narrow(T, minimum(d.y))
+    ymax = _narrow(T, maximum(d.y))
+    upper_exact = _min2(ymax, _narrow(T, z / minimum(d.x)))
     upper = isfinite(upper_exact) ? upper_exact :
-        Float64(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
-    lower = _max2(ymin, z / maximum(d.x))
+        T(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
+    lower = _max2(ymin, _narrow(T, z / maximum(d.x)))
     return lower, upper
 end
 
