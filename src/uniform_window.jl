@@ -97,6 +97,9 @@ CDF is reused rather than evaluated again, so a regular grid costs one
 component CDF per point instead of two. Every value equals the scalar
 method's. Pass `xs` in ascending order to share the evaluations.
 
+Sharing the evaluations between adjacent windows follows Jessica Cox's
+WrenOpt in JuliaBayes/Wren.jl.
+
 # Arguments
 - `component`: The non-`Uniform` distribution.
 - `window`: The `Uniform` window distribution.
@@ -995,6 +998,9 @@ point before it when that point's upper end is the same place, so a grid of
 boundaries spaced by the window width costs one evaluation of each per point.
 Every value equals the scalar method's. Pass `xs` in ascending order to share
 the evaluations.
+
+Sharing the evaluations between adjacent windows follows Jessica Cox's
+WrenOpt in JuliaBayes/Wren.jl.
 
 # Arguments
 - `component`: The non-`Uniform` distribution.
