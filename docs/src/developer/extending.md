@@ -144,7 +144,7 @@ function pdf(d::Largest, x::Real)
 end
 ```
 
-This sketch is illustrative rather than complete: no solver field, no batched methods, no exact discrete route, no extension `quantile`.
+This sketch is illustrative rather than complete: no solver field, no batched methods, no exact discrete route, no lattice `quantile`.
 A real member needs one more piece.
 `is_exact` would report a discrete-typed `Largest` built this way as exact when it is not, which is the trap the checklist below warns about.
 A real member therefore ships the lattice fold alongside deriving `S`.

@@ -707,10 +707,8 @@ Compute the quantile (inverse CDF) of the ratio.
 
 Routes through [`ratio_quantile`](@ref), so a registered analytic pair
 (currently `Normal`/`Normal` with both means zero, `Gamma`/`Gamma` and
-`Chisq`/`Chisq`) is answered exactly with no dependency on
-Optimization.jl. Any other pair falls through to the `NumericSolver`
-arm, which lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
+`Chisq`/`Chisq`) is answered exactly. Any other pair falls through to
+the `NumericSolver` arm, which inverts the `cdf` in core.
 
 See also: [`cdf`](@ref)
 "

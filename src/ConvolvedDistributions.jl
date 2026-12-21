@@ -172,18 +172,12 @@ include("pgf.jl")
 include("mgf.jl")
 include("mixed.jl")
 
-# Public stub for the shared numeric quantile inversion; the
-# method itself lives in the ConvolvedDistributionsOptimizationExt
-# extension, loaded when both Optimization.jl and OptimizationOptimJL.jl
-# are present, so the core package carries no solver dependency.
+# The numeric quantile. The bracketing inversion of a continuous fold lives
+# in core and needs no solver. `quantile_by_optimisation`, the Nelder-Mead
+# inversion, is a public stub: its method lives in the
+# ConvolvedDistributionsOptimizationExt extension, loaded when both
+# Optimization.jl and OptimizationOptimJL.jl are present.
 include("quantile.jl")
-
-# `quantile` (inverse CDF) for a fully analytic `Convolved` fold
-# lives in core and needs no solver, built on `convolved_quantile`
-# above. Everything else -- the numeric `Convolved` fallback, and
-# `Difference`/`Product` `quantile` entirely -- lives in the
-# ConvolvedDistributionsOptimizationExt extension, built on
-# `quantile_by_optimisation` above.
 
 # Interface-contract verifiers, shipped so downstream family members can
 # self-verify (mirrors CensoredDistributions.TestUtils).

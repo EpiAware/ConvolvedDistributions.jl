@@ -193,8 +193,8 @@ logpdf(cd, 5.0)
 
 ## Quantiles and sampling truncated distributions
 
-There is no closed-form inverse CDF for a generic convolution, so `quantile` brackets the `cdf` and solves for the level.
-It needs no extra package, and sampling a `truncated` wrapper routes through it.
+The `quantile` of a convolution needs no extra package, and sampling a `truncated` wrapper routes through it.
+See [How is `quantile` computed?](@ref faq-quantile) for how it is found.
 
 ```@example getting-started
 quantile(d, 0.5)     # median by inverse-CDF root-find
@@ -213,7 +213,7 @@ See [Can I use this with automatic differentiation?](@ref faq-ad) for the detail
 
 ## Learning more
 
-- [Installation](@ref installation) covers installing by URL and the optional quantile extension.
+- [Installation](@ref installation) covers installing by URL and the optional extensions.
   For setting up Julia itself, see the [EpiAware site](https://epiaware.org/).
 - Common questions (solver choice, timeseries convolutions, the extension, AD support) are answered in the [FAQ](@ref faq).
 - The full interface is in the [Public API](@ref public-api).

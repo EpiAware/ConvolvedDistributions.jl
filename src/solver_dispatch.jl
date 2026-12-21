@@ -668,11 +668,10 @@ end
     convolved_quantile(d, components, p, method)
 
 The quantile of the sum of `components` at probability `p`. Skeleton and
-`AnalyticalSolver` arm only: the `NumericSolver` arm needs a nonlinear
-solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension, so a non-analytic fold's quantile is unavailable until
-Optimization.jl is loaded, while a fully analytic one
-([`_collapse_analytic_pair`](@ref)) works without it.
+`AnalyticalSolver` arm: a fully analytic fold
+([`_collapse_analytic_pair`](@ref)) is answered exactly, and any other
+fold is inverted numerically from its `cdf` in `src/quantile.jl`, with
+no solver package.
 
 See also: [`convolved_cdf`](@ref)
 "
@@ -713,12 +712,12 @@ function convolved_minimum(
     )
 end
 
-# `convolved_quantile`'s `NumericSolver` arm has no method in core: the
-# Optimization extension supplies the Nelder-Mead implementation, for
-# whatever fold the `AnalyticalSolver` arm's pairwise collapse gets
-# stuck on -- see `ConvolvedDistributionsOptimizationExt`. There is no
-# separate three-or-more-components quantile function any more (review
-# A): one skeleton covers every component count.
+# `convolved_quantile`'s `NumericSolver` arm is in `src/quantile.jl`: it
+# brackets the `cdf` for a continuous fold, and an integer-lattice fold
+# uses the Nelder-Mead hook that `ConvolvedDistributionsOptimizationExt`
+# supplies. There is no separate three-or-more-components quantile
+# function any more (review A): one skeleton covers every component
+# count.
 
 # ---------------------------------------------------------------------------
 # Closed-form resolution
@@ -1146,10 +1145,9 @@ end
     difference_quantile(d, components, p, method)
 
 The quantile of `components[1] - components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`convolved_quantile`](@ref): the `NumericSolver` arm needs a nonlinear
-solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
+Skeleton and `AnalyticalSolver` arm, mirroring
+[`convolved_quantile`](@ref): the `NumericSolver` arm inverts the `cdf`
+in `src/quantile.jl`.
 
 See also: [`difference_cdf`](@ref)
 "
@@ -1425,10 +1423,9 @@ end
     product_quantile(d, components, p, method)
 
 The quantile of `components[1] * components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`difference_quantile`](@ref): the `NumericSolver` arm needs a
-nonlinear solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
+Skeleton and `AnalyticalSolver` arm, mirroring
+[`difference_quantile`](@ref): the `NumericSolver` arm inverts the `cdf`
+in `src/quantile.jl`.
 
 See also: [`product_cdf`](@ref)
 "
@@ -1726,10 +1723,9 @@ end
     ratio_quantile(d, components, p, method)
 
 The quantile of `components[1] / components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`difference_quantile`](@ref): the `NumericSolver` arm needs a
-nonlinear solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
+Skeleton and `AnalyticalSolver` arm, mirroring
+[`difference_quantile`](@ref): the `NumericSolver` arm inverts the `cdf`
+in `src/quantile.jl`.
 
 See also: [`ratio_cdf`](@ref)
 "
@@ -2053,10 +2049,10 @@ end
     compound_quantile(d, components, p, method)
 
 The quantile of the random sum at probability `p`. Skeleton and
-`AnalyticalSolver` arm only, mirroring [`ratio_quantile`](@ref): the
-`NumericSolver` arm needs a nonlinear solve and lives in the
-`ConvolvedDistributionsOptimizationExt` extension (a `Discrete`-typed
-compound never reaches it; its `quantile` is the exact lattice scan).
+`AnalyticalSolver` arm, mirroring [`ratio_quantile`](@ref): the
+`NumericSolver` arm inverts the `cdf` in `src/quantile.jl` (a
+`Discrete`-typed compound never reaches it; its `quantile` is the exact
+lattice scan).
 
 See also: [`compound_cdf`](@ref)
 "

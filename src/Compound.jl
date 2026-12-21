@@ -802,11 +802,10 @@ end
 Compute the quantile (inverse CDF) of the random sum.
 
 Routes through [`compound_quantile`](@ref), so a registered analytic
-pair (the Bernoulli-thinning identities) is answered exactly with no
-dependency on Optimization.jl. A `Continuous`-typed compound with no
-closed form falls through to the `NumericSolver` arm, which lives in
-the `ConvolvedDistributionsOptimizationExt` extension and returns
-exactly `0` for `p <= pdf(count, 0)`, the atom's share of the mass.
+pair (the Bernoulli-thinning identities) is answered exactly. A
+`Continuous`-typed compound with no closed form falls through to the
+`NumericSolver` arm, which inverts the `cdf` in core and returns exactly
+`0` for `p <= pdf(count, 0)`, the atom's share of the mass.
 
 See also: [`cdf`](@ref)
 "
