@@ -534,9 +534,10 @@ end
 function _product_mass_window(d::Product)
     ymin = minimum(d.y)
     ymax = maximum(d.y)
-    lo = ymin > 0 ? float(ymin) : _window_quantile(d.y, _CONVOLVED_TAIL)
+    lo = ymin > 0 ? float(ymin) :
+        Float64(_window_quantile(d.y, _CONVOLVED_TAIL))
     hi = isfinite(ymax) ? float(ymax) :
-        _window_quantile(d.y, 1 - _CONVOLVED_TAIL)
+        Float64(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
     return lo, hi
 end
 
@@ -577,7 +578,7 @@ function _product_cdf_window(d::Product, z::Real)
     ymax = maximum(d.y)
     upper_exact = _min2(ymax, z / minimum(d.x))
     upper = isfinite(upper_exact) ? upper_exact :
-        _window_quantile(d.y, 1 - _CONVOLVED_TAIL)
+        Float64(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
     lower = _max2(ymin, z / maximum(d.x))
     return lower, upper
 end

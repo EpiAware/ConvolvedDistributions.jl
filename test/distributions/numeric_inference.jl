@@ -285,3 +285,67 @@ end
     @test cdf_bracket_quantile(Gamma(2.0, 1.5), log1p(-p); tail = :logccdf) ≈
         cdf_bracket_quantile(Gamma(2.0, 1.5), p; tail = :upper) atol = 1.0e-8
 end
+
+@testitem "Windows and panel breaks of a Float32 convolution are Float32" begin
+    using Distributions, Test
+    using ConvolvedDistributions: _window_quantile, _finite_window
+    using ConvolvedDistributions: _panel_breaks, _cdf_point_window
+    using ConvolvedDistributions: _pdf_point_window
+
+    g = Gamma(2.0f0, 1.0f0)
+    l = LogNormal(0.5f0, 0.5f0)
+    n = Normal(1.0f0, 0.5f0)
+
+    # The window quantile follows the parameter type of the law, in the bulk and
+    # in the tail, where `1 - 1e-8` is not a `Float32`.
+    for c in (g, l, n), p in (1.0e-8, 0.25, 0.5, 1 - 1.0e-8)
+        @test @inferred(_window_quantile(c, p)) isa Float32
+        @test isfinite(_window_quantile(c, p))
+    end
+    # The upper level is held at the largest `Float32` below one, so the
+    # window trims about `eps(Float32) / 2` of mass rather than `1e-8`.
+    @test _window_quantile(n, 1 - 1.0e-8) ≈
+        quantile(Normal(1.0, 0.5), 1 - eps(Float32) / 2) rtol = 1.0e-5
+    @test @inferred(_window_quantile(Gamma(2.0, 1.0), 0.5)) isa Float64
+
+    # An unbounded Float32 window is finite and Float32.
+    lo, hi = @inferred _finite_window(n, -Inf32, Inf32)
+    @test lo isa Float32 && hi isa Float32
+    @test isfinite(lo) && isfinite(hi) && lo < hi
+    @test @inferred(_finite_window(n, 0.0f0, 1.0f0)) === (0.0f0, 1.0f0)
+
+    # Per-point windows and panel breaks stay Float32 for a Float32 point.
+    for (last_comp, rest) in ((l, g), (n, g))
+        @test all(isa.(_cdf_point_window(last_comp, rest, 3.0f0), Float32))
+        @test all(isa.(_pdf_point_window(last_comp, rest, 3.0f0), Float32))
+    end
+    lo, hi, _ = _cdf_point_window(l, g, 3.0f0)
+    @test @inferred(_panel_breaks(l, lo, hi)) isa Vector{Float32}
+
+    # A Float64 point or Float64 law keeps Float64 windows.
+    @test all(isa.(_cdf_point_window(l, g, 3.0), Float64))
+    w = _cdf_point_window(LogNormal(0.5, 0.5), Gamma(2.0, 1.0), 3.0f0)
+    @test all(isa.(w, Float64))
+    @test _panel_breaks(LogNormal(0.5, 0.5), 0.0, 5.0) isa Vector{Float64}
+end
+
+@testitem "A Float32 convolution agrees with Float64 to single precision" begin
+    using Distributions, Test
+
+    c32 = (Gamma(2.0f0, 1.0f0), LogNormal(0.5f0, 0.5f0))
+    c64 = (Gamma(2.0, 1.0), LogNormal(0.5, 0.5))
+    d32 = convolved(c32...; method = NumericSolver())
+    d64 = convolved(c64...; method = NumericSolver())
+    for x in (0.4f0, 1.0f0, 2.5f0, 6.0f0, 15.0f0)
+        @test cdf(d32, x) isa Float32
+        @test cdf(d32, x) ≈ cdf(d64, Float64(x)) rtol = 2.0e-4 atol = 1.0f-6
+        @test pdf(d32, x) ≈ pdf(d64, Float64(x)) rtol = 2.0e-4 atol = 1.0f-6
+    end
+    # Three components: the nested convolution inside the integrand too.
+    t32 = convolved(c32..., Gamma(3.0f0, 0.5f0); method = NumericSolver())
+    t64 = convolved(c64..., Gamma(3.0, 0.5); method = NumericSolver())
+    for x in (1.0f0, 4.0f0, 10.0f0)
+        @test cdf(t32, x) isa Float32
+        @test cdf(t32, x) ≈ cdf(t64, Float64(x)) rtol = 5.0e-4 atol = 1.0f-6
+    end
+end

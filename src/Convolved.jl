@@ -490,20 +490,38 @@ end
     # `cdf` reaches `p * q`; without this the bracket never closes for large
     # `p`, and a `quantile` above the mass may throw.
     occ = primal(occurrence_probability(comp))
-    level = occ == 1 ? p : p * occ
     pd = try
         primal_distribution(comp)
     catch e
         e isa ArgumentError ? comp : rethrow()
     end
+    T = _window_float(pd)
+    level = _window_level(T, occ == 1 ? p : p * occ)
     _has_own_quantile(comp, p) ||
-        return _window_bound(cdf_bracket_quantile(pd, level), p)
+        return _window_bound(cdf_bracket_quantile(pd, level), p, T)
     q = try
         float(quantile(pd, level))
     catch e
         e isa DomainError ? NaN : rethrow()
     end
-    return _window_bound(q, p)
+    return _window_bound(q, p, T)
+end
+
+# The working float type of a quadrature window or panel break: the component's
+# own `Float16`/`Float32` parameter type when it has one, so a `Float32` law
+# gets `Float32` bounds, and `Float64` for everything else (a `Float64` law, a
+# duck type with no parameters, `BigFloat`). The component here is primal, so
+# an AD number never reaches the type.
+_window_float(pd) = _small_float(float(safe_partype(pd)))
+_small_float(::Type{T}) where {T <: Union{Float16, Float32}} = T
+_small_float(::Type) = Float64
+
+# `p` as a quantile level the window type `T` can hold. A level within half an
+# epsilon of one rounds to one in `Float16`/`Float32`, where the quantile is the
+# upper support bound (infinite for an unbounded law), so it is held just below.
+_window_level(::Type{Float64}, p) = p
+function _window_level(::Type{T}, p) where {T <: Union{Float16, Float32}}
+    return T(min(p, 1 - eps(T) / 2))
 end
 
 # Whether `quantile(comp, p)` resolves to a method other than the generic
@@ -540,10 +558,10 @@ function _has_own_quantile(comp, p)::Bool
 end
 
 # Finite window bound from a primal quantile `q` at probability `p`.
-function _window_bound(q, p::Real)
-    # `q` is primal, so `Float64` here only widens `Float32`, matching the
-    # `Float64` sentinels below.
-    isfinite(q) && return Float64(q)
+function _window_bound(q, p::Real, ::Type{T}) where {T}
+    # `q` is primal and `T` is the window type, so a `Float32` law keeps
+    # `Float32` bounds, and the sentinels below are held in the same type.
+    isfinite(q) && return T(q)
     # An extreme parameter a sampler proposes during warm-up -- e.g. a
     # Gamma shape of `1e32` -- can push the inversion past what
     # `SpecialFunctions`/`StatsFuns` can compute, raising a `DomainError`
@@ -558,8 +576,14 @@ function _window_bound(q, p::Real)
     # instead of an unbounded or `NaN` one. Either way `pdf`/`cdf` stays
     # finite, so a sampler can reject the proposal on its own terms
     # instead of the chain ending outright.
-    return p < 0.5 ? -1.0e100 : 1.0e100
+    return p < 0.5 ? -_window_sentinel(T) : _window_sentinel(T)
 end
+
+# The wide finite sentinel in the window type: `1e100` where `Float64` holds
+# it, and a value `Float32`/`Float16` can hold otherwise.
+_window_sentinel(::Type{Float64}) = 1.0e100
+_window_sentinel(::Type{Float32}) = 1.0f30
+_window_sentinel(::Type{Float16}) = Float16(1.0e4)
 
 # Composite window quantile for a `Convolved` component. A
 # composite cannot round-trip through the generic `D(params...)` rebuild
@@ -593,14 +617,21 @@ end
 # computed on AD-stripped params (`_window_quantile`) so the window stays
 # a non-differentiated constant across every AD backend.
 function _finite_window(last_comp, lower::Real, upper::Real)
-    # `+ 0.0` widens a `Float32` bound to the `Float64` the quantile bound
-    # always is, so the ternaries infer one type.
-    lo = isfinite(lower) ? lower + 0.0 :
-        _window_quantile(last_comp, _CONVOLVED_TAIL)
-    hi = isfinite(upper) ? upper + 0.0 :
-        _window_quantile(last_comp, 1 - _CONVOLVED_TAIL)
+    # The window type is `Float32`/`Float16` when both bounds are, else the
+    # `Float64` quantile bound; `_window_cast` makes the ternaries infer one
+    # type (the `+ 0.0` widens an `Int` bound).
+    T = _small_float(promote_type(typeof(lower), typeof(upper)))
+    lo = isfinite(lower) ? _window_cast(T, lower) :
+        T(_window_quantile(last_comp, _CONVOLVED_TAIL))
+    hi = isfinite(upper) ? _window_cast(T, upper) :
+        T(_window_quantile(last_comp, 1 - _CONVOLVED_TAIL))
     return lo, hi
 end
+
+# A window bound `v` held in the window type `T`: widened by `+ 0.0` first so
+# an `Int` bound becomes a float, then narrowed back for a `Float32`/`Float16`
+# window (`_narrow` leaves any other type untouched).
+@inline _window_cast(::Type{T}, v) where {T} = _narrow(T, v + 0.0)
 
 # The discrete factor's own effective lattice window for a mixed
 # discrete/continuous fold: its own support, with an unbounded
@@ -615,9 +646,10 @@ end
 function _mixed_discrete_window(D::UnivariateDistribution)
     dmin = minimum(D)
     dmax = maximum(D)
-    lo = isfinite(dmin) ? float(dmin) : _window_quantile(D, _CONVOLVED_TAIL)
+    lo = isfinite(dmin) ? float(dmin) :
+        Float64(_window_quantile(D, _CONVOLVED_TAIL))
     hi = isfinite(dmax) ? float(dmax) :
-        _window_quantile(D, 1 - _CONVOLVED_TAIL)
+        Float64(_window_quantile(D, 1 - _CONVOLVED_TAIL))
     return lo, hi
 end
 
@@ -628,14 +660,16 @@ end
 # breaks are quadrature hyperparameters — just *where* to split — so
 # they are computed on AD-stripped params (`_window_quantile`) and stay
 # non-differentiated constants across every AD backend.
-@noinline function _panel_breaks(comp, lo::Float64, hi::Float64)
+@noinline function _panel_breaks(
+        comp, lo::T, hi::T
+    ) where {T <: Union{Float16, Float32, Float64}}
     # Sized once for every probability and shrunk to the interior count, so
     # the scalar quadrature allocates one small vector per call instead of
     # growing one `push!` at a time.
-    breaks = Vector{Float64}(undef, length(_PANEL_PROBS))
+    breaks = Vector{T}(undef, length(_PANEL_PROBS))
     n = 0
     for p in _PANEL_PROBS
-        b = Float64(_window_quantile(comp, p))
+        b = T(_window_quantile(comp, p))
         if lo < b < hi
             n += 1
             @inbounds breaks[n] = b
@@ -655,8 +689,7 @@ end
 # quantile band, or in a far tail) falls back to the single-window
 # `_CONVOLVED_GL` rule unchanged.
 function _panel_integrate(f::F, lo, hi, comp) where {F}
-    lop = Float64(primal(lo))
-    hip = Float64(primal(hi))
+    lop, hip = _primal_window(lo, hi)
     breaks = _panel_breaks(comp, lop, hip)
     isempty(breaks) && return gl_integrate(f, lo, hi)
     acc = gl_integrate(f, lo, first(breaks), _PANEL_GL)
@@ -673,8 +706,7 @@ end
 # panel integrates through the pluggable `integrate(solver, …)` contract.
 # A window with no interior breaks falls back to a single solve.
 function _panel_integrate_custom(solver, f::F, lo, hi, comp) where {F}
-    lop = Float64(primal(lo))
-    hip = Float64(primal(hi))
+    lop, hip = _primal_window(lo, hi)
     breaks = _panel_breaks(comp, lop, hip)
     isempty(breaks) && return integrate(solver, f, lo, hi)
     acc = integrate(solver, f, lo, first(breaks))
@@ -706,6 +738,14 @@ _quad_float(::Type{T}) where {T <: Real} = float(promote_type(T, Float64))
 _quad_eltype(d, z::Real) = float(promote_type(typeof(z), safe_partype(d)))
 @inline _narrow(::Type{T}, v::Real) where {T <: Union{Float16, Float32}} = T(v)
 @inline _narrow(::Type, v) = v
+
+# The primal values of a window `(lo, hi)` in one plain float type: `Float32`
+# or `Float16` when both bounds are, else `Float64`, so a `Float32` window gets
+# `Float32` panel breaks.
+function _primal_window(lo, hi)
+    T = _small_float(promote_type(typeof(primal(lo)), typeof(primal(hi))))
+    return T(primal(lo)), T(primal(hi))
+end
 
 # Quantile-panelled integration honouring a `Convolved`-family distribution's
 # solver payload: the native `_panel_integrate` path for the default payload,
@@ -768,7 +808,7 @@ function _integrate_split(segment::F, x, rest, lower, upper) where {F}
     acc = nothing
     for s in Iterators.reverse(kinks)
         lop < xp - s < hip || continue
-        t = x - s
+        t = x - _narrow(typeof(x), s)
         part = segment(left, t)
         acc = acc === nothing ? part : acc + part
         left = t
@@ -924,10 +964,19 @@ end
 # where `x - t` lands in the support of `rest`, then clamped finite.
 # Returns a degenerate `(lower, lower)` window when it is empty.
 function _pdf_point_window(last_comp, rest, x::Real)
-    lower = _max2(minimum(last_comp), x - maximum(rest))
-    upper = _min2(maximum(last_comp), x - minimum(rest))
-    upper <= lower && return (lower + 0.0, lower + 0.0)
+    T = _point_window_float(last_comp, rest, x)
+    lower = _narrow(T, _max2(minimum(last_comp), x - maximum(rest)))
+    upper = _narrow(T, _min2(maximum(last_comp), x - minimum(rest)))
+    upper <= lower && return (_window_cast(T, lower), _window_cast(T, lower))
     return _finite_window(last_comp, lower, upper)
+end
+
+# The window type at the point `x`: `Float32`/`Float16` only when `x` and both
+# integration components' parameters are, else `Float64` (which `_narrow`
+# leaves untouched, as it does a `Dual` or tracked real).
+function _point_window_float(last_comp, rest, x)
+    P = promote_type(typeof(x), safe_partype(last_comp), safe_partype(rest))
+    return _small_float(float(P))
 end
 
 # Zero for the empty `saturated` branch, typed as `cdf_ad_safe` itself
@@ -944,10 +993,11 @@ end
 # so the mass of C below the cut is a constant term and the quadrature
 # only covers the transition region (see `_convolved_numeric_cdf`).
 function _cdf_point_window(last_comp, rest, x::Real)
-    cmin = minimum(last_comp)
-    cut = x - maximum(rest)
+    T = _point_window_float(last_comp, rest, x)
+    cmin = _narrow(T, minimum(last_comp))
+    cut = _narrow(T, x - maximum(rest))
     lower = _max2(cmin, cut)
-    upper = _min2(maximum(last_comp), x - minimum(rest))
+    upper = _narrow(T, _min2(maximum(last_comp), x - minimum(rest)))
     # The empty branch's zero takes the type `cdf_ad_safe` itself returns,
     # so the two branches infer one type for `Float32` input.
     saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
@@ -955,7 +1005,8 @@ function _cdf_point_window(last_comp, rest, x::Real)
     # Where `x - t` is past the support of `rest` the remaining sum has
     # occurred with probability `occurrence_probability(rest)`, not one.
     saturated *= _occ_as(typeof(saturated), occurrence_probability(rest))
-    upper <= lower && return lower + 0.0, lower + 0.0, saturated
+    upper <= lower &&
+        return _window_cast(T, lower), _window_cast(T, lower), saturated
     lower, upper = _finite_window(last_comp, lower, upper)
     return lower, upper, saturated
 end

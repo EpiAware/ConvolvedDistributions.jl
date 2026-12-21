@@ -404,8 +404,9 @@ end
 function _ratio_x_window(d::Ratio)
     xmin = minimum(d.x)
     xmax = maximum(d.x)
-    lo = isfinite(xmin) ? xmin : _window_quantile(d.x, _CONVOLVED_TAIL)
-    hi = isfinite(xmax) ? xmax : _window_quantile(d.x, 1 - _CONVOLVED_TAIL)
+    lo = isfinite(xmin) ? xmin : Float64(_window_quantile(d.x, _CONVOLVED_TAIL))
+    hi = isfinite(xmax) ? xmax :
+        Float64(_window_quantile(d.x, 1 - _CONVOLVED_TAIL))
     return lo, hi
 end
 
@@ -417,8 +418,9 @@ end
 function _ratio_y_branches(d::Ratio)
     ymin = minimum(d.y)
     ymax = maximum(d.y)
-    lo = isfinite(ymin) ? ymin : _window_quantile(d.y, _CONVOLVED_TAIL)
-    hi = isfinite(ymax) ? ymax : _window_quantile(d.y, 1 - _CONVOLVED_TAIL)
+    lo = isfinite(ymin) ? ymin : Float64(_window_quantile(d.y, _CONVOLVED_TAIL))
+    hi = isfinite(ymax) ? ymax :
+        Float64(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
     neg = (lo, _min2(hi, zero(hi)))
     pos = (_max2(lo, zero(lo)), hi)
     return neg, pos
