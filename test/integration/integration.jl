@@ -225,3 +225,23 @@ end
     @test hash(GaussLegendre(; n = 64)) == hash(NumericSolver().solver)
     @test GaussLegendre(; n = 8) != NumericSolver().solver
 end
+
+@testitem "gl_integrate runs in the element type of its bounds" begin
+    using ConvolvedDistributions: gl_integrate, GaussLegendre, integrate
+    using ConvolvedDistributions: _PANEL_GL, _rule
+
+    for T in (Float16, Float32, Float64)
+        r = @inferred gl_integrate(x -> x^2, T(0), T(1))
+        @test r isa T
+        @test r ≈ 1 / 3 atol = 10 * eps(T)
+    end
+    # A non-default rule and a solver payload follow the same path.
+    r = @inferred gl_integrate(x -> exp(x), 0.0f0, 2.0f0, _PANEL_GL)
+    @test r isa Float32
+    @test r ≈ exp(2.0f0) - 1 rtol = 1.0f-5
+    s = @inferred integrate(GaussLegendre(; n = 32), x -> x^3, 0.0f0, 1.0f0)
+    @test s isa Float32
+    @test s ≈ 0.25f0 atol = 1.0f-6
+    # Mixed precision bounds promote and keep the wider type.
+    @test gl_integrate(x -> x, 0.0f0, 1.0) isa Float64
+end
