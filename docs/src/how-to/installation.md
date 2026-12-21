@@ -13,9 +13,7 @@ using Pkg
 Pkg.add(url = "https://github.com/EpiAware/ConvolvedDistributions.jl")
 ```
 
-On Julia 1.12, adding the package by URL does not follow the `[sources]` pins in its `Project.toml`.
-The `EpiAwareADTools` version it needs is not in the General registry, so the install fails.
-Clone the repository and instantiate it instead, which does follow the pins:
+On Julia 1.12, adding by URL does not follow the `[sources]` pins, so clone and instantiate instead:
 
 ```bash
 git clone https://github.com/EpiAware/ConvolvedDistributions.jl
