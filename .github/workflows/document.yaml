@@ -36,6 +36,7 @@ jobs:
     # minutes on a normal run, so the default leaves no headroom for a
     # slower runner or a slow linkcheck pass.
     with:
+      split_deploy: true
       timeout_minutes: 90
     secrets:
       DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
