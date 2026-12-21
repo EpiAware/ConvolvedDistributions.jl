@@ -6,11 +6,21 @@
 using Pkg; Pkg.add("ConvolvedDistributions")
 ```
 
-For the development version, install from GitHub:
+For the development version on Julia 1.13 and later, install from GitHub:
 
 ```julia
 using Pkg
 Pkg.add(url = "https://github.com/EpiAware/ConvolvedDistributions.jl")
+```
+
+On Julia 1.12, adding the package by URL does not follow the `[sources]` pins in its `Project.toml`.
+The `EpiAwareADTools` version it needs is not in the General registry, so the install fails.
+Clone the repository and instantiate it instead, which does follow the pins:
+
+```bash
+git clone https://github.com/EpiAware/ConvolvedDistributions.jl
+cd ConvolvedDistributions.jl
+julia --project -e 'using Pkg; Pkg.instantiate()'
 ```
 
 Load it alongside Distributions.jl:
