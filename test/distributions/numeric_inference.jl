@@ -388,12 +388,18 @@ end
     n32, n64 = Normal(1.0f0, 0.5f0), Normal(1.0, 0.5)
     m32, m64 = Normal(3.0f0, 0.5f0), Normal(3.0, 0.5)
     cases = (
-        (difference(g32, h32; method = NumericSolver()),
-            difference(g64, h64; method = NumericSolver()), (-2.0f0, 0.5f0)),
-        (product(g32, h32; method = NumericSolver()),
-            product(g64, h64; method = NumericSolver()), (1.5f0, 6.0f0)),
-        (ratio(n32, m32; method = NumericSolver()),
-            ratio(n64, m64; method = NumericSolver()), (0.2f0, 0.4f0)),
+        (
+            difference(g32, h32; method = NumericSolver()),
+            difference(g64, h64; method = NumericSolver()), (-2.0f0, 0.5f0),
+        ),
+        (
+            product(g32, h32; method = NumericSolver()),
+            product(g64, h64; method = NumericSolver()), (1.5f0, 6.0f0),
+        ),
+        (
+            ratio(n32, m32; method = NumericSolver()),
+            ratio(n64, m64; method = NumericSolver()), (0.2f0, 0.4f0),
+        ),
     )
     for (d32, d64, xs) in cases, x in xs
         @test @inferred(cdf(d32, x)) isa Float32
