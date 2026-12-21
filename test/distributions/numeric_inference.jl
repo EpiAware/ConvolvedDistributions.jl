@@ -402,3 +402,36 @@ end
         @test pdf(d32, x) ≈ pdf(d64, Float64(x)) rtol = 5.0e-4 atol = 1.0f-6
     end
 end
+
+@testitem "The batched Float32 convolution stays Float32 end to end" begin
+    using Distributions, Test
+    using ConvolvedDistributions: _window_union, _cdf_point_window
+    using ConvolvedDistributions: _convolved_quadrature_composite
+    using ConvolvedDistributions: _convolution_cdf
+
+    g = Gamma(2.0f0, 1.0f0)
+    l = LogNormal(0.3f0, 0.5f0)
+    d32 = convolved(g, l; method = NumericSolver())
+    d64 = convolved(
+        Gamma(2.0, 1.0), LogNormal(0.3, 0.5); method = NumericSolver()
+    )
+    x = Float32[0.4, 1.0, 2.5, 6.0, 15.0]
+
+    @test @inferred(cdf(d32, x)) isa Vector{Float32}
+    @test @inferred(pdf(d32, x)) isa Vector{Float32}
+    @test cdf(d32, x) ≈ cdf(d64, Float64.(x)) rtol = 2.0e-4 atol = 1.0f-6
+    @test pdf(d32, x) ≈ pdf(d64, Float64.(x)) rtol = 2.0e-4 atol = 1.0f-6
+    # The batched and scalar paths agree to single precision.
+    @test cdf(d32, x) ≈ map(xi -> cdf(d32, xi), x) rtol = 1.0f-4
+    @test cdf(d64, Float64.(x)) isa Vector{Float64}
+    @test cdf(d32, Float64.(x)) isa Vector{Float64}
+
+    # The shared panel grid and its quadrature are Float32.
+    wins = map(xi -> _cdf_point_window(l, g, xi), x)
+    L, U = @inferred _window_union(wins)
+    @test L isa Float32 && U isa Float32
+    raw = @inferred _convolved_quadrature_composite(
+        l, g, _convolution_cdf, x, wins, L, U
+    )
+    @test raw isa Vector{Float32}
+end

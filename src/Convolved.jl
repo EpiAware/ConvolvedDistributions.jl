@@ -1017,16 +1017,26 @@ end
 # Any NaN endpoint (a NaN evaluation point) poisons the union so the
 # caller falls back to per-point scalar solves.
 function _window_union(wins)
-    L, U = Inf, -Inf
+    T = _window_union_float(eltype(wins))
+    L, U = T(Inf), T(-Inf)
     for w in wins
-        wl = Float64(primal(w[1]))
-        wu = Float64(primal(w[2]))
-        (isnan(wl) || isnan(wu)) && return (NaN, NaN)
+        wl = T(primal(w[1]))
+        wu = T(primal(w[2]))
+        (isnan(wl) || isnan(wu)) && return (T(NaN), T(NaN))
         wu > wl || continue
         L = _min2(L, wl)
         U = _max2(U, wu)
     end
     return L, U
+end
+
+# The plain float type of the union window: `Float32`/`Float16` when the
+# per-point windows are, else `Float64`. Read from the element type of the
+# windows, with an AD number replaced by its primal type.
+function _window_union_float(::Type{W}) where {W}
+    P = typeof(primal(zero(fieldtype(W, 1))))
+    Q = typeof(primal(zero(fieldtype(W, 2))))
+    return _small_float(promote_type(P, Q))
 end
 
 # Batched composite quadrature: the raw per-point integrals
@@ -1070,7 +1080,7 @@ end
 # Node locations of the shared panel grid: primal `Float64`s, a fixed
 # hyperparameter of the rule (like `_panel_breaks`), so no AD backend
 # differentiates through them. `@noinline` so the per-backend shields attach.
-@noinline function _panel_nodes(bounds::Vector{Float64}, nd)
+@noinline function _panel_nodes(bounds::Vector{<:AbstractFloat}, nd)
     np = length(nd)
     npan = length(bounds) - 1
     return [
@@ -1082,10 +1092,11 @@ end
 
 function _convolved_quadrature_composite(
         last_comp, rest, kernel::F, x::AbstractVector{<:Real},
-        wins, L::Float64, U::Float64
-    ) where {F}
-    np = length(_PANEL_GL.nodes)
-    nd, wts = _PANEL_GL.nodes, _PANEL_GL.weights
+        wins, L::T, U::T
+    ) where {F, T <: Union{Float16, Float32, Float64}}
+    rule = _as_eltype(_PANEL_GL, T)
+    np = length(rule.nodes)
+    nd, wts = rule.nodes, rule.weights
     bounds = vcat(L, _panel_breaks(last_comp, L, U), U)
     npan = length(bounds) - 1
 
@@ -1113,13 +1124,13 @@ end
 # One point's share of the batched composite quadrature (see
 # `_convolved_quadrature_composite`).
 function _composite_point(
-        kernel::F, rest, last_comp, xj, wl, wu, bounds::Vector{Float64},
-        Tc, Wc, z
-    ) where {F}
+        kernel::F, rest, last_comp, xj, wl, wu,
+        bounds::Vector{B}, Tc, Wc, z
+    ) where {F, B <: AbstractFloat}
     wu > wl || return z
     np = size(Tc, 1)
-    wlp = Float64(primal(wl))
-    wup = Float64(primal(wu))
+    wlp = B(primal(wl))
+    wup = B(primal(wu))
     ilo = searchsortedfirst(bounds, wlp)
     ihi = searchsortedlast(bounds, wup)
     integrand = t -> kernel(rest, xj - t) * pdf_ad_safe(last_comp, t)
@@ -1573,6 +1584,16 @@ function cdf(d::Convolved, x::AbstractVector{<:Real})
     return convolved_cdf(d, d.components, x, d.method)
 end
 
+# Element type of a batched numeric result. `eltype(d)` stays `Float64` for a
+# `Float32` law, so a `Float32` point and `Float32` parameters are read from
+# the parameter type instead; anything else keeps the promotion with `eltype(d)`
+# (AD numbers are promoted in later, from the quadrature result).
+function _batched_eltype(d, x)
+    T = promote_type(eltype(x), float(eltype(d)))
+    S = _small_float(float(promote_type(eltype(x), safe_partype(d))))
+    return S === Float64 ? T : S
+end
+
 # Batched numeric CDF via the composite panel grid: each point keeps the
 # scalar path's decomposition
 #   F_X(x_i) = F_C(cut_i) + ∫_{lower_i}^{upper_i} F_R(x_i - t) f_C(t) dt
@@ -1580,7 +1601,7 @@ end
 # while the quadrature shares panel nodes and f_C evaluations across the
 # batch (see `_convolved_quadrature_composite`).
 function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
-    T = promote_type(eltype(x), float(eltype(d)))
+    T = _batched_eltype(d, x)
     _native_quadrature(d) ||
         return map(xi -> _convolved_numeric_cdf(d, T(xi)), x)
     last_comp = d.components[end]
@@ -1624,7 +1645,7 @@ end
 # Batched numeric PDF via the composite panel grid. No saturated
 # constant (f_R vanishes outside support).
 function _convolved_numeric_pdf_batched(d::Convolved, x::AbstractVector{<:Real})
-    T = promote_type(eltype(x), float(eltype(d)))
+    T = _batched_eltype(d, x)
     _native_quadrature(d) ||
         return map(xi -> _convolved_numeric_pdf(d, T(xi)), x)
     last_comp = d.components[end]
