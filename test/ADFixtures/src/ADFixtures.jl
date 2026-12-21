@@ -340,6 +340,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [1.5, 2.0], (Constant(cdf_obs),)
     )
+    # The uniform-window mass of a `Convolved` delay that has no closed form,
+    # at an observation of 0 and at positive ones. The delay's parameter type
+    # comes from `partype`, which has to carry the `Dual` or tracked parameter.
+    _push!(
+        "Uniform-window cdf of a Convolved Gamma+LogNormal delay",
+        (θ, xs) -> let c = convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.5))
+            sum(
+                x -> ConvolvedDistributions.uniform_window_cdf(
+                    c, Uniform(0.0, 1.0), x,
+                    t -> ConvolvedDistributions.gl_integrate(
+                        u -> u * pdf(c, u), zero(t), t
+                    )
+                ),
+                xs
+            )
+        end,
+        [2.0, 0.3], (Constant([0.0, 0.5, 3.0]),)
+    )
     # Batched cdf through the same closed form (scalar and batched paths
     # are separate `cdf` methods -- see src/Convolved.jl -- so both need
     # a differentiated check).
