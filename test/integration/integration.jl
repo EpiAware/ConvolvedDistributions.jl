@@ -58,6 +58,28 @@ end
     end
 end
 
+@testitem "Integrals.jl solvers return a concrete type that AD can infer" begin
+    using Distributions, ForwardDiff
+    using Integrals: QuadGKJL, HCubatureJL
+
+    f(u) = exp(-u^2)
+    for solver in (QuadGKJL(), HCubatureJL())
+        @test @inferred(ConvolvedDistributions.integrate(solver, f, 0.0, 1.5)) isa
+            Float64
+    end
+
+    # The same holds for a convolution built on the solver, with a dual
+    # parameter, so a gradient objective does not infer an abstract type.
+    obj(θ) = cdf(
+        convolved(
+            Gamma(θ, 1.0), LogNormal(0.5, 0.4);
+            method = NumericSolver(QuadGKJL())
+        ), 2.0
+    )
+    @test @inferred(obj(2.0)) isa Float64
+    @test isfinite(ForwardDiff.derivative(obj, 2.0))
+end
+
 @testitem "convolved agrees across integration solvers" begin
     using Distributions
     using Integrals: QuadGKJL, IntegralProblem, solve
