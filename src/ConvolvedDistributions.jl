@@ -67,7 +67,7 @@ using Distributions: Distributions, UnivariateDistribution,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
     TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
     stdlogx, quantile, support, probs, partype, Distribution, Univariate,
-    ValueSupport, median
+    ValueSupport
 
 using LogExpFunctions: log1mexp, logsubexp
 
