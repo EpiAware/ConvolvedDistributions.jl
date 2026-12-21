@@ -1110,3 +1110,42 @@ end
     @test !isdefined(ConvolvedDistributions, :_accepts_kwargs)
     @test !(:convolve_series in names(ConvolvedDistributions))
 end
+
+@testitem "partype of a combination carries its components' parameter type" begin
+    using ConvolvedDistributions, Distributions, ForwardDiff, Test
+
+    D = ForwardDiff.Dual{Nothing, Float64, 1}
+    dual(x) = ForwardDiff.Dual{Nothing}(x, 1.0)
+    g = Gamma(dual(2.0), 1.0)
+    ln = LogNormal(0.3, 0.5)
+
+    @test partype(convolved(Gamma(2.0, 1.0), ln)) === Float64
+    @test partype(convolved(g, ln)) === D
+    @test partype(difference(g, ln)) === D
+    @test partype(product(g, ln)) === D
+    @test partype(ratio(g, ln)) === D
+    @test partype(compound(Poisson(2.0), g)) === D
+    @test @inferred(partype(convolved(g, ln))) === D
+
+    # A uniform-window mass of a delay with `Dual` parameters keeps the
+    # tangent, at an observation of 0 and at a positive one.
+    f(θ, x) = begin
+        c = convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.5))
+        ConvolvedDistributions.uniform_window_cdf(
+            c, Uniform(0.0, 1.0), x,
+            t -> ConvolvedDistributions.gl_integrate(
+                u -> u * pdf(c, u), zero(t), t
+            )
+        )
+    end
+    θ = [2.0, 0.3]
+    for x in (0.0, 0.5, 3.0)
+        grad = ForwardDiff.gradient(p -> f(p, x), θ)
+        h = 1.0e-6
+        fd = [
+            (f([θ[1] + h, θ[2]], x) - f([θ[1] - h, θ[2]], x)) / 2h,
+            (f([θ[1], θ[2] + h], x) - f([θ[1], θ[2] - h], x)) / 2h,
+        ]
+        @test grad ≈ fd atol = 1.0e-6
+    end
+end
