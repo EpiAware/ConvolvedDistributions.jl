@@ -20,12 +20,16 @@ const QuadGK = Integrals.QuadGK
 # Route a scalar integral through Integrals.jl. The integrand is wrapped to
 # the `(u, p)` signature Integrals.jl expects (the package's integrands are
 # already closed over their parameters, so `p` is unused). `solve(...)[1]`
-# returns the scalar integral value, matching the `integrate` contract.
+# returns the scalar integral value, matching the `integrate` contract. The
+# solution's value type does not infer, so the result is converted to the type
+# of integrand times width, which keeps the caller's return type concrete.
 function integrate(
         solver::AbstractIntegralAlgorithm, f::F, lower, upper
     ) where {F}
     prob = IntegralProblem((u, _) -> f(u), (lower, upper))
-    return solve(prob, solver)[1]
+    ftype = Base.promote_op(f, typeof(lower))
+    T = Base.promote_op(*, ftype, typeof(upper - lower))
+    return convert(T, solve(prob, solver)[1])::T
 end
 
 # `QuadGKJL` over a finite window: adaptive Gauss-Kronrod subdivision decides
