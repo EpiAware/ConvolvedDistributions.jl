@@ -99,21 +99,14 @@ It delegates to the closed form when one exists and falls back to AD-safe numeri
 It also takes more than two components, keeps exact analytic moments, and stays differentiable with respect to the component parameters.
 If you only ever combine an analytic pair and want the closed-form type back directly, `Distributions.convolve` is fine; for anything else use `convolved`.
 
-## Why does `quantile` need the Optimization extension?
+## How is `quantile` computed?
 
-There is no closed-form inverse CDF for a generic convolution or difference, so the quantile is found by numerically inverting `cdf` with a Nelder-Mead solve.
-That solver stack is a deliberate weak dependency: `cdf`, `pdf`, `logpdf`, moments, sampling, and `truncated` scoring never need it, so the core package stays dependency-light.
-Load both trigger packages to activate it:
-
-```julia
-using Optimization, OptimizationOptimJL
-
-quantile(d, 0.5)
-```
-
-Loading the extension also enables `rand` on `truncated` wrappers of `Convolved`, `Difference`, `Product`, `Ratio`, and a `Continuous`-typed `Compound`, which routes through the base `quantile`.
-A `Discrete`-typed `Compound` has an exact lattice `quantile` in core and needs no extension for it.
-Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly and needs no extension.
+There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level.
+It needs no extra package, and `rand` on a `truncated` wrapper routes through it.
+A `Discrete`-typed `Compound` has an exact lattice `quantile`.
+Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly.
+The optional Optimization extension adds a Nelder-Mead solver, `quantile_by_optimisation`, for integer-lattice folds the exact scan cannot reach and for your own distributions.
+See the [Optimization extension](@ref extension-optimization) page.
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 
@@ -124,14 +117,8 @@ For `ratio` it means both are zero-mean `Normal`, both `Gamma`, or both `Chisq`.
 For `compound` it means the summand is `Bernoulli` and the count `Poisson`, `Binomial`, `NegativeBinomial`, or `Geometric`.
 Otherwise it falls back to Gauss-Legendre quadrature, or to the exact recursion for `compound`.
 The solver `NumericSolver()` forces the quadrature path, or the exact recursion for `compound`, even when a closed form exists.
-Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two:
-
-```@example faq
-da = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0))
-dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
-    method = NumericSolver())
-cdf(da, 2.0), cdf(dn, 2.0)
-```
+Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two.
+The [Getting started](@ref getting-started) page compares them on an example.
 
 Both constructors also accept a custom solver payload that the numeric path honours.
 A `NumericSolver(GaussLegendre(; n = 256))`, or `AnalyticalSolver(…)`, raises the nodal accuracy of the quadrature.
@@ -147,12 +134,12 @@ The composite quadrature grid shares its panel nodes and integration-component d
 That sharing is what makes the batched path cheap.
 The widest measured batched-vs-scalar `logpdf` gap is below `4e-15`, for batches spanning 16-fold up to a thousand-fold point ranges and including heavy-tailed integration components.
 
-## How do I convolve a numeric timeseries?
+## [How do I convolve a numeric timeseries?](@id faq-timeseries)
 
 `ConvolvedDistributions.jl` combines random variables into distributions (`convolved`, `difference`, `product`, `ratio`), rather than convolving numeric vectors.
 For timeseries convolution and time-varying delays, use [`ComposableRecurrences.jl`](https://github.com/EpiAware/ComposableRecurrences.jl) (`Convolution` and `Recurrence`) together with [`CensoredDistributions.jl`](https://github.com/EpiAware/CensoredDistributions.jl) (`interval_censored` and `double_interval_censored`) when discretising continuous delay distributions onto a discrete lag grid.
 
-## Can I use this with automatic differentiation?
+## [Can I use this with automatic differentiation?](@id faq-ad)
 
 Yes.
 The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction.
@@ -160,7 +147,7 @@ The quadrature uses fixed nodes, the integration window is shielded from the tap
 Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend.
 Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run.
 The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status.
-Note that `quantile` (via the Optimization extension) is a numeric root-find and is not intended to sit on an AD path.
+Note that `quantile` is a numeric root-find on primal values, so it carries no gradient.
 
 ## How does this relate to CensoredDistributions.jl and ComposedDistributions.jl?
 
@@ -186,14 +173,8 @@ The tutorial `.jl` files are plain Julia scripts that can be run top-to-bottom i
 
 ## I get "Package not found" errors
 
-Make sure you are in the right environment; the registered release installs with `Pkg.add("ConvolvedDistributions")`, and the development version by URL:
-
-```julia
-using Pkg
-Pkg.activate(".")           # Activate current directory
-Pkg.instantiate()           # Install dependencies
-Pkg.add(url = "https://github.com/EpiAware/ConvolvedDistributions.jl")
-```
+Make sure you are in the right environment, then follow the [Installation](@ref installation) page.
+For a development checkout, see the [Developer FAQ](@ref developer-faq).
 
 ## How do I cite ConvolvedDistributions?
 

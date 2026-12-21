@@ -51,11 +51,9 @@ d_trunc = truncated(d; upper = 10.0)
 cdf(d_trunc, 5.0)
 ```
 
-Loading the Optimization extension adds `quantile` support by numerically inverting the CDF:
+The quantile is found by numerically inverting the CDF, with no extra package:
 
 ```julia
-using Optimization, OptimizationOptimJL
-
 quantile(d, 0.5)
 ```
 
