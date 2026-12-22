@@ -90,8 +90,9 @@ const _MESH_LEVELS = (
     _CONVOLVED_TAIL, 1.0e-6, 1.0e-4, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99,
     1 - 1.0e-4, 1 - 1.0e-6, 1 - _CONVOLVED_TAIL,
 )
-# The 10% and 90% points among them.
+# The 10% and 90% points among them, and the outermost.
 const _DECILES = (5, 9)
+const _OUTERMOST = (1, length(_MESH_LEVELS))
 
 const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
 
@@ -115,9 +116,9 @@ _bounds_quantiles(comp) = _has_own_quantile(comp, 0.5) ||
 _bounds_quantiles(::AbstractConvolvedDistribution) = true
 
 # Where `z` lies in the law: `-1` below both 10% points combined, `1` above both
-# 90% points combined, and `0` in the bulk between, by a union bound.
-function _side(op, z, cpts, rpts)
-    lo, hi = _DECILES
+# 90% points combined, and `0` in the bulk between, by a union bound. Another
+# pair of levels moves the ends of the bulk.
+function _side(op, z, cpts, rpts, (lo, hi) = _DECILES)
     z < _combined(op, cpts[lo], cpts[hi], rpts[lo]) && return -1
     z > _combined(op, cpts[hi], cpts[lo], rpts[hi]) && return 1
     return 0
@@ -130,7 +131,7 @@ function _combined(::_Quotient, c, c_opposite, r::T) where {T}
 end
 
 # The outermost levels hold too little mass to need panels, except those of the
-# end that a tail comes from.
+# end that a tail comes from. Past them all, every level can matter.
 function _drop_tails(x::_MeshPoints{T}, side::Int) where {T}
     n = length(x)
     keep(i) = (i > 2 || side < 0) && (i < n - 1 || side > 0)
@@ -389,8 +390,9 @@ end
     ) where {T}
     tail = _side(op, z, cpts, rpts)
     bulk = tail == 0
-    cmesh = _drop_tails(cpts, _side_of_c(op, tail))
-    rmesh = _drop_tails(rpts, tail)
+    far = _side(op, z, cpts, rpts, _OUTERMOST) != 0
+    cmesh = far ? cpts : _drop_tails(cpts, _side_of_c(op, tail))
+    rmesh = far ? rpts : _drop_tails(rpts, tail)
     up = _increasing(op, z)
     to_t(r) = _inverse(op, z, r)
     to_r(t) = _partner(op, z, t)
