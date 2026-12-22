@@ -844,6 +844,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0], (Constant(obs),)
     )
 
+    # The point mass of a discrete subtrahend counts at the point itself.
+    _push!(
+        "Difference Poisson-DiscreteNonParametric mixed fold",
+        (θ, xs) -> sum(xs) do x
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[2], 1 - θ[2]])
+            logcdf(difference(Poisson(θ[1]), atoms), x)
+        end,
+        [3.0, 0.4], (Constant([0.5, 1.5, 3.2]),)
+    )
+
     # The discrete factor of a product is truncated above zero, and its
     # parameters are fixed: Distributions.jl does not differentiate a
     # truncated Poisson.

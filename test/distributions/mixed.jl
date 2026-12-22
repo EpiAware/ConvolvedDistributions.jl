@@ -96,6 +96,20 @@ end
     @test isapprox(c2[end], 1.0; atol = 1.0e-6)
 end
 
+@testitem "Difference mixed fold: a point mass at the point counts" setup = [MixedCases] begin
+    D = Poisson(3.0)
+    A = DiscreteNonParametric([0.5, 1.5], [0.4, 0.6])
+    joint = [(k, a, pdf(D, k) * pdf(A, a)) for k in 0:60, a in (0.5, 1.5)]
+    # Points with a mass exactly there, and points between them.
+    for z in (-1.5, -0.5, -0.2, 0.5, 0.7, 1.5, 4.5)
+        below = sum(p for (k, a, p) in joint if k - a <= z; init = 0.0)
+        @test cdf(difference(D, A), z) ≈ below atol = 1.0e-7
+        @test ccdf(difference(D, A), z) ≈ 1 - below atol = 1.0e-7
+        reflected = sum(p for (k, a, p) in joint if a - k <= z; init = 0.0)
+        @test cdf(difference(A, D), z) ≈ reflected atol = 1.0e-7
+    end
+end
+
 @testitem "Difference mixed fold: Monte Carlo sanity check" setup = [MixedCases] begin
     using Random
 
