@@ -27,7 +27,8 @@ using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
-    Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
+    Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
+    truncated
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -320,12 +321,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # The difference peaks inside its support, where the integral splits.
     _push!(
         "Convolved Gamma+Difference(LogNormal,LogNormal) heavy logcdf",
-        (θ, x) -> logcdf(
-            convolved(
-                Gamma(θ[1], 2.0),
-                difference(LogNormal(θ[2], θ[3]), LogNormal(1.0, 3.0))
-            ), x
-        ),
+        (θ, x) -> begin
+            # A small rule keeps the ReverseDiff tape small.
+            method = NumericSolver(GaussLegendre(; n = 6))
+            gap = difference(
+                LogNormal(θ[2], θ[3]), LogNormal(1.0, 3.0); method
+            )
+            logcdf(convolved(Gamma(θ[1], 2.0), gap; method), x)
+        end,
         [2.5, 1.0, 3.0], (Constant(3.0),)
     )
     # Convolved analytic moments: mean/var are the sums of the component
@@ -820,6 +823,49 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             x -> logpdf(convolved(Poisson(θ[1]), Gamma(θ[2], 1.0)), x), xs
         ),
         [3.0, 2.0], (Constant(obs),)
+    )
+
+    # A difference folds each argument order its own way: a discrete minuend
+    # reads the other side's upper tail in the CDF.
+    _push!(
+        "Difference Poisson-Normal mixed fold",
+        (θ, xs) -> sum(xs) do x
+            d = difference(Poisson(θ[1]), Normal(θ[2], 1.0))
+            logpdf(d, x) + logcdf(d, x)
+        end,
+        [3.0, 0.5], (Constant(obs),)
+    )
+    _push!(
+        "Difference Gamma-Poisson mixed fold",
+        (θ, xs) -> sum(xs) do x
+            d = difference(Gamma(θ[1], 1.0), Poisson(θ[2]))
+            logpdf(d, x) + logcdf(d, x)
+        end,
+        [2.0, 3.0], (Constant(obs),)
+    )
+
+    # The point mass of a discrete subtrahend counts at the point itself.
+    _push!(
+        "Difference Poisson-DiscreteNonParametric mixed fold",
+        (θ, xs) -> sum(xs) do x
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[2], 1 - θ[2]])
+            logcdf(difference(Poisson(θ[1]), atoms), x)
+        end,
+        [3.0, 0.4], (Constant([0.5, 1.5, 3.2]),)
+    )
+
+    # The discrete factor of a product is truncated above zero, and its
+    # parameters are fixed: Distributions.jl does not differentiate a
+    # truncated Poisson.
+    _push!(
+        "Product Poisson*Gamma mixed fold",
+        (θ, xs) -> sum(xs) do x
+            d = product(
+                truncated(Poisson(3.0), 1, 15), Gamma(θ[1], θ[2])
+            )
+            logpdf(d, x) + logcdf(d, x)
+        end,
+        [2.0, 1.0], (Constant(obs),)
     )
 
     # Finite-support discrete components (`DiscreteNonParametric`). Two
