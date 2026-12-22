@@ -200,13 +200,20 @@ end
     # changes where the CDF one below does.
     cdf(d.family(lo), at) == cdf(d.family(hi), at) && (at -= 1)
     below = _FamilyCDF(d.family, at)
-    # A count in the far tail comes from parameters past the quantiles above.
-    if isinf(maximum(d.law))
-        for _ in 1:_FAMILY_STEPS
-            abs(below(lo) - below(hi)) > 1 - _CONVOLVED_TAIL && break
-            hi += hi - lo
-        end
+    isinf(maximum(d.law)) && (hi = _past_family(below, lo, hi))
+    return _family_levels(below, lo, hi)
+end
+
+# A count in the far tail comes from parameters past the quantiles of the law.
+function _past_family(below, lo, hi)
+    for _ in 1:_FAMILY_STEPS
+        abs(below(lo) - below(hi)) > 1 - _CONVOLVED_TAIL && break
+        hi += hi - lo
     end
+    return hi
+end
+
+function _family_levels(below, lo, hi)
     least, most = minmax(below(lo), below(hi))
     falls = below(lo) == most
     # A law that spans many orders of magnitude is searched on the log scale.
