@@ -197,7 +197,7 @@ end
 # difference is weighted by the square of the other's terms, so the error is
 # that of the smaller. A mean that overflows is held at a finite size.
 function _expectation_between(
-        pe::F, upe::G, l, h, F_l, F_h
+        component, pe::F, upe::G, l, h, F_l, F_h
     ) where {F, G}
     M_l = _partial_expectation_at(pe, l, F_l)
     M_h = _partial_expectation_at(pe, h, F_h)
@@ -206,6 +206,8 @@ function _expectation_between(
     weight = upper / (lower + upper)
     return weight * (M_h - M_l) + (1 - weight) * (N_l - N_h)
 end
+# The incomplete beta behind the lower one loses more than that by a shape of 1.
+_expectation_between(::LogLogistic, pe, upe, l, h, F_l, F_h) = upe(l) - upe(h)
 _held_finite(x) = min(x, floatmax(typeof(primal(x)))^(1 // 4))
 
 # A window much narrower than the delay it sits on: the integration by parts
@@ -754,7 +756,7 @@ function _invgamma_uniform_ccdf(comp::InverseGamma, window::Uniform, x::Real)
     S_h = cdf_ad_safe(inv_g, inv(h))
     S_l = cdf_ad_safe(inv_g, inv(l))
     between = _expectation_between(
-        t -> m * ccdf_ad_safe(inv_gm1, inv(t)),
+        comp, t -> m * ccdf_ad_safe(inv_gm1, inv(t)),
         t -> m * cdf_ad_safe(inv_gm1, inv(t)), l, h, nothing, nothing
     )
     val = (h * S_h - l * S_l + between) / w
@@ -1017,7 +1019,7 @@ function uniform_window_ccdf(
     S_h = _survival(component, h)
     S_l = _survival(component, l)
     between = _expectation_between(
-        partial_expectation, upper_partial_expectation, l, h,
+        component, partial_expectation, upper_partial_expectation, l, h,
         cdf_ad_safe(component, l), F_h
     )
     val = (h * S_h - l * S_l + between) / w
@@ -1132,7 +1134,9 @@ function uniform_window_ccdf(
             S_l = S_held && primal(l) == h_prev ? S_prev :
                 _survival(component, l)
             F_l = primal(l) == h_prev ? F_prev : cdf_ad_safe(component, l)
-            between = _expectation_between(pe, upe, l, h, F_l, F_h)
+            between = _expectation_between(
+                component, pe, upe, l, h, F_l, F_h
+            )
             val = (h * S_h - l * S_l + between) / w
             out[j] = convert(T, clamp(val, zero(val), one(val)))::T
             S_prev = S_h
