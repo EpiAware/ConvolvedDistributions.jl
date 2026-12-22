@@ -326,8 +326,11 @@ end
 function partial_expectation(component::LogNormal)
     μ, σ = meanlogx(component), stdlogx(component)
     shifted = LogNormal(μ + σ^2, σ)
-    m = exp(μ + σ^2 / 2)
-    return t -> m * cdf_ad_safe(shifted, t)
+    logm = μ + σ^2 / 2
+    m = exp(logm)
+    # A mean too large for a float can still have a finite share below `t`.
+    return t -> isfinite(primal(m)) ? m * cdf_ad_safe(shifted, t) :
+        exp(logm + logcdf_ad_safe(shifted, t))
 end
 
 # g(t) = γ(1 + 1/k, (t/λ)^k), the lower incomplete gamma function via

@@ -25,8 +25,7 @@ A mixed Poisson law has them in closed form from the moments of `law`, and its
 probability generating function is the mgf of `law` at ``s - 1``.
 A draw takes `p` from `law`, then a draw from `family(p)`.
 
-The support is read from `family` at the median of `law`, so it must not depend
-on the parameter.
+The laws `family` returns must share one support, whatever the parameter.
 Build one with [`mixed`](@ref).
 
 # Fields
@@ -106,15 +105,17 @@ function mixed(family, law)
     return Mixed{F, typeof(law), S}(family, law)
 end
 
-# The parameter window the quadrature integrates over must lie inside the
-# parameters `family` accepts, so a bad pairing fails at construction.
+# `family` must accept the parameters the quadrature reaches, and give each the
+# same support, so a bad pairing fails at construction. The outer quantiles
+# stand for the ends of the law, where a family can be undefined, as
+# `Gamma(2.0, 0.0)` is, or degenerate, as `Poisson(0.0)` is.
 function _check_parameter_support(family, law)
     _check_law_methods(law, "mixed(family, law)")
     _check_continuous_law(law)
-    lo, hi = _fourier_leaf_bounds(law)
-    try
-        family(lo)
-        family(hi)
+    lo = _window_quantile(law, _FOURIER_TAIL)
+    hi = _window_quantile(law, 1 - _FOURIER_TAIL)
+    s1, s2 = try
+        map(p -> (minimum(family(p)), maximum(family(p))), (lo, hi))
     catch err
         err isa Union{ArgumentError, DomainError} || rethrow()
         throw(
@@ -124,6 +125,12 @@ function _check_parameter_support(family, law)
             )
         )
     end
+    s1 == s2 || throw(
+        ArgumentError(
+            "mixed(family, law) requires laws that share one support, but " *
+                "`family` gives $s1 at the parameter $lo and $s2 at $hi"
+        )
+    )
     return nothing
 end
 
@@ -179,6 +186,11 @@ function _mix(g, d::Mixed)
     return _panel_integrate(integrand, lo, hi, d.law)
 end
 
+function EpiAwareADTools.primal_distribution(d::Mixed{F, D, S}) where {F, D, S}
+    law = primal_distribution(d.law)
+    return Mixed{F, typeof(law), S}(d.family, law)
+end
+
 _representative(d::Mixed) = d.family(_median_parameter(d.law))
 
 Distributions.params(d::Mixed) = (d.law,)
@@ -209,6 +221,14 @@ function Distributions.cdf(d::Mixed, x::Real)
     one_ = one(float(safe_partype(d.law)))
     return clamp(_mix(m -> cdf(m, x), d), zero(one_), one_)
 end
+
+function Distributions.quantile(d::Mixed, p::Real)
+    _validate_quantile_p(p)
+    p == 0 && return minimum(d)
+    p == 1 && return maximum(d)
+    return _numeric_quantile(d, p)
+end
+_quantile_start(d::Mixed, p) = _window_quantile(_representative(d), p)
 
 # `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
 # the rate law at `s - 1`.

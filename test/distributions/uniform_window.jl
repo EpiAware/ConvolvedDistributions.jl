@@ -1128,3 +1128,20 @@ end
     @test ForwardDiff.gradient(shared, θ) ≈
         ForwardDiff.gradient(pointwise, θ) rtol = 1.0e-12
 end
+
+@testitem "A LogNormal window stays finite where the mean overflows" begin
+    using Distributions
+
+    for μ in (709.0, 710.0, 2000.0)
+        d = convolved(LogNormal(μ, 1.0), Uniform(0.0, 1.0))
+        @test cdf(d, 2.0) == 0
+        @test logcdf(d, 2.0) == -Inf
+        @test ccdf(d, 2.0) == 1
+        @test logccdf(d, 2.0) == 0
+        @test cdf(d, [0.5, 2.0]) == [0, 0]
+    end
+    # Where the mass is, the window is negligible.
+    wide = LogNormal(705.0, 5.0)
+    x = exp(700.0)
+    @test cdf(convolved(wide, Uniform(0.0, 1.0)), x) ≈ cdf(wide, x)
+end

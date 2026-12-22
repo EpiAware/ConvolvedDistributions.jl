@@ -196,3 +196,43 @@ end
     mean_of(a) = mean(mixed(p -> Binomial(5, p), Beta(a, 3.0)))
     @test ForwardDiff.derivative(mean_of, 2.0) ≈ 15 / 25 atol = 1.0e-8
 end
+
+@testitem "mixed rejects a family whose support moves with the parameter" begin
+    using Distributions
+
+    err = try
+        mixed(s -> Uniform(0, s), Uniform(1, 3))
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("share one support", err.msg)
+    @test_throws ArgumentError mixed(a -> Pareto(2.0, a), Uniform(1, 3))
+end
+
+@testitem "mixed takes a family undefined at the open end of the law" begin
+    using Distributions
+
+    # A zero scale is no Gamma, and no LogNormal scale is zero.
+    d = mixed(s -> Gamma(2.0, s), LogNormal(0.0, 0.5))
+    @test mean(d) ≈ 2 * mean(LogNormal(0.0, 0.5))
+    @test 0 < cdf(d, 2.0) < 1
+end
+
+@testitem "mixed has a quantile" begin
+    using Distributions
+
+    # A Gamma mixture of Poissons is a negative binomial, and a Normal mixture
+    # of Normals is a Normal.
+    counts = mixed(Poisson, Gamma(2.0, 1.0))
+    normal = mixed(x -> Normal(x, 1.0), Normal(0.0, 2.0))
+    total = Normal(0.0, sqrt(5.0))
+    for p in (0.05, 0.4, 0.5, 0.95)
+        @test quantile(counts, p) == quantile(NegativeBinomial(2.0, 0.5), p)
+        @test quantile(normal, p) ≈ quantile(total, p) atol = 1.0e-8
+    end
+    @test quantile(counts, 0.0) == 0
+    @test quantile(counts, 1.0) == Inf
+    @test median(counts) isa Int
+    @test_throws ArgumentError quantile(normal, 1.1)
+end
