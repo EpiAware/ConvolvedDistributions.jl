@@ -11,9 +11,9 @@
 #   mapped through `r(t)`. Neither a component much narrower than the other
 #   nor a point far in the tail falls between the nodes, and the answer does
 #   not depend on the order of the components.
-# - Next to an end where a density diverges or has a kink (a `Gamma` or `Weibull`
-#   shape that is not a whole number), the integral runs over the log distance
-#   from that end, where a power law is a smooth exponential.
+# - Next to an end where a density diverges or has a kink (a `Gamma` or
+#   `Weibull` shape that is not a whole number), the integral runs over the log
+#   distance from that end, where a power law is a smooth exponential.
 # - The part of `C` cut off the window is added back as its mass times `K` at
 #   the cut.
 #
