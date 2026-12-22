@@ -25,9 +25,15 @@ _fold_argument(::Difference, ::Val{1}, z, k) = k - z
 _fold_argument(::Difference, ::Val{2}, z, k) = z + k
 _fold_argument(::Product, ::Val, z, k) = z / k
 
-# `D - C <= z` is `C >= k - z`, so a discrete minuend reads the upper tail.
+# `D - C <= z` is `C >= k - z`, so a discrete minuend reads the upper tail, with
+# the atom of a discrete `C` at `k - z` itself.
 _fold_below(::Any, ::Val, C, c) = cdf_ad_safe(C, c)
 _fold_below(::Difference, ::Val{1}, C, c) = ccdf_ad_safe(C, c)
+function _fold_below(
+        ::Difference, ::Val{1}, C::DiscreteUnivariateDistribution, c
+    )
+    return ccdf_ad_safe(C, c) + pdf_ad_safe(C, c)
+end
 
 # `z = k c` scales a density by `1 / k` but not a probability mass, which is
 # what a discrete `C` off the integer lattice has.
