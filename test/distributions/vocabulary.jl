@@ -146,20 +146,20 @@ end
     @test occurrence_probability(difference(y, y)) == 1.0
 end
 
-@testitem "_has_own_quantile is cheap, inferred and follows later definitions" begin
+@testitem "_has_own_method is cheap, inferred and follows later definitions" begin
     using Distributions, Test
-    using ConvolvedDistributions: _has_own_quantile
+    using ConvolvedDistributions: _has_own_method
 
     struct LateQuantile end
-    @test !_has_own_quantile(LateQuantile(), 0.5)
+    @test !_has_own_method(quantile, LateQuantile(), 0.5)
     Distributions.quantile(::LateQuantile, p::Real) = p
-    @test _has_own_quantile(LateQuantile(), 0.5)
-    @test (@inferred _has_own_quantile(LateQuantile(), 0.5)) isa Bool
+    @test _has_own_method(quantile, LateQuantile(), 0.5)
+    @test (@inferred _has_own_method(quantile, LateQuantile(), 0.5)) isa Bool
 end
 
-@testitem "_has_own_quantile is safe to call from many tasks at once" begin
+@testitem "_has_own_method is safe to call from many tasks at once" begin
     using Distributions, Test
-    using ConvolvedDistributions: _has_own_quantile
+    using ConvolvedDistributions: _has_own_method
 
     struct ThreadedOwn end
     struct ThreadedBare end
@@ -170,8 +170,8 @@ end
             Threads.@spawn(
                 [
                     (
-                        _has_own_quantile(ThreadedOwn(), 0.5),
-                        _has_own_quantile(ThreadedBare(), 0.5),
+                        _has_own_method(quantile, ThreadedOwn(), 0.5),
+                        _has_own_method(quantile, ThreadedBare(), 0.5),
                     )
                         for _ in 1:2000
                 ]

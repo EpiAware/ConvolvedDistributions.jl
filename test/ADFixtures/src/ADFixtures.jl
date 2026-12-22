@@ -960,11 +960,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
-    # A nested convolution under the default solver: three leaves, so the
-    # default `AnalyticalSolver` arm picks the Fourier route, and the
-    # `LogNormal` location moves the quantile panel breaks of its
-    # characteristic-function quadrature. Value and gradient match the
-    # `NumericSolver` route (see the tail-accuracy test items).
+    # A nested convolution under the default solver, regrouped as a window plus
+    # two delays.
     _push!(
         "Convolved Uniform+(Gamma+LogNormal) nested default cdf",
         (θ, obs) -> sum(
@@ -976,6 +973,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), obs
         ),
         [0.5], (Constant(obs),)
+    )
+
+    # A window plus two delays with diverging densities, from the lower tail to
+    # the upper. The window ends move with a parameter.
+    _push!(
+        "Convolved Uniform+(Weibull+Gamma) rough logcdf, logccdf and logpdf",
+        (θ, obs) -> begin
+            delays = convolved(Weibull(θ[1], θ[2]), Gamma(θ[3], θ[2]))
+            d = convolved(Uniform(θ[4], 1.5 + θ[4]), delays)
+            sum(x -> logcdf(d, x) + logccdf(d, x) + logpdf(d, x), obs)
+        end,
+        [0.6, 2.0, 0.5, 0.1], (Constant([0.4, 3.0, 40.0]),)
     )
 
     # A heterogeneous component tuple, a plain family next to a `Difference`,
