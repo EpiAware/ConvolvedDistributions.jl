@@ -65,9 +65,9 @@ using Distributions: Distributions, UnivariateDistribution,
     Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy,
     LogLogistic, LogNormal,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
-    TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
-    stdlogx, quantile, support, probs, partype, Distribution, Univariate,
-    ValueSupport
+    TDist, Uniform, Weibull, dof, location, ntrials, succprob, scale, shape,
+    meanlogx, stdlogx, quantile, support, probs, partype, Distribution,
+    Univariate, ValueSupport
 
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf

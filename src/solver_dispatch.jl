@@ -34,8 +34,8 @@ the path differentiable under every AD backend, and returning
 to pairwise collapse or numeric quadrature instead.
 
 For the built-in families, `Gamma` and `Exponential` additionally need
-matching scale/rate, `Binomial` and `NegativeBinomial` matching success
-probability, else `Distributions.convolve` throws.
+matching scales, and `Binomial` and `NegativeBinomial` matching success
+probabilities.
 
 # Examples
 ```julia
@@ -53,22 +53,39 @@ convolve_pair(a, b) = nothing
 
 convolve_pair(a::Normal, b::Normal) = Distributions.convolve(a, b)
 
+# Two laws whose scales, or success probabilities, agree sum to one with that
+# parameter. When they are separate parameters that only happen to agree, each
+# must still get its own derivative. The log of the characteristic function is
+# linear in the shape (or count), so the mean of the two weighted by shape
+# matches the sum to first order in their difference.
+_shared_parameter(n, p, m, q) = (n * p + m * q) / (n + m)
+
 function convolve_pair(a::Exponential, b::Exponential)
-    return scale(a) ≈ scale(b) ? Distributions.convolve(a, b) : nothing
+    scale(a) ≈ scale(b) || return nothing
+    return Gamma(2, (scale(a) + scale(b)) / 2; check_args = false)
 end
 
 function convolve_pair(a::Gamma, b::Gamma)
-    return scale(a) ≈ scale(b) ? Distributions.convolve(a, b) : nothing
+    scale(a) ≈ scale(b) || return nothing
+    θ = _shared_parameter(shape(a), scale(a), shape(b), scale(b))
+    return Gamma(shape(a) + shape(b), θ; check_args = false)
 end
 
 convolve_pair(a::Poisson, b::Poisson) = Distributions.convolve(a, b)
 
 function convolve_pair(a::Binomial, b::Binomial)
-    return succprob(a) ≈ succprob(b) ? Distributions.convolve(a, b) : nothing
+    succprob(a) ≈ succprob(b) || return nothing
+    n, m = ntrials(a), ntrials(b)
+    n + m == 0 && return a
+    p = _shared_parameter(n, succprob(a), m, succprob(b))
+    return Binomial(n + m, p; check_args = false)
 end
 
 function convolve_pair(a::NegativeBinomial, b::NegativeBinomial)
-    return succprob(a) ≈ succprob(b) ? Distributions.convolve(a, b) : nothing
+    succprob(a) ≈ succprob(b) || return nothing
+    r, s = params(a)[1], params(b)[1]
+    p = _shared_parameter(r, succprob(a), s, succprob(b))
+    return NegativeBinomial(r + s, p; check_args = false)
 end
 
 @doc "
