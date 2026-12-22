@@ -457,8 +457,6 @@ end
 @testitem "Convolved batched gradient on a wide batch" begin
     using Distributions, ForwardDiff
 
-    # A single point takes the shape derivative at a whole number to about 1e-7,
-    # and a batch more closely.
     obs = collect(0.5:0.5:8.0)
     θ₀ = [2.0, 1.0]
     d(θ) = convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4))
@@ -468,7 +466,7 @@ end
         g_scalar = ForwardDiff.gradient(
             θ -> sum(x -> f(d(θ), x), obs), θ₀
         )
-        @test g_batch ≈ g_scalar rtol = 1.0e-6
+        @test g_batch ≈ g_scalar rtol = 1.0e-8
     end
 end
 

@@ -61,13 +61,13 @@ import Base: minimum, maximum
 using Distributions: Distributions, UnivariateDistribution,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
     DiscreteNonParametric, UnivariateMixture,
-    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
+    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chi, Chisq,
     Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy,
     LogLogistic, LogNormal,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
-    TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
-    stdlogx, quantile, support, probs, partype, Distribution, Univariate,
-    ValueSupport
+    TDist, Uniform, Weibull, dof, location, ntrials, succprob, scale, shape,
+    meanlogx, stdlogx, quantile, support, probs, partype, Distribution,
+    Univariate, ValueSupport
 
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf

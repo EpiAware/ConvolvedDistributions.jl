@@ -97,7 +97,7 @@ end
     using ForwardDiff
     days = collect(1.0:20.0)
     # Equal scales, so the exact derivative is that of one `Gamma`.
-    for f in (cdf, pdf), a in (0.4, 2.0, 3.5)
+    for f in (cdf, pdf), a in (0.4, 1.0, 2.0, 3.5)
         batch(t) = sum(f(numeric(Gamma(t, 2.0), Gamma(1.3, 2.0)), days))
         exact(t) = sum(z -> f(Gamma(t + 1.3, 2.0), z), days)
         step = 1.0e-3
