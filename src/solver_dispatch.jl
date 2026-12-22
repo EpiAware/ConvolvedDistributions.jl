@@ -287,7 +287,7 @@ function convolved_cdf(
         x::Real, method::AnalyticalSolver
     )
     return _convolved_analytic_arm(
-        convolved_cdf, cdf, d, components, x,
+        convolved_cdf, cdf_ad_safe, d, components, x,
         method
     )
 end
@@ -327,7 +327,7 @@ function convolved_cdf(
         d::Convolved, components::Tuple,
         x::AbstractVector{<:Real}, method::AnalyticalSolver
     )
-    direct(c, xv) = map(xi -> cdf(c, xi), xv)
+    direct(c, xv) = map(xi -> cdf_ad_safe(c, xi), xv)
     return _convolved_analytic_arm(
         convolved_cdf, direct, d, components, x,
         method
@@ -366,7 +366,7 @@ function convolved_logcdf(
         x::Real, method::AnalyticalSolver
     )
     return _convolved_analytic_arm(
-        convolved_logcdf, logcdf, d, components,
+        convolved_logcdf, logcdf_ad_safe, d, components,
         x, method
     )
 end
@@ -403,7 +403,7 @@ function convolved_ccdf(
         x::Real, method::AnalyticalSolver
     )
     return _convolved_analytic_arm(
-        convolved_ccdf, ccdf, d, components, x,
+        convolved_ccdf, _survival, d, components, x,
         method
     )
 end
@@ -442,7 +442,7 @@ function convolved_logccdf(
         x::Real, method::AnalyticalSolver
     )
     return _convolved_analytic_arm(
-        convolved_logccdf, logccdf, d, components,
+        convolved_logccdf, logccdf_ad_safe, d, components,
         x, method
     )
 end
@@ -479,7 +479,7 @@ function convolved_pdf(
         x::Real, method::AnalyticalSolver
     )
     return _convolved_analytic_arm(
-        convolved_pdf, pdf, d, components, x,
+        convolved_pdf, pdf_ad_safe, d, components, x,
         method
     )
 end
@@ -514,7 +514,7 @@ function convolved_pdf(
         d::Convolved, components::Tuple,
         x::AbstractVector{<:Real}, method::AnalyticalSolver
     )
-    direct(c, xv) = map(xi -> pdf(c, xi), xv)
+    direct(c, xv) = map(xi -> pdf_ad_safe(c, xi), xv)
     return _convolved_analytic_arm(
         convolved_pdf, direct, d, components, x,
         method
@@ -873,7 +873,7 @@ function difference_cdf(
         z::Real, method::AnalyticalSolver
     )
     return _difference_analytic_arm(
-        difference_cdf, cdf, d, components, z,
+        difference_cdf, cdf_ad_safe, d, components, z,
         method
     )
 end
@@ -912,7 +912,7 @@ function difference_logcdf(
         z::Real, method::AnalyticalSolver
     )
     return _difference_analytic_arm(
-        difference_logcdf, logcdf, d, components,
+        difference_logcdf, logcdf_ad_safe, d, components,
         z, method
     )
 end
@@ -949,7 +949,7 @@ function difference_ccdf(
         z::Real, method::AnalyticalSolver
     )
     return _difference_analytic_arm(
-        difference_ccdf, ccdf, d, components, z,
+        difference_ccdf, _survival, d, components, z,
         method
     )
 end
@@ -988,7 +988,7 @@ function difference_logccdf(
         z::Real, method::AnalyticalSolver
     )
     return _difference_analytic_arm(
-        difference_logccdf, logccdf, d,
+        difference_logccdf, logccdf_ad_safe, d,
         components, z, method
     )
 end
@@ -1025,7 +1025,7 @@ function difference_pdf(
         z::Real, method::AnalyticalSolver
     )
     return _difference_analytic_arm(
-        difference_pdf, pdf, d, components, z,
+        difference_pdf, pdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1198,7 +1198,9 @@ function product_cdf(
         d::Product, components::Tuple,
         z::Real, method::AnalyticalSolver
     )
-    return _product_analytic_arm(product_cdf, cdf, d, components, z, method)
+    return _product_analytic_arm(
+        product_cdf, cdf_ad_safe, d, components, z, method
+    )
 end
 
 function product_cdf(
@@ -1226,7 +1228,7 @@ function product_logcdf(
         z::Real, method::AnalyticalSolver
     )
     return _product_analytic_arm(
-        product_logcdf, logcdf, d, components, z,
+        product_logcdf, logcdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1256,7 +1258,7 @@ function product_ccdf(
         z::Real, method::AnalyticalSolver
     )
     return _product_analytic_arm(
-        product_ccdf, ccdf, d, components, z,
+        product_ccdf, _survival, d, components, z,
         method
     )
 end
@@ -1288,7 +1290,7 @@ function product_logccdf(
         z::Real, method::AnalyticalSolver
     )
     return _product_analytic_arm(
-        product_logccdf, logccdf, d, components, z,
+        product_logccdf, logccdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1317,7 +1319,9 @@ function product_pdf(
         d::Product, components::Tuple,
         z::Real, method::AnalyticalSolver
     )
-    return _product_analytic_arm(product_pdf, pdf, d, components, z, method)
+    return _product_analytic_arm(
+        product_pdf, pdf_ad_safe, d, components, z, method
+    )
 end
 
 function product_pdf(
@@ -1499,7 +1503,7 @@ function ratio_cdf(
         d::Ratio, components::Tuple,
         z::Real, method::AnalyticalSolver
     )
-    return _ratio_analytic_arm(ratio_cdf, cdf, d, components, z, method)
+    return _ratio_analytic_arm(ratio_cdf, cdf_ad_safe, d, components, z, method)
 end
 
 function ratio_cdf(
@@ -1527,7 +1531,7 @@ function ratio_logcdf(
         z::Real, method::AnalyticalSolver
     )
     return _ratio_analytic_arm(
-        ratio_logcdf, logcdf, d, components, z,
+        ratio_logcdf, logcdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1556,7 +1560,7 @@ function ratio_ccdf(
         d::Ratio, components::Tuple,
         z::Real, method::AnalyticalSolver
     )
-    return _ratio_analytic_arm(ratio_ccdf, ccdf, d, components, z, method)
+    return _ratio_analytic_arm(ratio_ccdf, _survival, d, components, z, method)
 end
 
 function ratio_ccdf(
@@ -1584,7 +1588,7 @@ function ratio_logccdf(
         z::Real, method::AnalyticalSolver
     )
     return _ratio_analytic_arm(
-        ratio_logccdf, logccdf, d, components, z,
+        ratio_logccdf, logccdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1613,7 +1617,7 @@ function ratio_pdf(
         d::Ratio, components::Tuple,
         z::Real, method::AnalyticalSolver
     )
-    return _ratio_analytic_arm(ratio_pdf, pdf, d, components, z, method)
+    return _ratio_analytic_arm(ratio_pdf, pdf_ad_safe, d, components, z, method)
 end
 
 function ratio_pdf(
