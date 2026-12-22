@@ -266,7 +266,9 @@ end
                 cdf_val = cdf(d, x)
                 logcdf_val = logcdf(d, x)
                 if cdf_val > 0
-                    @test logcdf_val == log(cdf_val)
+                    # `cdf` rounds towards one, so its log is good to a
+                    # float's resolution there and no better.
+                    @test logcdf_val ≈ log(cdf_val) atol = 1.0e-14
                 else
                     @test logcdf_val == -Inf
                 end
