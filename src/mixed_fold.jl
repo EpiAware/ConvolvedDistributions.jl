@@ -1,0 +1,120 @@
+# The exact fold of one integer-lattice component `D` with one other component
+# `C`, for a sum, a difference or a product.
+#
+# With `D` written as point masses, the convolution integral is a sum over its
+# lattice,
+#   f_Z(z) = Σ_k P(D = k) f_C(c) |dc/dz|,
+#   F_Z(z) = Σ_k P(D = k) P(C on the side of c where Z <= z),
+# where `c` is the value of `C` that gives `Z = z` when `D = k`. `C` is
+# evaluated pointwise and never integrated, so the only error is the tail of an
+# unbounded `D` beyond `_CONVOLVED_TAIL`.
+#
+# `_mixed_slot` (interface.jl) says which component is `D`. Each operation
+# supplies `c` and, where they differ from the defaults, the side, the density
+# and the lattice.
+
+_fold_pair(d::Convolved) = d.components
+_fold_pair(d::Union{Difference, Product}) = (d.x, d.y)
+
+function _mixed_slot(d::Union{Convolved, Difference, Product})
+    return _mixed_slot(_fold_pair(d))
+end
+
+_fold_argument(::Convolved, ::Val, z, k) = z - k
+_fold_argument(::Difference, ::Val{1}, z, k) = k - z
+_fold_argument(::Difference, ::Val{2}, z, k) = z + k
+_fold_argument(::Product, ::Val, z, k) = z / k
+
+# `D - C <= z` is `C >= k - z`, so a discrete minuend reads the upper tail.
+_fold_below(::Any, ::Val, C, c) = cdf_ad_safe(C, c)
+_fold_below(::Difference, ::Val{1}, C, c) = ccdf_ad_safe(C, c)
+
+# `z = k c` scales a density by `1 / k` but not a probability mass, which is
+# what a discrete `C` off the integer lattice has.
+_fold_density(::Any, C, c, k) = pdf_ad_safe(C, c)
+_fold_density(::Product, C, c, k) = pdf_ad_safe(C, c) / k
+function _fold_density(::Product, C::DiscreteUnivariateDistribution, c, k)
+    return pdf_ad_safe(C, c)
+end
+
+_fold_lattice(::Any, D) = _lattice_range(_mixed_discrete_window(D)...)
+# `P(D = 0)` is zero by construction, but the `k = 0` term would divide by zero.
+function _fold_lattice(::Product, D)
+    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
+    return max(t0, 1), t1
+end
+
+# The effective lattice window of `D`: its support, with an unbounded end
+# clamped at the `_CONVOLVED_TAIL` quantile as `_finite_window` clamps an
+# integration component. `float` keeps the pair type-stable.
+function _mixed_discrete_window(D::UnivariateDistribution)
+    dmin = minimum(D)
+    dmax = maximum(D)
+    lo = isfinite(dmin) ? float(dmin) :
+        Float64(_window_quantile(D, _CONVOLVED_TAIL))
+    hi = isfinite(dmax) ? float(dmax) :
+        Float64(_window_quantile(D, 1 - _CONVOLVED_TAIL))
+    return lo, hi
+end
+
+# Whether the density at `z` is zero without summing. At an end of the support
+# a continuous `C` has no mass, but a discrete `C` has an atom to evaluate.
+function _mixed_pdf_outside(d, z::Real, C)
+    (z < minimum(d) || z > maximum(d)) && return true
+    C isa DiscreteUnivariateDistribution && return false
+    return z == minimum(d) || z == maximum(d)
+end
+
+# Whether `y` lies inside the support of `C`, on primal values.
+function _within_support(C, y)
+    yp = Float64(primal(y))
+    return Float64(primal(minimum(C))) <= yp <= Float64(primal(maximum(C)))
+end
+
+# The part of `t0:t1` that `inside` admits. It is contiguous because `C`'s
+# argument is monotone in the lattice point. A density outside its support is
+# zero, but reverse-mode backends carry a `NaN` gradient through it (the shape
+# of a `Gamma` below zero, say), so those terms must not enter the sum.
+function _restrict_to_support(inside::F, t0::Int, t1::Int) where {F}
+    lo = t0
+    while lo <= t1 && !inside(lo)
+        lo += 1
+    end
+    hi = t1
+    while hi >= lo && !inside(hi)
+        hi -= 1
+    end
+    return lo, hi
+end
+
+_mixed_pdf(::Nothing, d, z::Real) = _numeric_pdf(d, z)
+function _mixed_pdf(slot::Val, d, z::Real)
+    isnan(z) && return convert(float(typeof(z)), NaN)
+    D, C = _split_mixed(slot, _fold_pair(d))
+    _mixed_pdf_outside(d, z, C) && return zero(float(typeof(z)))
+    t0, t1 = _fold_lattice(d, D)
+    t0, t1 = _restrict_to_support(
+        k -> _within_support(C, _fold_argument(d, slot, z, k)), t0, t1
+    )
+    t1 < t0 && return zero(float(typeof(z)))
+    return _lattice_sum(t0, t1) do k
+        pdf_ad_safe(D, k) *
+            _fold_density(d, C, _fold_argument(d, slot, z, k), k)
+    end
+end
+
+_mixed_cdf(::Nothing, d, z::Real) = _numeric_cdf(d, z)
+function _mixed_cdf(slot::Val, d, z::Real)
+    isnan(z) && return convert(float(typeof(z)), NaN)
+    z < minimum(d) && return zero(float(typeof(z)))
+    z >= maximum(d) &&
+        return _occ_as(float(typeof(z)), occurrence_probability(d))
+    D, C = _split_mixed(slot, _fold_pair(d))
+    t0, t1 = _fold_lattice(d, D)
+    t1 < t0 && return zero(float(typeof(z)))
+    result = _lattice_sum(t0, t1) do k
+        pdf_ad_safe(D, k) *
+            _fold_below(d, slot, C, _fold_argument(d, slot, z, k))
+    end
+    return clamp(result, zero(result), one(result))
+end

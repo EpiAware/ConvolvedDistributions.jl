@@ -643,24 +643,6 @@ function convolved_quantile(
     )
 end
 
-@doc "
-    convolved_minimum(d, components, method)
-
-The minimum of the sum of `components`. A quantity with no evaluation
-point takes no `x`/`p` argument at all. Not wired into `minimum`, which
-is already exact by summation; only the unimplemented-method-type error
-exists, demonstrating the shape compiles for a future zero-argument
-quantity.
-"
-function convolved_minimum(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, method::AbstractSolverMethod
-    )
-    error(
-        "convolved_minimum not implemented for method type $(typeof(method))"
-    )
-end
-
 # `convolved_quantile`'s `NumericSolver` arm is in `src/quantile.jl`: it
 # brackets the `cdf` for a continuous fold, and an integer-lattice fold
 # uses the Nelder-Mead hook that `ConvolvedDistributionsOptimizationExt`

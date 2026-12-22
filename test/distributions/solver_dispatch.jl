@@ -92,15 +92,12 @@ end
     # "Convolved cdf dispatch" above pins this for the scalar cdf arm only.
     # Every convolved_* generic shares the same skeleton (a plain `error`
     # for a solver type that is neither `AnalyticalSolver` nor
-    # `NumericSolver`), including the scalar/vector-`x` pairs and the two
-    # quantities with no evaluation point (`quantile`, `minimum`) -- this
-    # exercises all of them so the shared skeleton shape stays proven for
-    # every quantity, not just `cdf`.
+    # `NumericSolver`), including the scalar/vector-`x` pairs and
+    # `quantile`.
     using ConvolvedDistributions: convolved_cdf, convolved_logcdf,
         convolved_ccdf, convolved_logccdf,
         convolved_pdf, convolved_logpdf,
-        convolved_quantile, convolved_minimum,
-        Convolved, AbstractSolverMethod
+        convolved_quantile, Convolved, AbstractSolverMethod
     using Distributions
 
     struct BrokenMethod <: AbstractSolverMethod end
@@ -138,9 +135,6 @@ end
     )
     @test_throws ErrorException convolved_quantile(
         d, components, 0.5, BrokenMethod()
-    )
-    @test_throws ErrorException convolved_minimum(
-        d, components, BrokenMethod()
     )
 end
 
