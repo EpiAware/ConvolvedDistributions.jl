@@ -16,11 +16,10 @@
 # lattice sum there would let a caller pass it for a continuous
 # combination and silently get the wrong answer.
 
-# Integer lattice points inside `[lo, hi]`, as primal `Int`s. The bounds
-# are where a sum stops, which carries no derivative, so they are stripped of any AD tracer
-# before rounding, exactly as `_panel_breaks` strips its breaks. `(1, 0)`
-# is the canonical empty range (any `t1 < t0` pair works; callers check
-# `t1 < t0`, not the specific values).
+# Integer lattice points inside `[lo, hi]`, as `Int`s. The bounds are where a
+# sum stops, which carries no derivative, so any AD tracer is stripped before
+# rounding. `(1, 0)` is the canonical empty range (any `t1 < t0` pair works;
+# callers check `t1 < t0`, not the specific values).
 function _lattice_range(lo, hi)
     lop = Float64(primal(lo))
     hip = Float64(primal(hi))
