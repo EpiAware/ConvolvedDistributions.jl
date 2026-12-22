@@ -257,3 +257,27 @@ end
         end
     end
 end
+
+@testitem "A window plus a delay with a huge mean is accurate in both tails" begin
+    using Distributions
+
+    # Survival is lost at any point where it is taken from an upper expectation
+    # the size of the mean.
+    window = Uniform(0.0, 1.0)
+    pairs = (
+        (LogNormal(1.5, 9.0), Gamma(2.0, 1.0)),
+        (Weibull(0.05, 2.0), LogNormal(1.5, 0.5)),
+        (Weibull(0.05, 2.0), Gamma(0.5, 2.0)),
+        (LogNormal(1.5, 40.0), Gamma(2.0, 1.0)),
+        (LogNormal(0.5, 3.0), InverseGamma(0.99, 2.0)),
+        (LogLogistic(3.0, 0.5), Weibull(0.2, 1.0)),
+    )
+    for (X, Y) in pairs, x in (0.3, 1.0, 3.0, 20.0, 1.0e3, 1.0e6)
+        d = convolved(window, X, Y)
+        swapped = convolved(window, Y, X)
+        @test cdf(d, x) + ccdf(d, x) ≈ 1 atol = 1.0e-7
+        @test cdf(d, x) ≈ cdf(swapped, x) atol = 1.0e-7
+        @test ccdf(d, x) ≈ ccdf(swapped, x) atol = 1.0e-7
+        @test pdf(d, x) ≈ pdf(swapped, x) rtol = 1.0e-5 atol = 1.0e-12
+    end
+end

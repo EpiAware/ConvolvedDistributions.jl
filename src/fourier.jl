@@ -23,6 +23,13 @@ _has_finite_variance(d::TDist) = primal(dof(d)) > 2
 _has_finite_variance(d::Pareto) = primal(shape(d)) > 2
 _has_finite_variance(d::InverseGamma) = primal(shape(d)) > 2
 _has_finite_variance(d::BetaPrime) = primal(params(d)[2]) > 2
+_has_finite_variance(d::LogLogistic) = primal(params(d)[2]) > 2
+_has_finite_variance(d::Distributions.Frechet) = primal(shape(d)) > 2
+_has_finite_variance(
+    d::Union{
+        Distributions.GeneralizedPareto, Distributions.GeneralizedExtremeValue,
+    }
+) = primal(shape(d)) < 1 / 2
 _has_finite_variance(d::FDist) = primal(params(d)[2]) > 4
 _has_finite_variance(d::Distributions.AffineDistribution) =
     _has_finite_variance(d.ρ)
@@ -84,9 +91,9 @@ _additive_leaf_count(::Any) = 1
 const _FOURIER_TERMS_PER_SPREAD = 24
 const _AUTO_FOURIER_MAX_TERMS = 2048
 
-# A law with no moments to size the terms from keeps the quadrature route: a duck
-# type, or a truncated or censored law, for most of which `Distributions` has no
-# variance.
+# A law with no moments to size the terms from keeps the quadrature route: a
+# duck type, or a truncated or censored law, for most of which `Distributions`
+# has no variance.
 _has_moments(::Any) = false
 _has_moments(::Distributions.UnivariateDistribution) = true
 _has_moments(::Union{Distributions.Truncated, Distributions.Censored}) = false

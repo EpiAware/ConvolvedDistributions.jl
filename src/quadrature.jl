@@ -90,7 +90,9 @@ const _MESH_LEVELS = (
     _CONVOLVED_TAIL, 1.0e-6, 1.0e-4, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99,
     1 - 1.0e-4, 1 - 1.0e-6, 1 - _CONVOLVED_TAIL,
 )
+# The 1% and 99% points, and the 10% and 90% points, among them.
 const _PERCENTILES = (4, 10)
+const _DECILES = (5, 9)
 
 const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
 
@@ -115,8 +117,7 @@ _bounds_quantiles(::AbstractConvolvedDistribution) = true
 
 # Where `z` lies in the law: `-1` below both 1% points combined, `1` above both
 # 99% points combined, and `0` in the bulk between, by a union bound.
-function _side(op, z, cpts, rpts)
-    lo, hi = _PERCENTILES
+function _side(op, z, cpts, rpts, (lo, hi) = _PERCENTILES)
     z < _combined(op, cpts[lo], cpts[hi], rpts[lo]) && return -1
     z > _combined(op, cpts[hi], cpts[lo], rpts[hi]) && return 1
     return 0
@@ -237,7 +238,7 @@ struct _Mesh{T}
 end
 
 # Quantile gaps one panel may cover.
-const _GAPS_PER_PANEL = 3.0
+const _GAPS_PER_PANEL = 2.0
 # Panels in `v` are never wider than this on the log scale.
 const _LOG_PANEL = 4.0
 # The log scale stops short of the rough end, and the mass beyond is added with
@@ -383,7 +384,7 @@ end
         cends::NTuple{2, T}, rends::NTuple{2, T}, cpowers, rpowers,
         ckinks, rkinks
     ) where {T}
-    bulk = _side(op, z, cpts, rpts) == 0
+    bulk = _side(op, z, cpts, rpts, _DECILES) == 0
     cmesh, rmesh = _drop_tails(cpts, bulk), _drop_tails(rpts, bulk)
     up = _increasing(op, z)
     to_t(r) = _inverse(op, z, r)
