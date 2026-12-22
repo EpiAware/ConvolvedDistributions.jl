@@ -231,7 +231,21 @@ function _panel_end(x::_MeshPoints{T}, p::T, q::T) where {T}
     elseif p >= last_x
         q = min(q, p + k * (last_gap + (p - last_x)))
     end
-    return q
+    return _panel_end_from_median(x, p, q)
+end
+
+# The gaps of a power-law tail widen a hundredfold from one level to the next,
+# too far for one panel. A panel is also no wider than a few times its distance
+# from the median, plus the gap to the nearer quartile.
+const _MEDIAN_DISTANCES = 4.0
+function _panel_end_from_median(x::_MeshPoints{T}, p::T, q::T) where {T}
+    q1, m, q3 = x[6], x[7], x[8]
+    gap = min(m - q1, q3 - m)
+    gap > 0 || return q
+    k = T(_MEDIAN_DISTANCES)
+    p >= m && return min(q, p + k * (gap + (p - m)))
+    q > m && return min(q, m + k * gap)
+    return min(q, (p + k * (gap + m)) / (1 + k))
 end
 
 # Where one component's mesh points end before the other's begin. The integrand
