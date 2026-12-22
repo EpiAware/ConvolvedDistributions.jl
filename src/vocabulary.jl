@@ -1,5 +1,6 @@
 # Shared vocabulary owned by this package: how a wrapper distribution exposes
-# the distribution it wraps and the probability that its event occurs.
+# the distribution it wraps, the quantity observed of it and the probability
+# that its event occurs.
 
 @doc raw"""
     occurrence_probability(d)
@@ -104,6 +105,34 @@ function get_dist_recursive(d)
     next isa AbstractVector && return map(get_dist_recursive, next)
     return get_dist_recursive(next)
 end
+
+@doc raw"""
+    observed_distribution(d)
+
+The univariate distribution of the quantity observed of `d`.
+
+A distribution is its own observed quantity, so the fallback returns `d` itself.
+A package that composes delays adds a method for a type that holds several and is
+observed as one, such as a chain of delays observed as its total.
+Code that needs a total delay can then ask for it without depending on that
+package.
+A type with no single observed quantity should throw an `ArgumentError`.
+
+# Arguments
+- `d`: a distribution, or a type composed of several.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+mean(ConvolvedDistributions.observed_distribution(Gamma(2.0, 1.5)))
+
+# output
+
+3.0
+```
+"""
+observed_distribution(d) = d
 
 # The combination types unwrap to their components: one `Distribution` per
 # component for `Convolved` (any number), and the `X`/`Y` pair for the rest.

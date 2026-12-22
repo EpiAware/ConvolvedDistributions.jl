@@ -367,6 +367,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [1.5, 2.0], (Constant(cdf_obs),)
     )
+    # Delays whose mean is far larger than the points, or overflows.
+    _push!(
+        "Convolved heavy tail+Uniform closed-form logccdf",
+        (θ, xs) -> begin
+            window = Uniform(0.0, 1.0)
+            delays = (
+                LogNormal(θ[1], θ[2]), LogNormal(θ[1], 5 * θ[2]),
+                Weibull(θ[3], θ[1]), Distributions.Pareto(θ[4], θ[1]),
+                Distributions.InverseGamma(θ[4], θ[1]),
+            )
+            sum(d -> sum(x -> logccdf(convolved(d, window), x), xs), delays)
+        end,
+        [1.5, 9.0, 0.05, 1.2], (Constant([3.0, 20.0, 1.0e4]),)
+    )
     # The uniform-window mass of a `Convolved` delay that has no closed form,
     # at an observation of 0 and at positive ones. The delay's parameter type
     # comes from `partype`, which has to carry the `Dual` or tracked parameter.
