@@ -292,6 +292,24 @@ end
     @test ConvolvedDistributions.ratio_pair(g, a3) === nothing
 end
 
+@testitem "the survival of point masses and a delay is accurate far out" begin
+    using Distributions
+    atoms, weights = [0.5, 1.0, 2.0], [0.2, 0.3, 0.5]
+    A = DiscreteNonParametric(atoms, weights)
+    for Y in (Gamma(2.0, 1.0), LogNormal(0.5, 0.6), Weibull(1.5, 2.0))
+        average(f) = sum(w * f(a) for (a, w) in zip(atoms, weights))
+        for z in (3.0, 20.0, 60.0)
+            d = convolved(A, Y)
+            @test ccdf(d, z) ≈ average(a -> ccdf(Y, z - a))
+            @test logccdf(d, z) ≈ log(average(a -> ccdf(Y, z - a)))
+            @test ccdf(difference(Y, A), z) ≈ average(a -> ccdf(Y, z + a))
+            @test cdf(difference(A, Y), -z) ≈ average(a -> ccdf(Y, a + z))
+            @test ccdf(product(A, Y), z) ≈ average(a -> ccdf(Y, z / a))
+            @test ccdf(ratio(Y, A), z) ≈ average(a -> ccdf(Y, z * a))
+        end
+    end
+end
+
 @testitem "_AtomMixture interface, bounds, quantiles, and sampling" setup = [AtomCases] begin
     using Random: MersenneTwister
     using Statistics: mean as smean, var as svar

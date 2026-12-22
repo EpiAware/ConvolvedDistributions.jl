@@ -106,9 +106,8 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     for position in (t0 + (t1 - t0) ÷ 3, t0 + 2 * (t1 - t0) ÷ 3)
         seen = _look(seen, q, d, slot, D, C, zp, float(position), ends)
     end
-    if seen.largest < _FOLD_BULK && _bounds_quantiles(C)
-        for p in _FOLD_LEVELS
-            position = _fold_position(d, slot, zp, _window_quantile(C, p))
+    if seen.largest < _FOLD_BULK
+        for position in _far_positions(d, slot, zp, C)
             seen = _look(seen, q, d, slot, D, C, zp, position, ends)
             seen = _look(seen, q, d, slot, D, C, zp, position + 1, ends)
         end
@@ -133,9 +132,15 @@ end
 _count_above(D, k) = _mass_above(D, k)
 _count_above(D::UnivariateDistribution, k) = ccdf(D, k)
 
-# Levels of `C` at which `_fold_range` looks for the largest term, when the
-# middle of `D` has none above `_FOLD_BULK`.
+# Where `_fold_range` looks for the largest term, when the middle of `D` has none
+# above `_FOLD_BULK`: the lattice points that put `C` at these levels.
 const _FOLD_LEVELS = (_CONVOLVED_TAIL, 0.01, 0.5, 0.99, 1 - _CONVOLVED_TAIL)
+function _far_positions(d, slot, z, C)
+    _bounds_quantiles(C) || return map(_ -> NaN, _FOLD_LEVELS)
+    return map(
+        p -> _fold_position(d, slot, z, _window_quantile(C, p)), _FOLD_LEVELS
+    )
+end
 const _FOLD_BULK = 1.0e-4
 
 # The largest term and the largest value of `C` seen so far, and the range of

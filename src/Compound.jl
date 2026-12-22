@@ -626,7 +626,9 @@ _compound_fold(summand, n::Int) = _summand_power(summand, n)
 _fold_pair(d::_ContinuousCompound) = (d.count, d.summand)
 _fold_minimum(::_ContinuousCompound, count) = max(minimum(count), 1)
 _fold_inverse(::_ContinuousCompound, ::Val, z, n) = z
-_fold_position(::_ContinuousCompound, ::Val, z, c) = z / c
+# About `z / mean` terms are needed to reach `z`, and fewer when more are rare.
+_far_positions(::_ContinuousCompound, ::Val, z, C) =
+    (z / mean(C)) .* (0.25, 0.5, 1.0)
 for (q, f) in (
         (:_Density, :pdf_ad_safe), (:_Below, :cdf_ad_safe),
         (:_Above, :ccdf_ad_safe),
@@ -655,7 +657,9 @@ function _cdf_route(d::_ContinuousCompound, z::Real)
     return clamp(p, zero(p), one(p))
 end
 
-_survives(d::_ContinuousCompound) = isone(occurrence_probability(d))
+# A proper summand gives a proper sum.
+_survives(d::_ContinuousCompound) =
+    isone(occurrence_probability(d.summand))
 function _ccdf_route(d::_ContinuousCompound, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return one(float(typeof(z)))
