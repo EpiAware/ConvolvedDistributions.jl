@@ -116,24 +116,6 @@ end
 
 const _DiscreteConvolved = Convolved{<:Tuple, <:AbstractSolverMethod, Discrete}
 
-const _MixedableConvolved = Convolved{
-    <:Tuple{<:UnivariateDistribution, <:UnivariateDistribution},
-    <:AbstractSolverMethod, Continuous,
-}
-
-function _has_mixed_fold(
-        ::Convolved{
-            <:Tuple{
-                D1, D2,
-            },
-        }
-    ) where {
-        D1 <: UnivariateDistribution, D2 <: UnivariateDistribution,
-    }
-    return _mixed_slot(_component_support(D1), _component_support(D2)) !==
-        nothing
-end
-
 const _SingleConvolved = Convolved{<:Tuple{UnivariateDistribution}}
 
 @doc "
@@ -633,26 +615,6 @@ end
 # window (`_narrow` leaves any other type untouched).
 @inline _window_cast(::Type{T}, v) where {T} = _narrow(T, v + 0.0)
 
-# The discrete factor's own effective lattice window for a mixed
-# discrete/continuous fold: its own support, with an unbounded
-# end clamped at the `_CONVOLVED_TAIL` quantile -- the SAME clamp
-# `_finite_window` above applies to an unbounded integration component,
-# so the mixed fold trims at most the same ~1e-8 of mass (see
-# `is_exact`'s tail-clamping note). Shared by the `Convolved`,
-# `Difference` and `Product` mixed folds. `float(...)` on the
-# already-finite branches matches `_window_quantile`'s own `float(...)`
-# wrap, keeping the pair type-stable (the same union-avoidance as
-# `_difference_window`).
-function _mixed_discrete_window(D::UnivariateDistribution)
-    dmin = minimum(D)
-    dmax = maximum(D)
-    lo = isfinite(dmin) ? float(dmin) :
-        Float64(_window_quantile(D, _CONVOLVED_TAIL))
-    hi = isfinite(dmax) ? float(dmax) :
-        Float64(_window_quantile(D, 1 - _CONVOLVED_TAIL))
-    return lo, hi
-end
-
 # Interior panel breaks for the quantile-panelled quadrature: the integration
 # component's `_PANEL_PROBS` quantiles that fall
 # strictly inside the primal window `(lo, hi)`, in increasing order
@@ -767,85 +729,28 @@ _max2(a, b) = ((pa, pb) = promote(a, b); pa > pb ? pa : pb)
 # `_exact_discrete_route` predicate these dispatch on, so a discrete
 # combination's reported exactness cannot drift from the route actually
 # executed.
-_pdf_route(d::Convolved, x::Real) = _numeric_pdf(d, x)
+_pdf_route(d::Convolved, x::Real) = _mixed_pdf(_mixed_slot(d), d, x)
 _pdf_route(d::_DiscreteConvolved, x::Real) =
     _convolved_lattice_pdf(d, x)
-_cdf_route(d::Convolved, x::Real) = _numeric_cdf(d, x)
+_cdf_route(d::Convolved, x::Real) = _mixed_cdf(_mixed_slot(d), d, x)
 _cdf_route(d::_DiscreteConvolved, x::Real) =
     _convolved_lattice_cdf(d, x)
 
-# Mixed discrete/continuous route: `_convolved_mixed_pdf`/
-# `_convolved_mixed_cdf` (defined below, after the exact discrete
-# lattice fold) dispatch further on the `_mixed_slot` trait, falling
-# back to plain quadrature (`Nothing` method) for an all-continuous
-# pair. `_MixedableConvolved` is more specific than the bare `Convolved`
-# method above, so it wins for any two-component `Continuous`-typed
-# pair without changing which method a 3+-component or all-discrete
-# `Convolved` resolves to.
-function _pdf_route(d::_MixedableConvolved, x::Real)
-    return _convolved_mixed_pdf(
-        _mixed_slot(
-            _component_support(typeof(d.components[1])),
-            _component_support(typeof(d.components[2]))
-        ), d, x
-    )
-end
-function _cdf_route(d::_MixedableConvolved, x::Real)
-    return _convolved_mixed_cdf(
-        _mixed_slot(
-            _component_support(typeof(d.components[1])),
-            _component_support(typeof(d.components[2]))
-        ), d, x
-    )
-end
-
+# An all-continuous sum is one quadrature batch. A mixed pair is folded point by
+# point.
 function _pdf_route(d::Convolved, x::AbstractVector{<:Real})
-    return _convolved_numeric_pdf_batched(d, x)
+    _mixed_slot(d) === nothing && return _convolved_numeric_pdf_batched(d, x)
+    return map(xi -> _pdf_route(d, xi), x)
 end
 function _pdf_route(d::_DiscreteConvolved, x::AbstractVector{<:Real})
     return map(xi -> _convolved_lattice_pdf(d, xi), x)
 end
-# An all-continuous pair (`_mixed_slot === nothing`) keeps the quadrature
-# batch; a mixed pair is summed over the lattice point by point.
-function _pdf_route(d::_MixedableConvolved, x::AbstractVector{<:Real})
-    slot = _mixed_slot(
-        _component_support(typeof(d.components[1])),
-        _component_support(typeof(d.components[2]))
-    )
-    return _convolved_mixed_pdf_batched(slot, d, x)
-end
-function _convolved_mixed_pdf_batched(
-        ::Nothing, d::Convolved, x::AbstractVector{<:Real}
-    )
-    return _convolved_numeric_pdf_batched(d, x)
-end
-function _convolved_mixed_pdf_batched(
-        slot, d::Convolved, x::AbstractVector{<:Real}
-    )
-    return map(xi -> _convolved_mixed_pdf(slot, d, xi), x)
-end
 function _cdf_route(d::Convolved, x::AbstractVector{<:Real})
-    return _convolved_numeric_cdf_batched(d, x)
+    _mixed_slot(d) === nothing && return _convolved_numeric_cdf_batched(d, x)
+    return map(xi -> _cdf_route(d, xi), x)
 end
 function _cdf_route(d::_DiscreteConvolved, x::AbstractVector{<:Real})
     return map(xi -> _convolved_lattice_cdf(d, xi), x)
-end
-function _cdf_route(d::_MixedableConvolved, x::AbstractVector{<:Real})
-    slot = _mixed_slot(
-        _component_support(typeof(d.components[1])),
-        _component_support(typeof(d.components[2]))
-    )
-    return _convolved_mixed_cdf_batched(slot, d, x)
-end
-function _convolved_mixed_cdf_batched(
-        ::Nothing, d::Convolved, x::AbstractVector{<:Real}
-    )
-    return _convolved_numeric_cdf_batched(d, x)
-end
-function _convolved_mixed_cdf_batched(
-        slot, d::Convolved, x::AbstractVector{<:Real}
-    )
-    return map(xi -> _convolved_mixed_cdf(slot, d, xi), x)
 end
 
 # Recursion bases / steps for the two kernels. For a single (degenerate)
@@ -960,123 +865,6 @@ function _convolved_lattice_cdf(d::Convolved, x::Real)
     )
     return clamp(result, zero(result), one(result))
 end
-
-# ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold
-# ---------------------------------------------------------------------------
-#
-# Only reachable for a `_MixedableConvolved` whose `_mixed_slot` resolves
-# to `Val(1)`/`Val(2)` (exactly one of the two components is
-# integer-lattice discrete; see `_has_mixed_fold` above). Addition
-# commutes, so `Z = X + Y` folds the same way regardless of which slot
-# the discrete factor sits in: writing its pmf as a lattice of point
-# masses and substituting into the convolution integral collapses it to
-# an exact sum over that lattice,
-#   f_Z(z) = Σ_k P(D = k) f_C(z - k),   F_Z(z) = Σ_k P(D = k) F_C(z - k),
-# evaluated on D's own effective window (`_mixed_discrete_window`,
-# tail-clamped exactly as an unbounded integration component is on the
-# all-discrete fold above). No continuous quadrature error survives: C's
-# density/CDF is evaluated pointwise, not integrated, so this is exact
-# in the same sense the all-discrete fold is (see `is_exact`).
-
-# The mixed fold's early return at the support ends. Strictly outside
-# the support the density is zero. AT an endpoint it depends on the
-# non-lattice component `C`: a continuous `C` puts no mass on a point,
-# so its density there is reported as zero exactly as the quadrature
-# routes do; a discrete `C` off the integer lattice (typed `Continuous`
-# by `_component_support` but a genuine `DiscreteUnivariateDistribution`,
-# e.g. a `DiscreteNonParametric` on a fractional grid) carries an atom
-# at each end of its support, which the fold must evaluate rather than
-# drop. The CDF twins below return zero only strictly below the
-# support for the same reason. Shared with the `Difference` and
-# `Product` mixed folds.
-function _mixed_pdf_outside(d, x::Real, C)
-    (x < minimum(d) || x > maximum(d)) && return true
-    C isa DiscreteUnivariateDistribution && return false
-    return x == minimum(d) || x == maximum(d)
-end
-
-# Whether `y` lies inside the support of the non-lattice component `C`,
-# on primal values: the support ends are hyperparameters of the fold,
-# not differentiated quantities.
-function _within_support(C, y)
-    yp = Float64(primal(y))
-    return Float64(primal(minimum(C))) <= yp <= Float64(primal(maximum(C)))
-end
-
-# The sub-range of the lattice window `t0:t1` whose points `inside`
-# admits. Every mixed fold maps the lattice point to `C`'s argument
-# monotonically, so the admitted points are contiguous and the two
-# scans from the ends find them. The fold sums only over these: a
-# density evaluated outside its own support is zero, but reverse-mode
-# backends propagate a `NaN` gradient through it (a `Gamma` shape
-# derivative below zero, say), so those terms must not reach the sum at
-# all rather than contribute a zero.
-function _restrict_to_support(inside::F, t0::Int, t1::Int) where {F}
-    lo = t0
-    while lo <= t1 && !inside(lo)
-        lo += 1
-    end
-    hi = t1
-    while hi >= lo && !inside(hi)
-        hi -= 1
-    end
-    return lo, hi
-end
-
-function _convolved_mixed_pdf(::Val{1}, d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    D, C = d.components
-    _mixed_pdf_outside(d, x, C) && return zero(float(typeof(x)))
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    t0, t1 = _restrict_to_support(k -> _within_support(C, x - k), t0, t1)
-    t1 < t0 && return zero(float(typeof(x)))
-    return _lattice_sum(
-        k -> pdf_ad_safe(D, k) * pdf_ad_safe(C, x - k), t0, t1
-    )
-end
-function _convolved_mixed_pdf(::Val{2}, d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    C, D = d.components
-    _mixed_pdf_outside(d, x, C) && return zero(float(typeof(x)))
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    t0, t1 = _restrict_to_support(k -> _within_support(C, x - k), t0, t1)
-    t1 < t0 && return zero(float(typeof(x)))
-    return _lattice_sum(
-        k -> pdf_ad_safe(D, k) * pdf_ad_safe(C, x - k), t0, t1
-    )
-end
-_convolved_mixed_pdf(::Nothing, d::Convolved, x::Real) =
-    _numeric_pdf(d, x)
-
-function _convolved_mixed_cdf(::Val{1}, d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) &&
-        return _occ_as(float(typeof(x)), occurrence_probability(d))
-    D, C = d.components
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    t1 < t0 && return zero(float(typeof(x)))
-    result = _lattice_sum(
-        k -> pdf_ad_safe(D, k) * cdf_ad_safe(C, x - k), t0, t1
-    )
-    return clamp(result, zero(result), one(result))
-end
-function _convolved_mixed_cdf(::Val{2}, d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) &&
-        return _occ_as(float(typeof(x)), occurrence_probability(d))
-    C, D = d.components
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    t1 < t0 && return zero(float(typeof(x)))
-    result = _lattice_sum(
-        k -> pdf_ad_safe(D, k) * cdf_ad_safe(C, x - k), t0, t1
-    )
-    return clamp(result, zero(result), one(result))
-end
-_convolved_mixed_cdf(::Nothing, d::Convolved, x::Real) =
-    _numeric_cdf(d, x)
 
 # ---------------------------------------------------------------------------
 # Single-component fix: `Convolved((X,); method = NumericSolver())`

@@ -258,7 +258,7 @@ end
     @test pdf(dl, 2) === ConvolvedDistributions._convolved_lattice_pdf(dl, 2)
     @test is_exact(dmixed) && !has_closed_form(dmixed)
     @test pdf(dmixed, 2.0) ===
-        ConvolvedDistributions._convolved_mixed_pdf(Val(1), dmixed, 2.0)
+        ConvolvedDistributions._mixed_pdf(Val(1), dmixed, 2.0)
     @test !is_exact(dnum)
 
     # Compound: both routes are exact, including the Continuous-typed
