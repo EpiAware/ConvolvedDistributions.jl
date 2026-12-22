@@ -1,9 +1,9 @@
-@testitem "Scalar NumericSolver evaluation allocates only the panel-break vector" begin
+@testitem "Scalar NumericSolver evaluation allocates only its mesh" begin
     using ConvolvedDistributions, Distributions, Test
 
-    # One small vector of break locations is the only heap allocation left on
-    # a scalar numeric point. A closure capture, a `push!`-grown vector or a
-    # `Union` of closure types would each push this several times higher.
+    # The panel edges and the kinks they stop at are the only heap allocations
+    # on a scalar numeric point. A closure capture or a `Union` of closure types
+    # would allocate at every node.
     allocated(f, d, x) = @allocated f(d, x)
     ds = (
         convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0); method = NumericSolver()),
@@ -16,6 +16,6 @@
     )
     for d in ds, f in (cdf, pdf, logpdf)
         f(d, 3.0)
-        @test allocated(f, d, 3.0) <= 192
+        @test allocated(f, d, 3.0) <= 768
     end
 end

@@ -106,7 +106,7 @@ function _atom_mixture(
 end
 
 # The mixture with every AD tracer stripped, for the quantile search.
-function _primal_atom_mixture(d::_AtomMixture)
+function EpiAwareADTools.primal_distribution(d::_AtomMixture)
     return _AtomMixture(
         map(v -> Float64(primal(v)), d.mu),
         map(v -> Float64(primal(v)), d.sigma),
@@ -227,6 +227,14 @@ function Base.rand(rng::AbstractRNG, d::_AtomMixture)
 end
 sampler(d::_AtomMixture) = d
 
+# A copy per atom, each with kinks at its own support ends.
+function _kinks(d::_AtomMixture)
+    return Float64[
+        primal(d.mu[i]) + primal(d.sigma[i]) * e
+            for i in eachindex(d.mu) for e in _edge_points(d.base)
+    ]
+end
+
 # Bracketed bisection on the primal CDF. The bracket is the hull of the
 # copies' own quantiles: at its lower end every copy's CDF is at most
 # `p`, so the mixture's is too, and at its upper end at least `p`. A
@@ -244,7 +252,7 @@ function quantile(d::_AtomMixture, p::Real)
     end
     lo, hi = extrema(ends)
     lo == hi && return lo
-    dp = _primal_atom_mixture(d)
+    dp = primal_distribution(d)
     for _ in 1:200
         mid = (lo + hi) / 2
         (mid <= lo || mid >= hi) && break

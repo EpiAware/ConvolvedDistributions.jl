@@ -9,7 +9,7 @@ module ConvolvedDistributionsIntegralsExt
 # `GaussLegendre` solver and never touches Integrals.jl.
 
 import ConvolvedDistributions: integrate, gl_integrate, _adaptive_breaks,
-    _PANEL_GL, primal
+    _fixed, _PANEL_GL, primal
 using Integrals: Integrals, IntegralProblem, solve
 # `AbstractIntegralAlgorithm` is the common supertype of every Integrals.jl
 # algorithm (QuadGKJL, HCubatureJL, ...). Reached through Integrals.jl's own
@@ -49,8 +49,13 @@ function integrate(solver::Integrals.QuadGKJL, f::F, lower, upper) where {F}
         solver, f, lower, upper
     )
     breaks = _adaptive_breaks(solver, f, lower, upper)
-    edges = vcat(lower, breaks, upper)
-    return sum(i -> _segment(f, edges[i], edges[i + 1]), 1:(length(edges) - 1))
+    n = length(breaks)
+    n == 0 && return _segment(f, lower, upper)
+    acc = _segment(f, lower, _fixed(breaks, 1))
+    for i in 1:(n - 1)
+        acc += _segment(f, _fixed(breaks, i), _fixed(breaks, i + 1))
+    end
+    return acc + _segment(f, _fixed(breaks, n), upper)
 end
 
 @noinline _segment(f::F, a, b) where {F} = gl_integrate(f, a, b, _PANEL_GL)

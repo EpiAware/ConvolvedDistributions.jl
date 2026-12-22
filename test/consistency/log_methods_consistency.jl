@@ -386,15 +386,11 @@ end
     end
 end
 
-@testitem "Convolved wide-batch consistency at shared panel-grid edges" begin
+@testitem "Convolved wide-batch consistency" begin
     using Distributions
 
-    # A wide batch whose ends sit at the edges of the shared composite
-    # quadrature grid (see `_convolved_quadrature_composite` in
-    # src/Convolved.jl) — the case discussed on #50/#49. Checked here as
-    # a standing mutual-consistency sweep rather than a single pinned
-    # value, so a regression on any point shows up, not just the one
-    # historically measured.
+    # A batch agrees with the scalar methods, and the log methods with each
+    # other, over a wide range of points.
     d = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
     grid = collect(0.5:0.5:8.0)
 

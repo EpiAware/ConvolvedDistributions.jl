@@ -5,13 +5,21 @@
 # its partial expectation, `partial_expectation` below; the shared
 # arithmetic is `uniform_window_cdf`.
 
-# Survival function for the tail arithmetic. `ccdf_ad_safe(::Gamma)` has a 1e-16
-# absolute floor that zeroes the far upper tail, so a `Gamma` reads it from the
-# accurate `logccdf_ad_safe`; every other family's `ccdf_ad_safe` is accurate in
-# the tail and is kept (the generic `logccdf` of some, such as `LogLogistic`,
-# is `log(1 - cdf)` and would lose it).
+# Survival function for the tail arithmetic. `ccdf_ad_safe` is `1 - cdf` for a
+# `Gamma` and the families that forward to it, so a small value comes from the
+# accurate `logccdf_ad_safe` instead. Every other family's `ccdf_ad_safe` is
+# accurate in the tail and is kept (the generic `logccdf` of some, such as
+# `LogLogistic`, is `log(1 - cdf)` and would lose it).
 _survival(component, t) = ccdf_ad_safe(component, t)
-_survival(component::Gamma, t) = exp(logccdf_ad_safe(component, t))
+function _survival(component::Union{Gamma, Chisq, Erlang}, t)
+    p = ccdf_ad_safe(component, t)
+    primal(p) > 1.0e-3 && return p
+    # The log form is slow far past the point where the survival underflows. It
+    # is below `t` times the density there.
+    tp = primal(t)
+    log(tp) + logpdf(primal_distribution(component), tp) < -750 && return p
+    return exp(logccdf_ad_safe(component, t))
+end
 
 @doc "
 
@@ -1148,9 +1156,8 @@ function uniform_window_ccdf(
     return out
 end
 
-# Log CDF: the log of the same closed form `convolved_cdf` returns, so
-# `logcdf` and `log(cdf)` are the same number rather than two
-# algorithms' answers. Without this method the generic
+# Log CDF: the log of the same closed form `convolved_cdf` returns, or of the
+# survival's close to one. Without this method the generic
 # `AnalyticalSolver` arm falls through to `log` of the numeric
 # quadrature (solver_dispatch.jl), which is accurate only to the
 # quadrature's own error and diverges from the closed-form `cdf` the
@@ -1189,14 +1196,22 @@ function _uw_logcdf(
     return convert(T, min(out, zero(out)))::T
 end
 
+# Close to one, the log CDF is read from the survival, whose digits rounding
+# towards one would lose.
+function _log_near_one(l, d, components, x, m)
+    primal(l) > log(_NEAR_ONE) || return l
+    return log1p(-convolved_ccdf(d, components, x, m))
+end
+
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{_WINDOW_FAMILIES, Uniform}, x::Real,
-        ::AnalyticalSolver
+        m::AnalyticalSolver
     )
     component, window = components
     base = _uniform_window_base(component)
-    return _uw_logcdf(base, window, x, partial_expectation(base))
+    l = _uw_logcdf(base, window, x, partial_expectation(base))
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(
@@ -1210,12 +1225,13 @@ end
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{Uniform, Uniform}, x::Real,
-        ::AnalyticalSolver
+        m::AnalyticalSolver
     )
     component, window = components
-    return _uw_log_prob(
+    l = _uw_log_prob(
         uniform_window_cdf(component, window, x, partial_expectation(component))
     )
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(
@@ -1227,7 +1243,8 @@ function convolved_logcdf(
     if _window_needs_numeric(comp)
         return convolved_logcdf(d, components, x, NumericSolver(m.solver))
     end
-    return _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
+    l = _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(
@@ -1506,58 +1523,4 @@ function convolved_logpdf(
     )
     component, window = components
     return map(xi -> _uniform_window_logpdf(component, window, xi), x)
-end
-
-# ---------------------------------------------------------------------------
-# A uniform window plus two delays
-# ---------------------------------------------------------------------------
-#
-# `U + X + Y` with `U` uniform and `X` a family with a closed window form is
-# `(X + U) + Y`: one integral over `Y` of the closed form, instead of a double
-# integral or a Fourier inversion. This is the sum a day-censored record needs
-# when the event between two delays was not recorded.
-
-const _ClosedWindowPair = Convolved{
-    <:Tuple{_WINDOW_FAMILIES, Uniform}, <:AnalyticalSolver,
-}
-_convolution_cdf(d::_ClosedWindowPair, x::Real) = cdf(d, x)
-_convolution_pdf(d::_ClosedWindowPair, x::Real) = pdf(d, x)
-
-# The closed form is not smooth where a window end meets the lower end of a
-# family whose density does not vanish smoothly there, so the integral over `Y`
-# is split at those points.
-_singular_points(d::_ClosedWindowPair) = _window_kinks(d.components...)
-_window_kinks(::Any, ::Uniform) = nothing
-function _window_kinks(x::Union{Gamma, Weibull, Exponential}, u::Uniform)
-    return (Float64(primal(minimum(u))), Float64(primal(maximum(u))))
-end
-
-# The components regrouped as `((X, U), Y)`, or `nothing` when they are not a
-# uniform and two delays.
-function _windowed_sum(components::Tuple, method::AnalyticalSolver)
-    return _group_window(_sum_leaves(components...), method)
-end
-
-# The leaves of a sum, reading through nested sums under the same solver type.
-_sum_leaves() = ()
-_sum_leaves(c, rest...) = (c, _sum_leaves(rest...)...)
-function _sum_leaves(c::Convolved{<:Tuple, <:AnalyticalSolver}, rest...)
-    return (_sum_leaves(c.components...)..., _sum_leaves(rest...)...)
-end
-
-_group_window(::Tuple, method) = nothing
-function _group_window((a, b, c)::Tuple{Any, Any, Any}, method)
-    a isa Uniform && return _group_window(a, b, c, method)
-    b isa Uniform && return _group_window(b, a, c, method)
-    c isa Uniform && return _group_window(c, a, b, method)
-    return nothing
-end
-# A `Gamma` goes in the closed form first, because its density can diverge at
-# zero, which quadrature nodes resolve poorly.
-function _group_window(u::Uniform, x, y, method)
-    _is_reflectable(typeof(x)) && _is_reflectable(typeof(y)) || return nothing
-    x isa Gamma || !(y isa Gamma) || return _group_window(u, y, x, method)
-    x isa _WINDOW_FAMILIES && return Convolved((Convolved((x, u)), y), method)
-    y isa _WINDOW_FAMILIES && return Convolved((Convolved((y, u)), x), method)
-    return nothing
 end
