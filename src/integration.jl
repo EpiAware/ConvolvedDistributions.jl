@@ -74,16 +74,19 @@ struct _GL{N, W}
     weights::W
 end
 
-# The nodes and weights are held as `NTuple`s, so a rule is `isbits`: stored in
-# a law that an AD backend differentiates, it is plain data and not a pointer to
-# constant memory that Enzyme would need runtime activity to accept. The tuple
-# length is part of the type, so the constructor is type-unstable in `n`; it
-# runs once, when a solver is built, and every integration below specialises on
-# the concrete rule.
+# The nodes and weights of a solver payload are held as `NTuple`s, so the
+# payload is `isbits`: stored in a law that an AD backend differentiates, it is
+# plain data and not a pointer to constant memory that Enzyme would need runtime
+# activity to accept. The tuple length is part of the type, so the constructor is
+# type-unstable in `n`; it runs once, when a solver is built.
 function _GL(n::Int)
     nodes, weights = FastGaussQuadrature.gausslegendre(n)
     return _GL(Tuple(nodes), Tuple(weights))
 end
+
+# The package's own fixed rules sit in module constants, not in a solver, and
+# are Vectors: a 192-element tuple makes Enzyme's compile time explode.
+_GL_vector(n::Int) = _GL(FastGaussQuadrature.gausslegendre(n)...)
 
 # Number of Gauss-Legendre nodes for the scalar convolution quadrature's
 # single-window fallback. A window containing none of the `_PANEL_PROBS`
@@ -95,7 +98,7 @@ end
 const _CONVOLVED_NODES = 192
 
 # Default rule for the convolution quadrature, built once at load.
-const _CONVOLVED_GL = _GL(_CONVOLVED_NODES)
+const _CONVOLVED_GL = _GL_vector(_CONVOLVED_NODES)
 
 # Interior split probabilities for the quantile-panelled quadrature
 #. Integration windows are split at the integration
@@ -119,7 +122,7 @@ const _PANEL_PROBS = (
 # ~5e-11 (machine precision in the bulk) and keep the batched-vs-scalar
 # gap below ~1e-8 even for batches spanning a 40x range, at roughly the
 # cost of a single fixed grid.
-const _PANEL_GL = _GL(16)
+const _PANEL_GL = _GL_vector(16)
 
 # Number of Gauss-Legendre nodes for the default solver used by the solver
 # types (analytic/numeric quadrature fallback).
@@ -138,7 +141,6 @@ const _DEFAULT_GL = _GL(_DEFAULT_NODES)
 # returns plain `Float64` nodes/weights independent of any AD inputs, so
 # even building a fresh rule under tracing is differentiation-safe.
 function _gl_rule(n::Int)
-    n == _CONVOLVED_NODES && return _CONVOLVED_GL
     n == _DEFAULT_NODES && return _DEFAULT_GL
     return _GL(n)
 end
@@ -154,8 +156,10 @@ _default_gl_payload() = GaussLegendre(_DEFAULT_NODES, _DEFAULT_GL, true)
 # Two solvers are equal when they integrate the same way, whether or not one
 # was marked as the default, so an explicit `GaussLegendre(; n = 64)` still takes
 # the native numeric path; `is_default_payload` is what tells them apart.
-Base.:(==)(a::GaussLegendre, b::GaussLegendre) = a.n == b.n && a.rule === b.rule
-Base.hash(a::GaussLegendre, h::UInt) = hash(a.n, hash(objectid(a.rule), h))
+# The rule is determined by the node count, so comparing it element by element
+# would only cost compile time under Enzyme.
+Base.:(==)(a::GaussLegendre, b::GaussLegendre) = a.n == b.n
+Base.hash(a::GaussLegendre, h::UInt) = hash(a.n, h)
 
 @doc "
 
