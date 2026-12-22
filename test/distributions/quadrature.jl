@@ -377,3 +377,81 @@ end
             slope(t -> cdf(Beta(1.3, t), share), a) atol = 1.0e-8
     end
 end
+
+@testsnippet InteriorPeaks begin
+    using Distributions
+
+    # A difference peaks inside its support, where both parts are at an end. The
+    # references integrate over the normal scores of the two parts with the
+    # trapezoid rule, which is accurate where the third law is smooth.
+    n = NumericSolver()
+    third = LogNormal(1.0, 0.5)
+    function scores(d, points)
+        h = 17 / points
+        zs = [-8.5 + i * h for i in 0:points]
+        x(z) = z < 0 ? quantile(d, cdf(Normal(), z)) :
+            cquantile(d, cdf(Normal(), -z))
+        return map(x, zs), [pdf(Normal(), z) * h for z in zs]
+    end
+    function expected(f, a, b; points = 1200)
+        xs, us = scores(a, points)
+        ys, vs = scores(b, points)
+        return sum(u * sum(vs .* f.(x .- ys)) for (x, u) in zip(xs, us))
+    end
+    function largest_error(a, b, x)
+        gap = difference(a, b; method = n)
+        below = expected(t -> cdf(third, x - t), a, b)
+        above = expected(t -> ccdf(third, x - t), a, b)
+        density = expected(t -> pdf(third, x - t), a, b)
+        less = expected(t -> cdf(third, x + t), a, b)
+        orders = ((third, gap), (gap, third))
+        errors = map(orders) do parts
+            law = convolved(parts...; method = n)
+            max(
+                abs(cdf(law, x) - below), abs(ccdf(law, x) - above),
+                abs(pdf(law, x) - density)
+            )
+        end
+        minus = cdf(difference(third, gap; method = n), x)
+        return max(errors..., abs(minus - less))
+    end
+end
+
+@testitem "A difference inside a sum or another difference" setup = [
+    InteriorPeaks,
+] begin
+    pairs = (
+        (Gamma(0.5, 2.0), Gamma(0.5, 3.0)), (Gamma(0.5, 2.0), Gamma(1.7, 1.0)),
+        (Exponential(2.0), Exponential(2.0)),
+        (Exponential(2.0), Gamma(0.5, 2.0)),
+        (Weibull(0.6, 2.0), LogNormal(1.0, 1.5)),
+        (LogNormal(1.6, 0.5), LogNormal(1.6, 0.5)),
+    )
+    for (a, b) in pairs, x in (-2.0, 0.5, 3.0, 6.0, 20.0)
+        @test largest_error(a, b, x) < 5.0e-9
+    end
+    # Both parts also peak at their upper ends, which are not at zero.
+    for x in (0.5, 3.0, 6.0)
+        @test largest_error(Beta(0.4, 0.5), Beta(0.6, 0.3), x) < 1.0e-5
+    end
+end
+
+@testitem "The serial interval of a heavy-tailed incubation period" begin
+    using Distributions
+
+    # References by quadrature over the normal score of one incubation period,
+    # nested in one over the generation time.
+    generation = Gamma(2.5, 2.0)
+    references = (
+        (7.0, 3.0, 0.4422368104), (7.0, 50.0, 0.7191943068),
+        (7.0, -3.0, 0.3395551567), (4.0, 3.0, 0.4339271533),
+        (4.0, 50.0, 0.7962300978),
+    )
+    for (sdlog, x, p) in references
+        incubation = LogNormal(1.0, sdlog)
+        gap = difference(incubation, incubation)
+        @test cdf(convolved(generation, gap), x) ≈ p atol = 1.0e-7
+        @test cdf(convolved(gap, generation), x) ≈ p atol = 1.0e-7
+        @test ccdf(convolved(generation, gap), x) ≈ 1 - p atol = 1.0e-7
+    end
+end
