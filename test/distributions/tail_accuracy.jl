@@ -130,7 +130,10 @@ end
     # These have a `Gamma` sum that the default route does not recognise.
     cases = (
         # Diverging densities go to quadrature.
-        ((Gamma(0.3, 2.0), Weibull(1.0, 2.0), Chisq(1)), Gamma(1.8, 2.0), false),
+        (
+            (Gamma(0.3, 2.0), Weibull(1.0, 2.0), Chisq(1)),
+            Gamma(1.8, 2.0), false,
+        ),
         # Smooth ones go to Fourier inversion, apart from the tails.
         ((Gamma(4.0, 2.0), Chisq(4), Weibull(1.0, 2.0)), Gamma(7.0, 2.0), true),
     )

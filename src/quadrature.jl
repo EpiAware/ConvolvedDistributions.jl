@@ -375,8 +375,8 @@ end
 
 # The mesh over the window `[lo, hi]` of `t`, on primal values. `cpts` and
 # `rpts` are the mesh points of `C` and `R`, `cends` and `rends` their support
-# ends, `cpowers` and `rpowers` the powers there, and `ckinks` and `rkinks` their
-# interior kinks.
+# ends, `cpowers` and `rpowers` the powers there, and `ckinks` and `rkinks`
+# their interior kinks.
 @noinline function _pair_mesh(
         op::_PairOp, z::T, lo::T, hi::T, cpts, rpts,
         cends::NTuple{2, T}, rends::NTuple{2, T}, cpowers, rpowers,
@@ -569,7 +569,8 @@ function _run_integral(
     anchor, side, edges = run.anchor, run.side, run.edges
     s = anchor == 0 ? zero(T) : T(_run_end(anchor == 1 ? C : R, side))
     integrand = _RunIntegrand(q, op, C, R, z, s, anchor, side)
-    v0 = run.cut ? T(_fixed(edges, 1)) : _locate_edge(op, z, s, anchor, side, from)
+    v0 = run.cut ? T(_fixed(edges, 1)) :
+        _locate_edge(op, z, s, anchor, side, from)
     v1 = _locate_edge(op, z, s, anchor, side, to)
     n = length(edges)
     acc = quad(integrand, v0, n == 2 ? v1 : T(_fixed(edges, 2)))
