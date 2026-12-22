@@ -298,7 +298,8 @@ ConvolvedDistributions.occurrence_probability(d::Shifted) =
 - [ ] Lowercase constructor verb as the user-facing entry point; check the verb and type names against `names(Base)` and `names(Distributions)` first (`Product` is public-not-exported because Distributions exports a deprecated `Product`)
 - [ ] The contract: `params`, finite in-support `logpdf`, `Base.show`
 - [ ] Support (`minimum`/`maximum`/`insupport` gating on `_on_lattice`), `rand`, `sampler`, `Base.eltype`
-- [ ] Analytic fast path by dispatch plus an AD-safe numeric fallback (and, if `Discrete`-typed, the exact discrete fold), with clamped `cdf`/`pdf` and the full log family (`logcdf`, `ccdf`, `logccdf`), with the survival computed directly rather than as `1 - cdf`
+- [ ] Analytic fast path by dispatch plus an AD-safe numeric fallback (and, if `Discrete`-typed, the exact discrete fold), with clamped `cdf`/`pdf`
+- [ ] The full log family (`logcdf`, `ccdf`, `logccdf`), with the survival computed directly rather than as `1 - cdf`
 - [ ] Include the new file after `src/Convolved.jl`, which owns the shared window helpers (`_window_quantile`, `_CONVOLVED_TAIL`, `_min2`/`_max2`)
 - [ ] Exact analytic moments where the operation admits them
 - [ ] A correct `cdf`, which `quantile` inverts, and a lattice `quantile` for a `Discrete`-typed member

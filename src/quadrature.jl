@@ -124,7 +124,8 @@ end
 function _drop_tails(x::_MeshPoints{T}, bulk::Bool) where {T}
     bulk || return x
     n = length(x)
-    return ntuple(i -> 2 < i < n - 1 ? x[i] : T(NaN), Val(length(_MESH_LEVELS)))
+    inner(i) = 2 < i < n - 1 ? x[i] : T(NaN)
+    return ntuple(inner, Val(length(_MESH_LEVELS)))
 end
 
 # The exponent `a` of the mass `u^a` within a distance `u` of a support end
@@ -400,7 +401,8 @@ end
         )
     end
     return _Mesh{T}(
-        log_run(low, a_low, a, mid, true), log_run(high, a_high, b, mid, false),
+        log_run(low, a_low, a, mid, true),
+        log_run(high, a_high, b, mid, false),
         a, b, mid, cut_low, cut_high
     )
 end
