@@ -190,6 +190,24 @@ end
     return _uw_clipped_mass(pe, h, F_h, w)
 end
 
+# `∫ₗʰ u f(u) du` as a difference of partial expectations. For a heavy tail the
+# upper ones are about the size of the mean, which can be many orders of
+# magnitude more than `h`, and their difference is lost to rounding. The lower
+# ones are at most `h`, but lose the far tail of a light-tailed law. Each
+# difference is weighted by the square of the other's terms, so the error is
+# that of the smaller. A mean that overflows is held at a finite size.
+function _expectation_between(
+        pe::F, upe::G, l, h, F_l, F_h
+    ) where {F, G}
+    M_l = _partial_expectation_at(pe, l, F_l)
+    M_h = _partial_expectation_at(pe, h, F_h)
+    N_l, N_h = _held_finite(upe(l)), _held_finite(upe(h))
+    lower, upper = M_h^2, N_l^2
+    weight = upper / (lower + upper)
+    return weight * (M_h - M_l) + (1 - weight) * (N_l - N_h)
+end
+_held_finite(x) = min(x, floatmax(typeof(primal(x)))^(1 // 4))
+
 # A window much narrower than the delay it sits on: the integration by parts
 # subtracts two terms of size `h F(h)` to leave `w F`, so the rounding error
 # of the difference grows like `h / w`. The mean of `F` over the window is the
@@ -315,22 +333,41 @@ end
 
 # The partial expectation is the mean times the CDF of the
 # parameter-shifted LogNormal(μ + σ², σ).
-function partial_expectation(component::LogNormal)
+partial_expectation(component::LogNormal) =
+    _lognormal_expectation(component, cdf_ad_safe, logcdf_ad_safe)
+
+function _lognormal_expectation(
+        component::LogNormal, prob::F, logprob::G
+    ) where {F, G}
     μ, σ = meanlogx(component), stdlogx(component)
     shifted = LogNormal(μ + σ^2, σ)
-    m = exp(μ + σ^2 / 2)
-    return t -> m * cdf_ad_safe(shifted, t)
+    return _mean_times(μ + σ^2 / 2, shifted, prob, logprob)
+end
+
+# A probability of `law` times a mean given by its log. A heavy tail has a mean
+# that overflows (a `LogNormal` from σ of about 38), where the probability
+# underflows. From well before that the product is taken in logs, a form that is
+# always right but takes twice as long. A product that itself overflows stays
+# just finite, as a reverse pass would multiply its infinity by zero.
+function _mean_times(log_m, law, prob::F, logprob::G) where {F, G}
+    largest = log(floatmax(float(typeof(primal(log_m))))) - 1
+    in_logs = primal(log_m) > 0.7 * largest
+    m = in_logs ? one(log_m) : exp(log_m)
+    return t -> in_logs ? exp(min(log_m + logprob(law, t), largest)) :
+        m * prob(law, t)
 end
 
 # g(t) = γ(1 + 1/k, (t/λ)^k), the lower incomplete gamma function via
 # its regularised form γ(a, z) = Γ(a) P(a, z), read off a unit-scale Gamma.
 function partial_expectation(component::Weibull)
     k, λ = shape(component), scale(component)
+    below = _weibull_expectation(k, λ, cdf_ad_safe, logcdf_ad_safe)
+    return t -> t <= 0 ? zero(float(t)) : below((t / λ)^k)
+end
+function _weibull_expectation(k, λ, prob::F, logprob::G) where {F, G}
     s = 1 + inv(k)
-    Γs = SpecialFunctions.gamma(s)
-    unit_gamma = Gamma(s, one(s))
-    return t -> t <= 0 ? zero(float(t)) :
-        λ * Γs * cdf_ad_safe(unit_gamma, (t / λ)^k)
+    log_m = log(λ) + SpecialFunctions.loggamma(s)
+    return _mean_times(log_m, Gamma(s, one(s)), prob, logprob)
 end
 
 function partial_expectation(component::Exponential)
@@ -490,20 +527,14 @@ function upper_partial_expectation(component::Gamma)
     end
 end
 
-function upper_partial_expectation(component::LogNormal)
-    μ, σ = meanlogx(component), stdlogx(component)
-    shifted = LogNormal(μ + σ^2, σ)
-    m = exp(μ + σ^2 / 2)
-    return t -> m * ccdf_ad_safe(shifted, t)
-end
+upper_partial_expectation(component::LogNormal) =
+    _lognormal_expectation(component, ccdf_ad_safe, logccdf_ad_safe)
 
 function upper_partial_expectation(component::Weibull)
     k, λ = shape(component), scale(component)
-    s = 1 + inv(k)
-    Γs = SpecialFunctions.gamma(s)
-    unit_gamma = Gamma(s, one(s))
-    return t -> t <= 0 ? λ * Γs :
-        λ * Γs * _survival(unit_gamma, (t / λ)^k)
+    above = _weibull_expectation(k, λ, _survival, logccdf_ad_safe)
+    return t -> t <= 0 ? λ * SpecialFunctions.gamma(1 + inv(k)) :
+        above((t / λ)^k)
 end
 
 function upper_partial_expectation(component::Exponential)
@@ -632,14 +663,6 @@ function _pareto_k1(xm::Real, α::Real, t::Real)
     return convert(T, xm * (expm1(ℓ) - ℓ * _exp_rel_expm1(-(α - 1) * ℓ)))
 end
 
-# Integrated survival S_1(t) = ∫_t^∞ (1 - F(u)) du for Pareto (alpha > 1).
-function _pareto_s1(xm::Real, α::Real, t::Real)
-    T = promote_type(float(typeof(t)), typeof(xm), typeof(α))
-    tail = xm / (α - 1)
-    t <= xm && return convert(T, (xm - t) + tail)
-    return convert(T, tail * exp(-(α - 1) * log(t / xm)))
-end
-
 function _pareto_uniform_cdf(comp::Pareto, window::Uniform, x::Real)
     a = minimum(window)
     w = maximum(window) - a
@@ -649,11 +672,19 @@ function _pareto_uniform_cdf(comp::Pareto, window::Uniform, x::Real)
     T = promote_type(float(typeof(x)), partype(comp), partype(window))
     h <= xm && return zero(T)
     isinf(h) && return one(T)
+    # Far out the two integrals below are of size `h`, and lose the difference.
+    if h - w > xm && cdf(comp, h) > oftype(float(h), 0.5)
+        p = _pareto_uniform_ccdf(comp, window, x)
+        return convert(T, one(p) - p)::T
+    end
     l = max(h - w, xm)
     val = (_pareto_k1(xm, α, h) - _pareto_k1(xm, α, l)) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
+# The integral of the survival over the window, as `h S(h) log(h / l)` times
+# `expm1(v) / v` at `v = (α - 1) log(h / l)`. It is exact for all `α > 0`, where
+# the difference of two integrated survivals is of size `1 / (α - 1)`.
 function _pareto_uniform_ccdf(comp::Pareto, window::Uniform, x::Real)
     a = minimum(window)
     w = maximum(window) - a
@@ -663,16 +694,15 @@ function _pareto_uniform_ccdf(comp::Pareto, window::Uniform, x::Real)
     T = promote_type(float(typeof(x)), partype(comp), partype(window))
     h <= xm && return one(T)
     isinf(h) && return zero(T)
-    if primal(α) <= 1
-        p = _pareto_uniform_cdf(comp, window, x)
-        return convert(T, one(p) - p)::T
-    end
     l = h - w
-    if l <= xm || cdf(comp, h) < oftype(float(h), 0.5)
+    if l <= xm
         p = _pareto_uniform_cdf(comp, window, x)
         return convert(T, one(p) - p)::T
     end
-    val = (_pareto_s1(xm, α, l) - _pareto_s1(xm, α, h)) / w
+    # `log1p`, as a narrow window has `h / l` close to one.
+    ratio = log1p(w / l)
+    S_h = exp(-α * log(h / xm))
+    val = h * S_h * ratio * _exp_rel_expm1((α - 1) * ratio) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -688,6 +718,10 @@ function _invgamma_uniform_cdf(comp::InverseGamma, window::Uniform, x::Real)
     inv_g = Gamma(α, inv(θ); check_args = false)
     m = θ / (α - 1)
     inv_gm1 = Gamma(α - 1, inv(θ); check_args = false)
+    if _narrow_window(h, w)
+        val = _window_mean(u -> ccdf_ad_safe(inv_g, inv(u)), l, h)
+        return convert(T, clamp(val, zero(val), one(val)))::T
+    end
     F_h = ccdf_ad_safe(inv_g, inv(h))
     M_h = m * ccdf_ad_safe(inv_gm1, inv(h))
     F_l = l > 0 ? ccdf_ad_safe(inv_g, inv(l)) : zero(F_h)
@@ -711,13 +745,19 @@ function _invgamma_uniform_ccdf(comp::InverseGamma, window::Uniform, x::Real)
         p = _invgamma_uniform_cdf(comp, window, x)
         return convert(T, one(p) - p)::T
     end
+    if _narrow_window(h, w)
+        val = _window_mean(u -> cdf_ad_safe(inv_g, inv(u)), l, h)
+        return convert(T, clamp(val, zero(val), one(val)))::T
+    end
     m = θ / (α - 1)
     inv_gm1 = Gamma(α - 1, inv(θ); check_args = false)
     S_h = cdf_ad_safe(inv_g, inv(h))
     S_l = cdf_ad_safe(inv_g, inv(l))
-    N_h = m * cdf_ad_safe(inv_gm1, inv(h))
-    N_l = m * cdf_ad_safe(inv_gm1, inv(l))
-    val = (h * S_h - l * S_l + (N_l - N_h)) / w
+    between = _expectation_between(
+        t -> m * ccdf_ad_safe(inv_gm1, inv(t)),
+        t -> m * cdf_ad_safe(inv_gm1, inv(t)), l, h, nothing, nothing
+    )
+    val = (h * S_h - l * S_l + between) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -976,10 +1016,11 @@ function uniform_window_ccdf(
     end
     S_h = _survival(component, h)
     S_l = _survival(component, l)
-    val = (
-        h * S_h - l * S_l +
-            (upper_partial_expectation(l) - upper_partial_expectation(h))
-    ) / w
+    between = _expectation_between(
+        partial_expectation, upper_partial_expectation, l, h,
+        cdf_ad_safe(component, l), F_h
+    )
+    val = (h * S_h - l * S_l + between) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -1090,7 +1131,9 @@ function uniform_window_ccdf(
             S_h = same && S_held ? S_prev : _survival(component, h)
             S_l = S_held && primal(l) == h_prev ? S_prev :
                 _survival(component, l)
-            val = (h * S_h - l * S_l + (upe(l) - upe(h))) / w
+            F_l = primal(l) == h_prev ? F_prev : cdf_ad_safe(component, l)
+            between = _expectation_between(pe, upe, l, h, F_l, F_h)
+            val = (h * S_h - l * S_l + between) / w
             out[j] = convert(T, clamp(val, zero(val), one(val)))::T
             S_prev = S_h
             S_held = true
