@@ -7,6 +7,10 @@
 # grow. CensoredDistributions.jl's `docs/make.jl` is a worked example of the
 # values these consts take.
 
+# The generated API pages name types by their qualified path, such as
+# `Distributions.Discrete`, and Documenter evaluates those names in `Main`.
+using Distributions: Distributions
+
 # Tutorial source `.jl` files (Literate scripts) under `TUTORIALS_SUBDIR`.
 #
 # Light tutorials emit `@example` blocks that Documenter runs in-process; keep
