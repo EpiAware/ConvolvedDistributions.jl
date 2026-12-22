@@ -93,6 +93,7 @@ struct Convolved{
     components::C
     "Solver method choosing the analytic vs numeric quadrature backend."
     method::M
+    anchor::Base.RefValue{Float64}
 
     function Convolved(
             components::C;
@@ -102,7 +103,7 @@ struct Convolved{
         }
         _check_components(components)
         S = _components_support(components)
-        return new{C, typeof(method), S}(components, method)
+        return new{C, typeof(method), S}(components, method, Ref(0.0))
     end
 
     function Convolved(components::C, method::M) where {
@@ -110,7 +111,7 @@ struct Convolved{
         }
         _check_components(components)
         S = _components_support(components)
-        return new{C, M, S}(components, method)
+        return new{C, M, S}(components, method, Ref(0.0))
     end
 end
 
