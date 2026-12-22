@@ -168,6 +168,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
     end
 
+    # Both densities are rough at zero, so the quadrature runs on the log
+    # distance from each end of its window and closes it with component masses.
+    _push!(
+        "Convolved Gamma+Weibull rough ends numerical",
+        (θ, x) -> begin
+            d = convolved(
+                Gamma(θ[1], θ[2]), Weibull(θ[3], θ[4]);
+                method = NumericSolver()
+            )
+            cdf(d, x) + pdf(d, x) + logccdf(d, 40x)
+        end,
+        [0.4, 1.0, 0.7, 2.0], (Constant(1.5),)
+    )
+
+    # The survival of each operation, integrated directly in the upper tail.
+    _push!(
+        "Difference, Product and Ratio numerical logccdf",
+        (θ, x) -> begin
+            a, b = Gamma(θ[1], θ[2]), Gamma(θ[3], θ[4])
+            m = NumericSolver()
+            logccdf(difference(a, b; method = m), x) +
+                logccdf(product(a, b; method = m), x) +
+                logccdf(ratio(a, b; method = m), x)
+        end,
+        [0.6, 1.0, 1.4, 0.5], (Constant(20.0),)
+    )
+
     # Convolved (sum of independent delays). The analytic Normal+Normal pair
     # differentiates through `Distributions.convolve`; the Gamma+LogNormal pair
     # has no analytic convolution and exercises the AD-safe numeric quadrature
@@ -945,11 +972,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
-    # A nested convolution under the default solver: three leaves, so the
-    # default `AnalyticalSolver` arm picks the Fourier route, and the
-    # `LogNormal` location moves the quantile panel breaks of its
-    # characteristic-function quadrature. Value and gradient match the
-    # `NumericSolver` route (see the tail-accuracy test items).
+    # A nested convolution under the default solver, regrouped as a window plus
+    # two delays.
     _push!(
         "Convolved Uniform+(Gamma+LogNormal) nested default cdf",
         (θ, obs) -> sum(
@@ -961,6 +985,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), obs
         ),
         [0.5], (Constant(obs),)
+    )
+
+    # A window plus two delays with diverging densities, from the lower tail to
+    # the upper. The window ends move with a parameter.
+    _push!(
+        "Convolved Uniform+(Weibull+Gamma) rough logcdf, logccdf and logpdf",
+        (θ, obs) -> begin
+            delays = convolved(Weibull(θ[1], θ[2]), Gamma(θ[3], θ[2]))
+            d = convolved(Uniform(θ[4], 1.5 + θ[4]), delays)
+            sum(x -> logcdf(d, x) + logccdf(d, x) + logpdf(d, x), obs)
+        end,
+        [0.6, 2.0, 0.5, 0.1], (Constant([0.4, 3.0, 40.0]),)
     )
 
     # A heterogeneous component tuple, a plain family next to a `Difference`,

@@ -2,7 +2,8 @@ module ConvolvedDistributionsEnzymeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
-    _components_support, _adaptive_breaks, _panel_breaks, _panel_nodes,
+    _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
+    _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
     _quantile_by_bracket
@@ -70,9 +71,14 @@ EnzymeRules.inactive(::typeof(_cf_tables), args...) = nothing
 # rule (like `_window_quantile`), with no tangent or cotangent.
 EnzymeRules.inactive(::typeof(_panel_breaks), args...) = nothing
 
-# `_panel_nodes` lays the shared panel grid's node locations from the primal
-# bounds: fixed `Float64`s of the rule, with no tangent or cotangent.
-EnzymeRules.inactive(::typeof(_panel_nodes), args...) = nothing
+# The quadrature mesh of a pair is laid out on primal values: fixed
+# hyperparameters of the rule, with no tangent or cotangent.
+EnzymeRules.inactive(::typeof(_mesh_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_end_powers), args...) = nothing
+EnzymeRules.inactive(::typeof(_pair_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_pair_mesh), args...) = nothing
+EnzymeRules.inactive(::typeof(_kinks), args...) = nothing
+EnzymeRules.inactive(::typeof(_fixed), args...) = nothing
 
 # `_check_route` and `_check_strict` are the construction-time checks behind
 # the `convolved`, `difference`, `product`, `ratio` and `compound` verbs. They

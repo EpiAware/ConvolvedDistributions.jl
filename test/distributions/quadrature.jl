@@ -1,0 +1,211 @@
+# The numeric route against closed forms. `NumericSolver` skips the closed form,
+# so a pair that has one gives an exact reference for the quadrature.
+@testsnippet ExactPairs begin
+    using ConvolvedDistributions, Distributions
+
+    numeric(verb, x, y) = verb(x, y; method = NumericSolver())
+
+    # P(X / Y <= z) of two Gammas, as a Beta probability.
+    struct GammaRatio
+        beta::Beta{Float64}
+        scale::Float64
+    end
+    GammaRatio(x, y) = GammaRatio(
+        Beta(shape(x), shape(y)), scale(x) / scale(y)
+    )
+    share(d::GammaRatio, z) = z / (z + d.scale)
+    exact_cdf(d::GammaRatio, z) = cdf(d.beta, share(d, z))
+    exact_ccdf(d::GammaRatio, z) =
+        cdf(Beta(d.beta.β, d.beta.α), d.scale / (z + d.scale))
+    exact_pdf(d::GammaRatio, z) =
+        pdf(d.beta, share(d, z)) * d.scale / (z + d.scale)^2
+
+    # The difference of two exponentials with means `a` and `b`.
+    struct ExponentialGap
+        a::Float64
+        b::Float64
+    end
+    exact_ccdf(d::ExponentialGap, z) = z >= 0 ?
+        d.a / (d.a + d.b) * exp(-z / d.a) :
+        1 - d.b / (d.a + d.b) * exp(z / d.b)
+    exact_cdf(d::ExponentialGap, z) = z <= 0 ?
+        d.b / (d.a + d.b) * exp(z / d.b) :
+        1 - d.a / (d.a + d.b) * exp(-z / d.a)
+    exact_pdf(d::ExponentialGap, z) =
+        exp(z >= 0 ? -z / d.a : z / d.b) / (d.a + d.b)
+
+    exact_cdf(d::Distribution, z) = cdf(d, z)
+    exact_ccdf(d::Distribution, z) = exp(logccdf(d, z))
+    exact_pdf(d::Distribution, z) = pdf(d, z)
+
+    function check_exact(law, exact, points; rtol = 1.0e-9)
+        for z in points
+            p, q = exact_cdf(exact, z), exact_ccdf(exact, z)
+            @test cdf(law, z) ≈ p rtol = rtol
+            @test ccdf(law, z) ≈ q rtol = rtol
+            @test pdf(law, z) ≈ exact_pdf(exact, z) rtol = rtol
+            @test logccdf(law, z) ≈ (q > 0.5 ? log1p(-p) : log(q)) rtol = rtol
+            @test logcdf(law, z) ≈ (p > 0.5 ? log1p(-q) : log(p)) rtol = rtol
+        end
+    end
+end
+
+@testitem "Quadrature matches closed forms where a density is rough at zero" setup = [ExactPairs] begin
+    # The density of a `Gamma` diverges at zero for a shape below one and has a
+    # kink there for any other shape that is not a whole number.
+    shapes = (0.05, 0.2, 0.7, 1.0, 1.3, 2.0, 3.5)
+    for a in shapes, b in shapes
+        x, y = Gamma(a, 1.5), Gamma(b, 1.5)
+        total = Gamma(a + b, 1.5)
+        points = quantile.(total, (0.001, 0.1, 0.5, 0.9, 0.9999))
+        # Small shapes put these quantiles below the smallest float.
+        points = filter(>(1.0e-100), points)
+        check_exact(numeric(convolved, x, y), total, points)
+        check_exact(numeric(ratio, x, y), GammaRatio(x, y), (1.0e-3, 0.8, 40.0))
+    end
+end
+
+@testitem "Quadrature is accurate far into both tails" setup = [ExactPairs] begin
+    # Survival down to the smallest floats.
+    check_exact(
+        numeric(convolved, Gamma(2.0, 1.0), Gamma(3.0, 1.0)),
+        Gamma(5.0, 1.0), (1.0e-3, 5.0, 40.0, 200.0, 650.0)
+    )
+    # Neither component has a finite support end.
+    check_exact(
+        numeric(convolved, Normal(1.0, 1.0), Normal(2.0, 3.0)),
+        Normal(3.0, sqrt(10.0)), (-90.0, -10.0, 3.0, 20.0, 90.0)
+    )
+    check_exact(
+        numeric(difference, Normal(1.0, 1.0), Normal(2.0, 3.0)),
+        Normal(-1.0, sqrt(10.0)), (-90.0, -10.0, 3.0, 20.0, 90.0)
+    )
+    check_exact(
+        numeric(difference, Exponential(1.0), Exponential(2.5)),
+        ExponentialGap(1.0, 2.5), (-900.0, -30.0, -0.5, 0.5, 30.0, 600.0)
+    )
+    check_exact(
+        numeric(product, LogNormal(0.0, 1.0), LogNormal(1.0, 0.5)),
+        LogNormal(1.0, sqrt(1.25)), exp.((-30.0, -5.0, 1.0, 8.0, 30.0))
+    )
+    check_exact(
+        numeric(ratio, LogNormal(0.0, 1.0), LogNormal(1.0, 0.5)),
+        LogNormal(-1.0, sqrt(1.25)), exp.((-30.0, -5.0, 1.0, 8.0, 30.0))
+    )
+end
+
+@testitem "Quadrature follows a power-law tail" setup = [ExactPairs] begin
+    # The survival of a Cauchy from its angle, exact far out.
+    struct ExactCauchy
+        scale::Float64
+    end
+    exact_ccdf(d::ExactCauchy, z) = atan(d.scale, z) / π
+    exact_cdf(d::ExactCauchy, z) = atan(d.scale, -z) / π
+    exact_pdf(d::ExactCauchy, z) = d.scale / (π * (z^2 + d.scale^2))
+
+    points = (-1.0e4, -1.0, 0.0, 0.5, 30.0, 1.0e6)
+    for (a, b) in ((1.0, 1.0), (1.0, 20.0), (1.0e-3, 1.0))
+        x, y = Cauchy(0.0, a), Cauchy(0.0, b)
+        for verb in (convolved, difference)
+            check_exact(
+                numeric(verb, x, y), ExactCauchy(a + b), points; rtol = 1.0e-6
+            )
+        end
+    end
+    check_exact(
+        numeric(product, LogNormal(0.0, 6.0), LogNormal(0.0, 2.0)),
+        LogNormal(0.0, sqrt(40.0)), exp.((-30.0, -3.0, 0.0, 10.0, 40.0));
+        rtol = 1.0e-6
+    )
+end
+
+@testitem "Quadrature resolves a component much narrower than the other" setup = [ExactPairs] begin
+    for (narrow, wide) in ((1.0e-3, 1.0), (1.0e-6, 1.0), (1.0, 1.0e4))
+        x, y = Normal(0.0, narrow), Normal(1.0, wide)
+        s = hypot(narrow, wide)
+        points = 1.0 .+ s .* (-6.0, -1.0, 0.0, 1.0, 6.0)
+        for (u, v) in ((x, y), (y, x))
+            check_exact(numeric(convolved, u, v), Normal(1.0, s), points)
+        end
+        u, v = Exponential(narrow), Exponential(wide)
+        check_exact(
+            numeric(difference, u, v), ExponentialGap(narrow, wide),
+            (-2.0 * wide, -narrow, narrow, 3.0 * narrow)
+        )
+    end
+end
+
+@testitem "The order of the components does not change the answer" begin
+    using Distributions
+
+    components = (
+        Gamma(0.2, 1.0), Weibull(0.5, 2.0), Gamma(1.3, 0.01),
+        LogNormal(0.0, 1.0), truncated(Gamma(0.3, 1.0), 0.0, 5.0),
+        Beta(0.4, 0.6), Uniform(1.0, 2.0), Normal(4.0, 0.5),
+    )
+    for (i, x) in enumerate(components), y in components[(i + 1):end]
+        for p in (0.01, 0.5, 0.99)
+            z = quantile(x, p) + quantile(y, p)
+            a, b = convolved(x, y), convolved(y, x)
+            for f in (cdf, ccdf, pdf, logcdf, logccdf)
+                @test f(a, z) ≈ f(b, z) rtol = 5.0e-8
+            end
+            # `Y - X` mirrors `X - Y`.
+            z = quantile(x, p) - quantile(y, 1 - p)
+            a, b = difference(x, y), difference(y, x)
+            @test cdf(a, z) ≈ ccdf(b, -z) rtol = 5.0e-8
+            @test pdf(a, z) ≈ pdf(b, -z) rtol = 5.0e-8
+        end
+    end
+
+    # Next to an end away from zero, a density that diverges is known only to
+    # the rounding of the point, which limits the accuracy.
+    shifted = Gamma(0.2, 1.0) + 3.0
+    for y in (Gamma(2.0, 1.0), Weibull(0.5, 2.0), Normal(4.0, 0.5))
+        for z in (3.5, 5.0, 9.0)
+            exact = cdf(convolved(Gamma(0.2, 1.0), y), z - 3.0)
+            @test cdf(convolved(shifted, y), z) ≈ exact atol = 1.0e-8
+            @test cdf(convolved(y, shifted), z) ≈ exact atol = 1.0e-8
+        end
+    end
+
+    # A reference from adaptive quadrature on the quantile scale.
+    @test cdf(convolved(LogNormal(0.0, 1.0), Gamma(0.2, 1.0)), 1.0) ≈
+        0.419961328083599 rtol = 1.0e-12
+end
+
+@testitem "The numeric cdf is monotone and complements the survival" begin
+    using Distributions
+
+    laws = (
+        convolved(Gamma(2.0, 1.0), LogNormal(0.0, 0.5)),
+        convolved(Gamma(0.2, 1.0), Normal(0.0, 1.0)),
+        difference(Gamma(2.0, 1.0), Weibull(0.5, 1.0)),
+        product(Gamma(2.0, 1.0), Gamma(0.5, 1.0)),
+        ratio(Gamma(2.0, 1.0), LogNormal(0.0, 1.0)),
+    )
+    for d in laws
+        zs = [-exp.(6.0:-0.5:-3.0); exp.(-3.0:0.25:9.0)]
+        @test issorted(cdf.(d, zs))
+        @test issorted(ccdf.(d, zs); rev = true)
+        @test cdf.(d, zs) .+ ccdf.(d, zs) ≈ ones(length(zs)) rtol = 1.0e-10
+    end
+end
+
+@testitem "Gradients of the numeric route match closed forms at a rough end" begin
+    using Distributions, ForwardDiff
+
+    f(θ) = cdf(
+        convolved(Gamma(θ[1], 1.0), Gamma(θ[2], 1.0); method = NumericSolver()),
+        θ[3]
+    )
+    exact(θ) = cdf(Gamma(θ[1] + θ[2], 1.0), θ[3])
+    for θ in ([0.2, 0.5, 1.0], [0.5, 0.2, 1.0], [1.3, 0.4, 2.0])
+        h = 1.0e-5
+        reference = map(1:3) do i
+            step = [j == i ? h : 0.0 for j in 1:3]
+            (exact(θ + step) - exact(θ - step)) / 2h
+        end
+        @test ForwardDiff.gradient(f, θ) ≈ reference rtol = 1.0e-6
+    end
+end

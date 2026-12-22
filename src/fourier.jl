@@ -105,15 +105,78 @@ end
 
 _auto_fourier_solver(d) = FourierSolver(max(512, _auto_fourier_terms(d)))
 
-function _should_auto_fourier(d, method::AnalyticalSolver)
+# Near its lower end a sum has mass `u^k` within `u`, with `k` the total of the
+# powers of its leaves. The error of a fixed number of terms falls as the terms
+# to the power `-k`, and of the density to the power `1 - k`. At six it is below
+# about 1e-11; the powers are read to a few per cent. A leaf whose own density
+# diverges, with a power below one, also has a characteristic function that is
+# hard to integrate.
+const _AUTO_FOURIER_SMOOTHNESS = 5.8
+function _is_fourier_smooth(d, derivatives)
+    powers = _leaf_powers(d)
+    return all(>(0.99), powers) &&
+        sum(powers) - derivatives >= _AUTO_FOURIER_SMOOTHNESS
+end
+_leaf_powers(d::Convolved) = _join(map(_leaf_powers, d.components)...)
+_leaf_powers(d::Difference) = _join(_leaf_powers(d.x), _leaf_powers(d.y))
+_leaf_powers(d) = (minimum(_end_powers(d, _mesh_points(d, Float64))),)
+_join(a::Tuple) = a
+_join(a::Tuple, b::Tuple, rest...) = _join((a..., b...), rest...)
+
+function _should_auto_fourier(d, method::AnalyticalSolver, derivatives = 0)
     return method.solver isa GaussLegendre &&
         method.solver == _default_solver_payload() &&
         _additive_leaf_count(d) >= 3 &&
         _supports_fourier(d) &&
         _auto_fourier_terms(d) <= _AUTO_FOURIER_MAX_TERMS &&
+        _is_fourier_smooth(d, derivatives) &&
         # The COS expansion assumes a proper law, so a defective component
         # (total mass below one) keeps the quadrature route.
         occurrence_probability(d) == 1
+end
+
+# The default route for a sum it suits: Fourier inversion where its error is
+# small beside the value, and quadrature in the tails, where it is not.
+function _auto_fourier(generic::F, d, components, x::Real, method) where {F}
+    value = generic(d, components, x, _auto_fourier_solver(d))
+    return _fourier_or_numeric(generic, d, components, x, method, value)
+end
+function _auto_fourier(
+        generic::F, d, components, xs::AbstractVector, method
+    ) where {F}
+    values = generic(d, components, xs, _auto_fourier_solver(d))
+    return map(xs, values) do x, value
+        _fourier_or_numeric(generic, d, components, x, method, value)
+    end
+end
+function _fourier_or_numeric(
+        generic::F, d, components, x, method, value
+    ) where {F}
+    _fourier_resolves(_quantity(generic), d, primal(value)) && return value
+    numeric = generic(d, components, x, NumericSolver(method.solver))
+    return oftype(value, numeric)
+end
+
+# What each generic returns: a probability or a density, and whether its log.
+_quantity(::Union{typeof(convolved_cdf), typeof(difference_cdf)}) = (0, false)
+_quantity(::Union{typeof(convolved_ccdf), typeof(difference_ccdf)}) = (0, false)
+_quantity(::Union{typeof(convolved_logcdf), typeof(difference_logcdf)}) =
+    (0, true)
+_quantity(::Union{typeof(convolved_logccdf), typeof(difference_logccdf)}) =
+    (0, true)
+_quantity(::Union{typeof(convolved_pdf), typeof(difference_pdf)}) = (1, false)
+_quantity(::Union{typeof(convolved_logpdf), typeof(difference_logpdf)}) =
+    (1, true)
+
+function _fourier_resolves((derivatives, is_log), d, value)
+    size = is_log ? exp(value) : value
+    derivatives == 0 && return size > 1.0e-5
+    # About a hundredth of the peak, as the window is some thirty spreads wide.
+    return size * _fourier_width(d) > 0.1
+end
+function _fourier_width(d)
+    a, b = _fourier_bounds(d)
+    return b - a
 end
 
 # ---------------------------------------------------------------------------
