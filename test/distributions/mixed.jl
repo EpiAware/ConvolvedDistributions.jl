@@ -96,6 +96,20 @@ end
     @test isapprox(c2[end], 1.0; atol = 1.0e-6)
 end
 
+@testitem "Difference mixed fold: a point mass at the point counts" setup = [MixedCases] begin
+    D = Poisson(3.0)
+    A = DiscreteNonParametric([0.5, 1.5], [0.4, 0.6])
+    joint = [(k, a, pdf(D, k) * pdf(A, a)) for k in 0:60, a in (0.5, 1.5)]
+    # Points with a mass exactly there, and points between them.
+    for z in (-1.5, -0.5, -0.2, 0.5, 0.7, 1.5, 4.5)
+        below = sum(p for (k, a, p) in joint if k - a <= z; init = 0.0)
+        @test cdf(difference(D, A), z) ≈ below atol = 1.0e-14
+        @test ccdf(difference(D, A), z) ≈ 1 - below atol = 1.0e-14
+        reflected = sum(p for (k, a, p) in joint if a - k <= z; init = 0.0)
+        @test cdf(difference(A, D), z) ≈ reflected atol = 1.0e-14
+    end
+end
+
 @testitem "Difference mixed fold: Monte Carlo sanity check" setup = [MixedCases] begin
     using Random
 
@@ -107,6 +121,44 @@ end
         emp = count(<=(z), samp) / N
         @test isapprox(cdf(d, z), emp; atol = 1.0e-2)
     end
+end
+
+@testitem "Mixed folds are accurate far into both tails" setup = [MixedCases] begin
+    # The references are plain sums over far more lattice points than count.
+    lattice = (
+        (Poisson(3.0), 0:200), (Poisson(0.2), 0:120),
+        (NegativeBinomial(2.0, 0.3), 0:1500), (Geometric(0.2), 0:2000),
+        (Binomial(12, 0.4), 0:12),
+    )
+    others = (
+        LogNormal(0.5, 0.6), Normal(1.0, 2.0), Weibull(0.7, 1.2),
+        Exponential(2.0), Uniform(-1.0, 2.5),
+    )
+    function agrees(value, terms)
+        reference = sum(terms)
+        reference < 1.0e-14 && return value < 1.0e-13
+        return isapprox(value, reference; rtol = 1.0e-9)
+    end
+    for (D, ks) in lattice, C in others, z in (-30.4, -8.2, 0.6, 5.1, 24.9, 48.3)
+        for d in (convolved(D, C), convolved(C, D))
+            @test agrees(pdf(d, z), pdf(D, k) * pdf(C, z - k) for k in ks)
+            @test agrees(cdf(d, z), pdf(D, k) * cdf(C, z - k) for k in ks)
+            @test agrees(ccdf(d, z), pdf(D, k) * ccdf(C, z - k) for k in ks)
+        end
+        d = difference(D, C)
+        @test agrees(pdf(d, z), pdf(D, k) * pdf(C, k - z) for k in ks)
+        @test agrees(cdf(d, z), pdf(D, k) * ccdf(C, k - z) for k in ks)
+        @test agrees(ccdf(d, z), pdf(D, k) * cdf(C, k - z) for k in ks)
+        d = difference(C, D)
+        @test agrees(pdf(d, z), pdf(D, k) * pdf(C, z + k) for k in ks)
+        @test agrees(cdf(d, z), pdf(D, k) * cdf(C, z + k) for k in ks)
+        @test agrees(ccdf(d, z), pdf(D, k) * ccdf(C, z + k) for k in ks)
+    end
+
+    # The log survival stays finite where the survival is tiny.
+    d = convolved(NegativeBinomial(2.0, 0.3), LogNormal(0.5, 0.6))
+    @test logccdf(d, 90.1) ≈ log(ccdf(d, 90.1))
+    @test logccdf(d, 90.1) < -20
 end
 
 @testitem "Product mixed fold: atom-at-zero is rejected" setup = [MixedCases] begin
