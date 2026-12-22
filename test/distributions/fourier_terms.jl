@@ -83,3 +83,38 @@ end
         @test (@allocated f(d, 3.0)) < 100_000
     end
 end
+
+@testitem "One point of a three-delay sum is accurate in both tails" begin
+    using Distributions
+
+    # Log CDF and log survival by a trapezoid rule over two of the delays, each
+    # on the scale of its quantiles.
+    a, b, c = LogNormal(0.5, 0.4), LogNormal(1.0, 0.5), LogNormal(1.5, 0.5)
+    sums = (
+        convolved(a, b, c), convolved(c, a, b), convolved(b, c, a),
+        convolved(a, convolved(b, c)), convolved(convolved(c, a), b),
+    )
+    delays = (
+        (3.0, 4.315798546874e-5, 0.999956842014574),
+        (15.0, 0.927722057496343, 0.0722779425037005),
+        (80.0, 0.999999990958741, 9.0413014e-9),
+        (150.0, 0.999999999998208, 1.7922992e-12),
+    )
+    onset, infectiousness = LogNormal(1.6, 0.5), Gamma(2.5, 2.0)
+    intervals = (
+        convolved(infectiousness, difference(onset, onset)),
+        convolved(difference(onset, onset), infectiousness),
+        difference(convolved(infectiousness, onset), onset),
+    )
+    serial = (
+        (-60.0, 6.5254722e-8, 0.999999934745278),
+        (3.0, 0.352770961030701, 0.647229038969299),
+        (100.0, 0.999999998992515, 1.00748539423e-9),
+    )
+    for (laws, values) in ((sums, delays), (intervals, serial))
+        for d in laws, (x, below, above) in values
+            @test logcdf(d, x) ≈ log(below) atol = 2.0e-7
+            @test logccdf(d, x) ≈ log(above) atol = 2.0e-7
+        end
+    end
+end
