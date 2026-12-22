@@ -153,7 +153,7 @@ function _auto_fourier(
         generic::F, d, components, xs::AbstractVector, method
     ) where {F}
     values = generic(d, components, xs, _auto_fourier_solver(d))
-    # A closure over the law and the constant points is refused by strict Enzyme.
+    # Strict Enzyme refuses a closure over the law and the constant points.
     out = similar(values)
     for i in eachindex(xs, values)
         out[i] = _fourier_or_numeric(
