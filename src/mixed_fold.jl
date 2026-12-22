@@ -95,7 +95,7 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
 # seen. In a far tail that term is where `C`, not `D`, is near its middle.
 # It is found on primal values, so it is a constant to every AD backend.
 @noinline function _fold_range(q::_Quantity, d, slot::Val, z)
-    D, C = map(primal_distribution, _split_mixed(slot, _fold_pair(d)))
+    D, C = map(_primal_law, _split_mixed(slot, _fold_pair(d)))
     zp = Float64(primal(z))
     bottom, top = Float64(_fold_minimum(d, D)), Float64(maximum(D))
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
@@ -106,7 +106,7 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     for position in (t0 + (t1 - t0) ÷ 3, t0 + 2 * (t1 - t0) ÷ 3)
         seen = _look(seen, q, d, slot, D, C, zp, float(position), ends)
     end
-    if seen.largest < _FOLD_BULK
+    if seen.largest < _FOLD_BULK && _bounds_quantiles(C)
         for p in _FOLD_LEVELS
             position = _fold_position(d, slot, zp, _window_quantile(C, p))
             seen = _look(seen, q, d, slot, D, C, zp, position, ends)
@@ -120,7 +120,7 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     reach = 10 * (t1 - t0 + 1)
     last = Int(min(top, seen.hi + reach))
     first = Int(max(bottom, seen.lo - reach))
-    t1 = _first_in(t1, last, k -> !(ccdf(D, k) > negligible))
+    t1 = _first_in(t1, last, k -> !(_mass_above(D, k) > negligible))
     t0 = -_first_in(-t0, -first, k -> !(cdf(D, -k - 1) > negligible))
     # Terms on the side of `C`'s support where nothing is read are all zero.
     counts(k) = _fold_counts(q, d, slot, C, _fold_argument(d, slot, C, zp, k))
@@ -185,10 +185,11 @@ end
 
 # Whether the density at `z` is zero without summing. A discrete `C` can have an
 # atom at an end of the support, which rounding can put just outside `z`.
-_mixed_pdf_outside(d, z::Real, C) = z <= minimum(d) || z >= maximum(d)
-_mixed_pdf_outside(d, z::Real, C::DiscreteUnivariateDistribution) = false
-_mixed_pdf_outside(d::_DiscreteLaw, z::Real, C::DiscreteUnivariateDistribution) =
-    !insupport(d, z)
+function _mixed_pdf_outside(d, z::Real, C)
+    d isa _DiscreteLaw && return !insupport(d, z)
+    C isa DiscreteUnivariateDistribution && return false
+    return z <= minimum(d) || z >= maximum(d)
+end
 
 # Whether `y` lies inside the support of `C`, on primal values.
 function _within_support(C, y)
