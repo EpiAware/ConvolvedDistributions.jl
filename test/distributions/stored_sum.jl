@@ -118,3 +118,23 @@ end
             slope(t -> f(Gamma(1.6 + others, 1.0), t), x) rtol = 1.0e-8
     end
 end
+
+@testitem "Sums of five delays with no closed form" setup = [StoredSum] begin
+    # Survival by repeated trapezoid convolution of the five densities, which
+    # are flat at zero, on a grid of 0.04 up to 1600.
+    delays = [
+        LogNormal(1.0, 0.5), Gamma(6.0, 0.5), Weibull(6.0, 3.0),
+        LogNormal(0.5, 0.4), LogNormal(0.8, 0.6),
+    ]
+    reference = (
+        (60.0, 1.3798789787e-7), (80.0, 5.3338939164e-9),
+        (120.0, 4.4032462572e-11), (160.0, 1.2098087233e-12),
+    )
+    for order in ([1, 2, 3, 4, 5], [5, 4, 3, 2, 1], [3, 5, 1, 4, 2])
+        for d in (numeric(delays[order]...), convolved(delays[order]...))
+            for (x, p) in reference
+                @test ccdf(d, x) ≈ p rtol = 1.0e-9
+            end
+        end
+    end
+end
