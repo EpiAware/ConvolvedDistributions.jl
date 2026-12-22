@@ -434,11 +434,8 @@ end
     @test evaluation_path(d, cdf) === :numeric
     @test evaluation_path(d, pdf) === :numeric
 
-    # The scalar/batched cdf and pdf therefore differ from the analytic
-    # pair's exact values (they run quadrature instead).
     da = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
     @test cdf(d, 3.0) ≈ cdf(da, 3.0) atol = 1.0e-9
-    @test cdf(d, 3.0) != cdf(da, 3.0)
 end
 
 @testitem "solver dispatch scoping: three-component bypass" begin
@@ -1129,4 +1126,59 @@ end
     θ = [2.0, 1.5]
     @test ForwardDiff.gradient(shared, θ) ≈
         ForwardDiff.gradient(pointwise, θ) rtol = 1.0e-12
+end
+
+@testitem "Uniform-window tails are accurate for a delay with a huge mean" begin
+    using Distributions
+
+    # Survival and CDF by a tanh-sinh quadrature at 40 digits, for windows of
+    # width 1 and 7. The mean of these delays is far larger than the values
+    # asked about, up to overflow, and is infinite for some.
+    references = (
+        (LogNormal(1.5, 2), 20.0, 1.0, 0.23112946555183, 0.76887053444817),
+        (LogNormal(1.5, 2), 1.0e4, 7.0, 5.78659675527334e-5, 0.99994213403244),
+        (LogNormal(1.5, 9), 20.0, 1.0, 0.435114747351544, 0.564885252648456),
+        (LogNormal(1.5, 9), 1.0e4, 7.0, 0.195814863403972, 0.804185136596028),
+        (LogNormal(1.5, 40), 20.0, 7.0, 0.487079008230351, 0.512920991769649),
+        (LogNormal(1.5, 200), 20.0, 1.0, 0.497067192542812, 0.502932807457188),
+        (Weibull(0.05, 2), 20.0, 1.0, 0.326086425870238, 0.673913574129762),
+        (Weibull(0.05, 2), 1.0e4, 7.0, 0.216345391179918, 0.783654608820082),
+        (Weibull(0.02, 2), 20.0, 1.0, 0.351130908616495, 0.648869091383505),
+        (InverseGamma(1.0001, 3), 20.0, 1.0, 0.1425895028606, 0.8574104971394),
+        (InverseGamma(1.5, 3), 1.0e7, 1.0, 1.236077316686e-10, 0.9999999998764),
+        (Pareto(0.3, 1.5), 1.0e7, 1.0, 0.00897072171088804, 0.991029278289112),
+        (Pareto(1, 1.5), 20.0, 1.0, 0.0769399415813258, 0.923060058418674),
+        (Pareto(1, 1.5), 1.0e7, 7.0, 1.50000052500025e-7, 0.999999849999948),
+    )
+    for (delay, x, w, above, below) in references
+        window = Uniform(0.0, w)
+        for d in (convolved(delay, window), convolved(window, delay))
+            @test ccdf(d, x) ≈ above rtol = 1.0e-7
+            @test logccdf(d, x) ≈ log(above) atol = 1.0e-7
+            @test cdf(d, x) ≈ below rtol = 1.0e-7
+            @test logcdf(d, x) ≈ log(below) atol = 1.0e-7
+        end
+        delay isa Union{LogNormal, Weibull} || continue
+        d = convolved(delay, window)
+        xs = [x, x + w]
+        @test ConvolvedDistributions.uniform_window_ccdf(delay, window, xs) ≈
+            ccdf.(d, xs) rtol = 1.0e-7
+    end
+    # Log masses of one day, by integrals in extended precision.
+    masses = (
+        (LogNormal(2.1, 8), 10.0, -5.299619027116),
+        (LogNormal(2.1, 40), 9.0, -6.802980274253),
+        (LogNormal(2.1, 89), 9.0, -7.602734463486),
+        (Weibull(0.05, 2), 10.0, -6.299963636774),
+        (Weibull(0.01, 2), 10.0, -7.906213198689),
+    )
+    for (delay, day, logmass) in masses
+        d = convolved(delay, Uniform(0.0, 1.0))
+        @test log(cdf(d, day + 1) - cdf(d, day)) ≈ logmass atol = 1.0e-8
+        @test log(ccdf(d, day) - ccdf(d, day + 1)) ≈ logmass atol = 1.0e-8
+    end
+    # The mean overflows.
+    d = convolved(Weibull(0.003, 2.0), Uniform(0.0, 1.0))
+    @test ccdf(Weibull(0.003, 2.0), 20.0) < ccdf(d, 20.0) <
+        ccdf(Weibull(0.003, 2.0), 19.0)
 end

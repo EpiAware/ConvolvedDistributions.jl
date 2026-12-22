@@ -23,6 +23,13 @@ _has_finite_variance(d::TDist) = primal(dof(d)) > 2
 _has_finite_variance(d::Pareto) = primal(shape(d)) > 2
 _has_finite_variance(d::InverseGamma) = primal(shape(d)) > 2
 _has_finite_variance(d::BetaPrime) = primal(params(d)[2]) > 2
+_has_finite_variance(d::LogLogistic) = primal(params(d)[2]) > 2
+_has_finite_variance(d::Distributions.Frechet) = primal(shape(d)) > 2
+_has_finite_variance(
+    d::Union{
+        Distributions.GeneralizedPareto, Distributions.GeneralizedExtremeValue,
+    }
+) = primal(shape(d)) < 1 / 2
 _has_finite_variance(d::FDist) = primal(params(d)[2]) > 4
 _has_finite_variance(d::Distributions.AffineDistribution) =
     _has_finite_variance(d.ρ)
@@ -84,15 +91,17 @@ _additive_leaf_count(::Any) = 1
 const _FOURIER_TERMS_PER_SPREAD = 24
 const _AUTO_FOURIER_MAX_TERMS = 2048
 
-# A duck-typed leaf has no moments to size the terms from, so it keeps the
-# `FourierSolver` default.
+# A law with no moments to size the terms from keeps the quadrature route: a
+# duck type, or a truncated or censored law, for most of which `Distributions`
+# has no variance.
 _has_moments(::Any) = false
 _has_moments(::Distributions.UnivariateDistribution) = true
+_has_moments(::Union{Distributions.Truncated, Distributions.Censored}) = false
+_has_moments(d::UnivariateMixture) = all(_has_moments, components(d))
 _has_moments(d::Convolved) = all(_has_moments, d.components)
 _has_moments(d::Difference) = _has_moments(d.x) && _has_moments(d.y)
 
 function _auto_fourier_terms(d)
-    _has_moments(d) && _has_finite_variance(d) || return 0
     a, b = _fourier_bounds(d)
     spread = Distributions.std(primal_distribution(d))
     terms = _FOURIER_TERMS_PER_SPREAD * (b - a) / (pi * spread)
@@ -136,6 +145,7 @@ function _should_auto_fourier(d, method::AnalyticalSolver, derivatives = 0)
         method.solver == _default_solver_payload() &&
         _additive_leaf_count(d) >= 3 &&
         _supports_fourier(d) &&
+        _has_moments(d) &&
         _auto_fourier_terms(d) <= _AUTO_FOURIER_MAX_TERMS &&
         _is_fourier_smooth(d, derivatives) &&
         # The COS expansion assumes a proper law, so a defective component
