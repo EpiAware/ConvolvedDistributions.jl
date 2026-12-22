@@ -202,6 +202,7 @@ function _panel_stops(kinks, points::_MeshPoints{T}, ends, powers) where {T}
     for (s, a, side) in zip(ends, powers, (1, -1))
         a < 4.5 && isinf(_rough_power(a)) || continue
         width = side * (points[7] - s)
+        width > 0 || continue
         for k in 1:_SHAPE_PANELS[round(Int, a)]
             push!(stops, s + side * width / T(10)^k)
         end
@@ -226,6 +227,42 @@ _has_shape(d::Convolved) = any(_has_shape, d.components)
 _has_shape(d::Union{Difference, Product, Ratio}) =
     _has_shape(d.x) || _has_shape(d.y)
 
+# A difference can peak inside its support, where both parts are at their lower
+# ends or both at their upper ends: near there its mass goes as the sum of their
+# powers. The integral splits at such a peak, and each side treats it as a rough
+# end. `_peaks` gives the two places, live, and `_peak_powers` the powers, `Inf`
+# where there is no peak.
+_has_peak(d) = false
+_has_peak(d::Difference) = true
+_has_peak(d::Convolved) = any(_has_peak, d.components)
+function _peaks(d::Difference)
+    return minimum(d.x) - minimum(d.y), maximum(d.x) - maximum(d.y)
+end
+_peaks(d::Convolved) =
+    sum(first ∘ _peaks_or_ends, d.components),
+    sum(last ∘ _peaks_or_ends, d.components)
+_peaks_or_ends(d) = _has_peak(d) ? _peaks(d) : (minimum(d), maximum(d))
+
+_peak_powers(d, points) = map(_ -> oftype(points[1], Inf), (1, 2))
+function _peak_powers(d::Union{Difference, Convolved}, points)
+    _has_peak(d) || return map(_ -> oftype(points[1], Inf), (1, 2))
+    powers = _peak_parts(d, points)
+    return _peak_power(map(first, powers)), _peak_power(map(last, powers))
+end
+_peak_parts(d::Difference, points) =
+    (_part_powers(d.x, points), _part_powers(d.y, points))
+_peak_parts(d::Convolved, points) = map(d.components) do c
+    _has_peak(c) || return _part_powers(c, points)
+    return _peak_powers(c, _mesh_points(c, eltype(points)))
+end
+# Whole powers leave a corner, which panels that end there resolve. Others that
+# add up to a whole number leave a log, which they do not.
+function _peak_power(powers::Tuple)
+    all(p -> isinf(_rough_power(p)), powers) && return oftype(powers[1], Inf)
+    return _not_whole(sum(powers))
+end
+_not_whole(a) = isinf(_rough_power(a)) && a < _SMOOTH_POWER ? 97 * a / 100 : a
+
 # Where the density of a component has a kink inside its support, on primal
 # values. A sum has one where a support end of every part adds up, as in the
 # triangle of two `Uniform`s; a part with no finite end smooths them all out.
@@ -238,7 +275,9 @@ function _kinks(d::Convolved)
     end
     return sums
 end
-_edge_points(c::Convolved) = _kinks(c)
+_edge_points(c::Union{Convolved, Difference}) = _kinks(c)
+_kinks(d::Difference) =
+    Float64[primal(p) for p in _peaks(d) if isfinite(primal(p))]
 function _edge_points(c)
     ends = (Float64(primal(minimum(c))), Float64(primal(maximum(c))))
     return Float64[e for e in ends if isfinite(e)]
@@ -533,10 +572,15 @@ struct _PairPoints{T}
     r::_MeshPoints{T}
     cpowers::NTuple{2, T}
     rpowers::NTuple{2, T}
+    cpeaks::NTuple{2, T}
+    rpeaks::NTuple{2, T}
 end
 @noinline function _pair_points(C, R, ::Type{T}) where {T}
     c, r = _mesh_points(C, T), _mesh_points(R, T)
-    return _PairPoints{T}(c, r, _mesh_powers(C, c), _mesh_powers(R, r))
+    return _PairPoints{T}(
+        c, r, _mesh_powers(C, c), _mesh_powers(R, r),
+        _peak_powers(C, c), _peak_powers(R, r)
+    )
 end
 
 # ∫ K(r(t)) f_C(t) dt over `t` in the branch `[tlo, thi]` of `C`'s support, for
@@ -567,11 +611,85 @@ function _pair_integral(
     end
     primal(hi) > primal(lo) || return result
 
+    ends = _Ends{T, P}(
+        (T(minimum(C)), T(maximum(C))), (T(r1), T(r2)),
+        points.cpowers, points.rpowers
+    )
+    _has_peak(C) || _has_peak(R) || return result +
+        _window_integral(q, op, quad, C, R, z, lo, hi, ends, points)
+    # One piece between each two peaks.
+    at_c, at_r = _peaks_or_ends(C), _peaks_or_ends(R)
+    from = lo
+    while primal(from) < primal(hi)
+        to = hi
+        for i in 1:2
+            isfinite(points.cpeaks[i]) || continue
+            t = T(at_c[i])
+            primal(from) < primal(t) < primal(to) || continue
+            to = t
+        end
+        for i in 1:2
+            isfinite(points.rpeaks[i]) || continue
+            t = T(_inverse(op, z, at_r[i]))
+            primal(from) < primal(t) < primal(to) || continue
+            to = t
+        end
+        piece = _piece_ends(op, z, ends, at_c, at_r, points, from, to, up)
+        result += _window_integral(
+            q, op, quad, C, R, z, from, to, piece, points
+        )
+        from = to
+    end
+    return result
+end
+
+# The ends of a window: where the rough ends of `C` and `R` are, live, each as a
+# value of its own component, and their powers.
+struct _Ends{T, P}
+    c::NTuple{2, T}
+    r::NTuple{2, T}
+    cpowers::NTuple{2, P}
+    rpowers::NTuple{2, P}
+end
+# Those of the piece `[from, to]`, with a peak at either end in place of the end
+# of the support.
+function _piece_ends(op, z, ends::E, at_c, at_r, points, from, to, up) where {
+        E <: _Ends,
+    }
+    for (side, t) in ((1, from), (2, to)), i in 1:2
+        if _is_peak(points.cpeaks, at_c, i) && primal(at_c[i]) == primal(t)
+            ends = E(
+                _replace(ends.c, side, at_c[i]), ends.r,
+                _replace(ends.cpowers, side, points.cpeaks[i]), ends.rpowers
+            )
+        end
+        r = _inverse(op, z, at_r[i])
+        if _is_peak(points.rpeaks, at_r, i) && primal(r) == primal(t)
+            # `R` runs the other way where it falls as `t` grows.
+            j = up ? side : 3 - side
+            ends = E(
+                ends.c, _replace(ends.r, j, at_r[i]),
+                ends.cpowers, _replace(ends.rpowers, j, points.rpeaks[i])
+            )
+        end
+    end
+    return ends
+end
+# Of two peaks at one place, only the sharper counts.
+_is_peak(powers, at, i) = isfinite(powers[i]) &&
+    (primal(at[1]) != primal(at[2]) || powers[i] == minimum(powers))
+_replace((a, b)::NTuple{2, T}, i, x) where {T} =
+    i == 1 ? (T(x), b) : (a, T(x))
+
+# The integral over the window `[lo, hi]`, with rough ends only at `ends`.
+function _window_integral(
+        q, op, quad::F, C, R, z, lo::T, hi::T, ends, points::_PairPoints{P}
+    ) where {F, T, P}
+    result = zero(T)
     mesh = _pair_mesh(
         op, P(primal(z)), P(primal(lo)), P(primal(hi)), points.c, points.r,
-        (P(primal(minimum(C))), P(primal(maximum(C)))),
-        (P(primal(r1)), P(primal(r2))), points.cpowers, points.rpowers,
-        _kinks(C), _kinks(R)
+        map(P ∘ primal, ends.c), map(P ∘ primal, ends.r),
+        ends.cpowers, ends.rpowers, _kinks(C), _kinks(R)
     )
     mesh.high > mesh.low || return result
     mesh.cut_low && (lo = T(_fixed(mesh.low)))
@@ -580,9 +698,8 @@ function _pair_integral(
         isempty(run.edges) && continue
         two = !isempty(mesh.from_low.edges) && !isempty(mesh.from_high.edges)
         from, to = at_low ? (lo, hi) : (hi, lo)
-        result += _run_integral(
-            q, op, quad, C, R, z, run, from, two ? T(_fixed(mesh.mid)) : to
-        )
+        two && (to = T(_fixed(mesh.mid)))
+        result += _run_integral(q, op, quad, C, R, z, run, ends, from, to)
     end
     mesh.cut_low && (result += _at(q, op, R, z, lo) * cdf_ad_safe(C, lo))
     mesh.cut_high && (result += _at(q, op, R, z, hi) * _mass_above(C, hi))
@@ -611,10 +728,11 @@ end
 
 # One run of panels, from the window end `from` to `to`.
 function _run_integral(
-        q, op, quad::F, C, R, z, run::_Run, from::T, to::T
+        q, op, quad::F, C, R, z, run::_Run, ends, from::T, to::T
     ) where {F, T}
     anchor, side, edges = run.anchor, run.side, run.edges
-    s = anchor == 0 ? zero(T) : T(_run_end(anchor == 1 ? C : R, side))
+    at = side > 0 ? 1 : 2
+    s = anchor == 0 ? zero(T) : T(anchor == 1 ? ends.c[at] : ends.r[at])
     integrand = _RunIntegrand(q, op, C, R, z, s, anchor, side)
     v0 = run.cut ? T(_fixed(edges, 1)) :
         _locate_edge(op, z, s, anchor, side, from)
@@ -654,8 +772,6 @@ function _mass_between(d, side, near, t)
     return primal(near) < primal(maximum(d)) ?
         mass - _mass_above(d, near) : mass
 end
-
-_run_end(d, side) = side > 0 ? minimum(d) : maximum(d)
 
 # `(t, r, dt/dv)` at the coordinate `v` of a run, and the coordinate of a `t`.
 @inline function _locate(op, z, s::T, anchor, side, v::T) where {T}
