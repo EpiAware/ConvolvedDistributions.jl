@@ -1149,3 +1149,16 @@ end
         @test grad ≈ fd atol = 1.0e-6
     end
 end
+
+@testitem "A nested Convolved matches its flat equivalent" begin
+    using Distributions
+
+    a, b, c = Gamma(2.0, 1.0), LogNormal(1.0, 0.5), Exponential(2.0)
+    nested = convolved(convolved(a, b), c)
+    flat = convolved(a, b, c)
+    @test mean(nested) ≈ mean(flat)
+    for x in (1.0, 5.0, 8.0, 20.0)
+        @test pdf(nested, x) ≈ pdf(flat, x) rtol = 1.0e-6
+        @test cdf(nested, x) ≈ cdf(flat, x) rtol = 1.0e-6
+    end
+end

@@ -4,14 +4,13 @@
 #
 # This tutorial shows what [`convolved`](@ref) does by plotting it.
 # A [`Convolved`](@ref ConvolvedDistributions.Convolved) distribution is the sum of independent delays, so its density sits to the right of, and is wider than, either component.
-# The plots below make that visible, check that a nested convolution matches its flat equivalent, and check the analytic and numeric solver backends against each other.
 #
 # ### What are we going to do in this exercise
 #
 # 1. Overlay two component densities with their convolved density.
-# 2. Nest one convolution inside another and check it against the flat form.
-# 3. Compare the analytic and numeric solver CDFs and plot their residual.
-# 4. Compare a right-truncated convolution with the untruncated density.
+# 2. Add a third delay to the first two.
+# 3. Compare a right-truncated convolution with the untruncated density.
+# 4. Change how the convolution is computed.
 #
 # ### What might I need to know before starting
 #
@@ -59,115 +58,42 @@ draw(
 )
 
 # The convolved density peaks later than either component and is flatter, because summing independent delays adds both their means and their variances.
+#
+# The chance that a case is reported within a week of infection is
 
-# ## Composing on multiple distributions
+cdf(d, 7.0)
+
+# ## Adding another delay
 #
 # A [`Convolved`](@ref ConvolvedDistributions.Convolved) distribution is itself a `UnivariateDistribution`, so it can be a component of another [`convolved`](@ref) call.
-# Here the two-stage delay `d` gains an Exponential processing stage, built once by nesting (`convolved(d, processing)`) and once flat from the three leaves.
+# Here the two-stage delay `d` gains an Exponential processing stage.
+# Passing all three delays to one call, `convolved(incubation, reporting, processing)`, gives the same distribution.
 
 processing = Exponential(2.0)
-total_nested = convolved(d, processing)
-total_flat = convolved(incubation, reporting, processing)
+total = convolved(d, processing)
 
 xn = 0.0:0.25:20.0
-nested_df = vcat(
+stages_df = vcat(
     DataFrame(
         x = xn, density = pdf(d, collect(xn)),
-        Distribution = "Two-stage delay"
+        Distribution = "Two stages"
     ),
     DataFrame(
-        x = xn, density = pdf(total_nested, collect(xn)),
-        Distribution = "Nested three-stage"
-    ),
-    DataFrame(
-        x = xn, density = pdf(total_flat, collect(xn)),
-        Distribution = "Flat three-stage"
+        x = xn, density = pdf(total, collect(xn)),
+        Distribution = "Three stages"
     )
 )
 draw(
-    data(nested_df) *
-        mapping(
-        :x, :density,
-        color = :Distribution, linestyle = :Distribution
-    ) *
+    data(stages_df) *
+        mapping(:x, :density, color = :Distribution) *
         visual(Lines, linewidth = 2);
     axis = (xlabel = "Delay (days)", ylabel = "Density")
 )
 
-# The nested and flat densities coincide, and adding the third stage shifts and widens the two-stage density.
-# The quadrature folds the flat component tuple recursively, so the two forms evaluate the same integral; the moments are exact component sums either way.
+# The third stage moves the density to the right and widens it.
+# The chance of being processed within a week is lower than the chance of being reported.
 
-mean(total_nested), mean(total_flat)
-
-# ## Analytic and numeric solvers agree
-#
-# For an equal-scale Gamma pair a closed-form convolution exists and the default [`AnalyticalSolver`](@ref) uses it.
-# Passing [`NumericSolver`](@ref) forces the quadrature path on the same pair, which lets us check the numeric machinery against the exact answer.
-
-pair = (Gamma(2.0, 1.0), Gamma(3.0, 1.0))
-d_analytic = convolved(pair...)
-d_numeric = convolved(pair...; method = NumericSolver())
-
-xs = 0.0:0.1:20.0
-solver_df = vcat(
-    DataFrame(
-        x = xs, cdf = cdf(d_analytic, collect(xs)),
-        Solver = "Analytic (closed form)"
-    ),
-    DataFrame(
-        x = xs, cdf = cdf(d_numeric, collect(xs)),
-        Solver = "Numeric (quadrature)"
-    )
-)
-draw(
-    data(solver_df) *
-        mapping(:x, :cdf, color = :Solver, linestyle = :Solver) *
-        visual(Lines, linewidth = 2);
-    axis = (xlabel = "Delay (days)", ylabel = "CDF")
-)
-
-# The two curves lie on top of each other, so we plot the residual to see the actual size of the quadrature error.
-
-residual_df = DataFrame(
-    x = xs,
-    residual = cdf(d_numeric, collect(xs)) .- cdf(d_analytic, collect(xs))
-)
-draw(
-    data(residual_df) *
-        mapping(:x, :residual) *
-        visual(Lines, linewidth = 2);
-    axis = (
-        xlabel = "Delay (days)",
-        ylabel = "Numeric CDF - analytic CDF",
-    )
-)
-
-# The largest absolute residual across the grid is a few parts in a million, the size of the fixed-node quadrature error and its tail clamp.
-
-maximum(abs, residual_df.residual)
-
-# ## Custom solver payloads
-#
-# Beyond the binary `AnalyticalSolver`/`NumericSolver` choice, a solver can carry a custom payload that the numeric path honours.
-# [`NumericSolver`](@ref) (or [`AnalyticalSolver`](@ref)) takes an optional quadrature solver; a non-default [`GaussLegendre`](@ref ConvolvedDistributions.GaussLegendre) raises the nodal accuracy.
-# With the optional [`Integrals.jl`](https://github.com/SciML/Integrals.jl) extension loaded, an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`.
-# For `QuadGKJL` on a finite window, the adaptive pass only chooses the segment edges and a fixed-node rule integrates each segment, so every automatic differentiation backend differentiates it.
-
-using ConvolvedDistributions: GaussLegendre
-using Integrals: QuadGKJL
-
-# A higher-node GaussLegendre payload raises accuracy; here a 256-node
-# rule agrees with the default to machine precision.
-
-pair = (Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-d_default = convolved(pair...)
-d_custom = convolved(pair...; method = NumericSolver(GaussLegendre(; n = 256)))
-d_quadgk = convolved(pair...; method = NumericSolver(QuadGKJL()))
-
-cdf_default = cdf(d_default, 5.0)
-cdf_custom = cdf(d_custom, 5.0)
-cdf_quadgk = cdf(d_quadgk, 5.0)
-(cdf_default, cdf_custom, cdf_quadgk, cdf_quadgk - cdf_default)
+cdf(total, 7.0)
 
 # ## Truncation composes
 #
@@ -194,11 +120,25 @@ draw(
 
 # The truncated density is zero beyond the cutoff and sits above the untruncated density below it, since the removed tail mass is redistributed over the kept region.
 
+# ## Changing how it is computed
+#
+# The default [`AnalyticalSolver`](@ref) uses a closed form where one exists, as for two Gammas with the same scale, and Gauss-Legendre quadrature otherwise.
+# [`NumericSolver`](@ref) always uses quadrature.
+# Either one takes a quadrature rule, such as a [`GaussLegendre`](@ref ConvolvedDistributions.GaussLegendre) rule with more nodes.
+
+using ConvolvedDistributions: GaussLegendre
+
+fine = convolved(
+    incubation, reporting; method = NumericSolver(GaussLegendre(; n = 256))
+);
+
+# With [`Integrals.jl`](https://github.com/SciML/Integrals.jl) loaded, its algorithms work in the same place, for example `NumericSolver(Integrals.QuadGKJL())`.
+
 # ## Summary
 #
-# - Convolving two delays shifts and widens the density; the batched `pdf` and `cdf` methods evaluate a grid in one quadrature solve.
-# - A [`Convolved`](@ref ConvolvedDistributions.Convolved) can be a component of another convolution, and a nested convolution matches its flat equivalent.
-# - Forcing the [`NumericSolver`](@ref) on an analytic pair reproduces the closed-form CDF to a few parts in a million.
-# - `truncated` composes with a [`Convolved`](@ref ConvolvedDistributions.Convolved) distribution for scoring under right truncation.
+# - Convolving delays moves the density to the right and widens it.
+# - A [`Convolved`](@ref ConvolvedDistributions.Convolved) can be a component of another convolution.
+# - `truncated` works on a [`Convolved`](@ref ConvolvedDistributions.Convolved) distribution, for scoring under right truncation.
+# - The `method` keyword changes how the convolution is computed.
 #
 # See also: [The difference of two delays](@ref difference-distributions), [The product of two delays](@ref product-distributions).
