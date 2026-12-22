@@ -55,9 +55,8 @@ function _law_side(d::_WindowedSum, z, points)
 end
 
 # The difference of two expectations loses the digits by which the larger
-# exceeds the difference. Past this many times, the window is narrow beside the
-# delays, and the mean over it by a short rule is used instead.
-const _WINDOW_LOSS = 1.0e3
+# exceeds the difference. Past this many times another form is used.
+const _WINDOW_LOSS = 100.0
 
 function _law_integral(q::_Quantity, d::_WindowedSum, z, points)
     X, Y, U = d.components
@@ -69,6 +68,16 @@ function _law_integral(q::_Quantity, d::_WindowedSum, z, points)
     )
     larger, mass = _windowed_mass(q, delays, quad, X, Y, s1, s2, w, points)
     primal(larger) <= _WINDOW_LOSS * primal(mass) && return mass / w
+    # A delay with a huge mean loses the survival at any point, but not the CDF.
+    if q isa _Above
+        larger, mass = _windowed_mass(
+            _Below(), delays, quad, X, Y, s1, s2, w, points
+        )
+        survival = 1 - mass / w
+        primal(larger) <= _WINDOW_LOSS * primal(mass) &&
+            primal(survival) > 0.01 && return survival
+    end
+    # The window is narrow beside the delays, so its mean needs few nodes.
     return _window_mean(s -> delays(q, s), s1, s2)
 end
 

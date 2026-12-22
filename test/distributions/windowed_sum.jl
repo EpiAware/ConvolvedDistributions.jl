@@ -222,3 +222,62 @@ end
         @test cdf(d, x) ≈ cdf(fourier, x) atol = 1.0e-6
     end
 end
+
+@testitem "A window plus a delay with an upper end is accurate" begin
+    using Distributions
+
+    # CDF values by adaptive quadrature split at every kink.
+    U, V = Uniform(5.0, 5.01), Uniform(0.0, 0.1)
+    values = (
+        (U, Beta(0.4, 0.6), Exponential(2.0), 5.502076539494504, 0.09552),
+        (V, Exponential(2.0), Beta(0.5, 0.5), 0.50214, 1 - 0.93761),
+        (V, Beta(1.0, 1.0), Beta(0.5, 0.5), 0.5164, 1 - 0.85702),
+        (U, Beta(2.0, 3.0), Beta(0.4, 0.6), 5.51, 1 - 0.72475),
+    )
+    for (window, X, Y, x, below) in values
+        for d in (
+                convolved(window, convolved(X, Y)),
+                convolved(window, convolved(Y, X)),
+            )
+            @test cdf(d, x) ≈ below atol = 1.0e-5
+            @test ccdf(d, x) ≈ 1 - below atol = 1.0e-5
+        end
+    end
+
+    # The two tails are separate integrals, and the density is the slope.
+    truncated_delay = truncated(Gamma(0.3, 2.0); upper = 3.0)
+    bounded = (Beta(0.4, 0.6), Uniform(0.0, 2.0), truncated_delay)
+    for X in bounded, Y in (bounded..., LogNormal(1.0, 0.5)), w in (U, V)
+        d = convolved(w, convolved(X, Y))
+        swapped = convolved(w, convolved(Y, X))
+        for x in range(minimum(w), minimum(w) + 5; length = 30)[2:end]
+            @test cdf(d, x) + ccdf(d, x) ≈ 1 atol = 1.0e-7
+            @test cdf(d, x) ≈ cdf(swapped, x) atol = 1.0e-7
+            @test pdf(d, x) ≈ pdf(swapped, x) rtol = 1.0e-5 atol = 1.0e-10
+        end
+    end
+end
+
+@testitem "A window plus a delay with a huge mean is accurate in both tails" begin
+    using Distributions
+
+    # Survival is lost at any point where it is taken from an upper expectation
+    # the size of the mean.
+    window = Uniform(0.0, 1.0)
+    pairs = (
+        (LogNormal(1.5, 9.0), Gamma(2.0, 1.0)),
+        (Weibull(0.05, 2.0), LogNormal(1.5, 0.5)),
+        (Weibull(0.05, 2.0), Gamma(0.5, 2.0)),
+        (LogNormal(1.5, 40.0), Gamma(2.0, 1.0)),
+        (LogNormal(0.5, 3.0), InverseGamma(0.99, 2.0)),
+        (LogLogistic(3.0, 0.5), Weibull(0.2, 1.0)),
+    )
+    for (X, Y) in pairs, x in (0.3, 1.0, 3.0, 20.0, 1.0e3, 1.0e6)
+        d = convolved(window, X, Y)
+        swapped = convolved(window, Y, X)
+        @test cdf(d, x) + ccdf(d, x) ≈ 1 atol = 1.0e-7
+        @test cdf(d, x) ≈ cdf(swapped, x) atol = 1.0e-7
+        @test ccdf(d, x) ≈ ccdf(swapped, x) atol = 1.0e-7
+        @test pdf(d, x) ≈ pdf(swapped, x) rtol = 1.0e-5 atol = 1.0e-12
+    end
+end
