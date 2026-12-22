@@ -6,7 +6,9 @@
 
 const _STORED_NODES = 16
 # Panels a stored sum may have; one that needs more is evaluated directly.
-const _STORED_PANELS = 31
+const _STORED_PANELS = 63
+# Error allowed in a log density, times the width of its panel.
+const _STORED_ERROR = 1.0e-10
 const _StoredEdges = NTuple{_STORED_PANELS + 1, Float64}
 
 const _CHEBYSHEV_NODES = ntuple(
@@ -48,7 +50,7 @@ _law_logccdf(law, t) = log(max(_survival(law, t), floatmin(Float64)))
 # Panel edges in the log distance, up to the distance `top`. By a rough end two
 # wide panels go deep into the power law, which is a straight line there. Panels
 # that reach the smallest floats are left out.
-@noinline function _stored_edges(law, top)
+@noinline function _stored_edges(law, top)::Tuple{_StoredEdges, Int}
     empty = ntuple(_ -> Inf, Val(_STORED_PANELS + 1))
     plain = primal_distribution(law)
     low = Float64(minimum(plain))
@@ -71,9 +73,29 @@ _law_logccdf(law, t) = log(max(_survival(law, t), floatmin(Float64)))
     while length(edges) > 1 && !counts(last(edges))
         pop!(edges)
     end
+    edges = _refined(plain, low, edges)
     n = length(edges)
     1 < n <= length(empty) || return empty, 0
     return ntuple(i -> i <= n ? edges[i] : Inf, Val(length(empty))), n - 1
+end
+
+# The quantiles of a sum do not show a narrow part next to a wide one, nor a kink
+# that is not a corner. A panel whose last coefficients are not negligible splits
+# in two. Edges past the allowed number mean that the sum is not stored.
+function _refined(plain, low, edges)
+    out = [first(edges)]
+    left = reverse(edges[2:end])
+    while !isempty(left) && length(out) + length(left) <= _STORED_PANELS + 1
+        a, b = last(out), last(left)
+        series = _series(_law_logpdf, plain, low, (a, b), 1)
+        err = abs(series[end]) + abs(series[end - 1])
+        if err * min(b - a, 1) < _STORED_ERROR
+            push!(out, pop!(left))
+        else
+            push!(left, (a + b) / 2)
+        end
+    end
+    return append!(out, reverse!(left))
 end
 
 function _series(f::F, law, low, edges, count) where {F}
