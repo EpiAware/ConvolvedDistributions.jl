@@ -40,8 +40,8 @@
 # ---------------------------------------------------------------------------
 #
 # Atoms are found by arithmetic, so `0.1 + 0.2` is not quite `0.3`, and
-# `1.1 - 1` not quite `0.1`. Two points are the same atom when they differ by no
-# more than rounding can explain, given the `largest` number that went into them.
+# `1.1 - 1` not quite `0.1`. Two points are the same atom when rounding can
+# explain the difference, given the `largest` number that went into them.
 function _rounding(largest)
     x = float(primal(largest))
     return isfinite(x) ? 64 * eps(x) : zero(x)
