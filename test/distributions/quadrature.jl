@@ -94,6 +94,31 @@ end
     )
 end
 
+@testitem "Quadrature follows a power-law tail" setup = [ExactPairs] begin
+    # The survival of a Cauchy from its angle, exact far out.
+    struct ExactCauchy
+        scale::Float64
+    end
+    exact_ccdf(d::ExactCauchy, z) = atan(d.scale, z) / π
+    exact_cdf(d::ExactCauchy, z) = atan(d.scale, -z) / π
+    exact_pdf(d::ExactCauchy, z) = d.scale / (π * (z^2 + d.scale^2))
+
+    points = (-1.0e4, -1.0, 0.0, 0.5, 30.0, 1.0e6)
+    for (a, b) in ((1.0, 1.0), (1.0, 20.0), (1.0e-3, 1.0))
+        x, y = Cauchy(0.0, a), Cauchy(0.0, b)
+        for verb in (convolved, difference)
+            check_exact(
+                numeric(verb, x, y), ExactCauchy(a + b), points; rtol = 1.0e-6
+            )
+        end
+    end
+    check_exact(
+        numeric(product, LogNormal(0.0, 6.0), LogNormal(0.0, 2.0)),
+        LogNormal(0.0, sqrt(40.0)), exp.((-30.0, -3.0, 0.0, 10.0, 40.0));
+        rtol = 1.0e-6
+    )
+end
+
 @testitem "Quadrature resolves a component much narrower than the other" setup = [ExactPairs] begin
     for (narrow, wide) in ((1.0e-3, 1.0), (1.0e-6, 1.0), (1.0, 1.0e4))
         x, y = Normal(0.0, narrow), Normal(1.0, wide)
