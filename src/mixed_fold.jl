@@ -49,6 +49,15 @@ function _fold_value(
     return pdf_ad_safe(C, c)
 end
 
+# Whether that can be other than zero, for a probability.
+_fold_counts(::_Below, d, ::Val, C, c) = c >= minimum(C)
+_fold_counts(::_Above, d, ::Val, C, c) = c < maximum(C)
+_fold_counts(::_Below, ::Difference, ::Val{1}, C, c) = c <= maximum(C)
+_fold_counts(::_Above, ::Difference, ::Val{1}, C, c) = c > minimum(C)
+# A density is zero on both sides; `_restrict_to_support` drops those terms.
+_fold_counts(::_Density, d, ::Val, C, c) = true
+_fold_counts(::_Density, ::Difference, ::Val{1}, C, c) = true
+
 _atom(C, c) = false
 _atom(C::DiscreteUnivariateDistribution, c) = pdf_ad_safe(C, c)
 
@@ -64,39 +73,61 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
 @noinline function _fold_range(q::_Quantity, d, slot::Val, z)
     D, C = map(primal_distribution, _split_mixed(slot, _fold_pair(d)))
     zp = Float64(primal(z))
-    bottom, top = _fold_minimum(d, D), maximum(D)
+    bottom, top = Float64(_fold_minimum(d, D)), Float64(maximum(D))
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     isfinite(bottom) && (t0 = max(t0, ceil(Int, bottom)))
     t1 < t0 && return t0, t1
-    largest, height, lo, hi = 0.0, q isa _Density ? 0.0 : 1.0, t0, t1
-    function look(position)
-        isfinite(position) || return nothing
-        k = floor(Int, clamp(position, max(bottom, -1.0e15), min(top, 1.0e15)))
-        value = _fold_value(q, d, slot, C, _fold_argument(d, slot, zp, k), k)
-        isfinite(value) || return nothing
-        height = max(height, value)
-        largest = max(largest, pdf(D, k) * value)
-        lo, hi = min(lo, k), max(hi, k)
-        return nothing
+    seen = _Seen(0.0, q isa _Density ? 0.0 : 1.0, t0, t1)
+    ends = (max(bottom, -1.0e15), min(top, 1.0e15))
+    for position in (t0 + (t1 - t0) ÷ 3, t0 + 2 * (t1 - t0) ÷ 3)
+        seen = _look(seen, q, d, slot, D, C, zp, float(position), ends)
     end
-    foreach(p -> look(_window_quantile(D, p)), _FOLD_LEVELS)
-    for p in _FOLD_LEVELS
-        position = _fold_position(d, slot, zp, _window_quantile(C, p))
-        look(position)
-        look(position + 1)
+    if seen.largest < _FOLD_BULK
+        for p in _FOLD_LEVELS
+            position = _fold_position(d, slot, zp, _window_quantile(C, p))
+            seen = _look(seen, q, d, slot, D, C, zp, position, ends)
+            seen = _look(seen, q, d, slot, D, C, zp, position + 1, ends)
+        end
     end
-    negligible = eps() * largest / max(height, floatmin())
+    # A density can be higher than at the points seen.
+    margin = q isa _Density ? 1.0e-3 : 1.0
+    negligible = margin * eps() * seen.largest / max(seen.height, floatmin())
     # A law whose tail barely falls would otherwise run on without end.
     reach = 10 * (t1 - t0 + 1)
-    last = Int(min(top, hi + reach))
-    first = Int(max(bottom, lo - reach))
+    last = Int(min(top, seen.hi + reach))
+    first = Int(max(bottom, seen.lo - reach))
     t1 = _first_in(t1, last, k -> !(ccdf(D, k) > negligible))
     t0 = -_first_in(-t0, -first, k -> !(cdf(D, -k - 1) > negligible))
+    # Terms on the side of `C`'s support where nothing is read are all zero.
+    counts(k) = _fold_counts(q, d, slot, C, _fold_argument(d, slot, zp, k))
+    t0 = _first_in(t0, t1 + 1, counts)
+    t1 = -_first_in(-t1, -t0 + 1, k -> counts(-k))
     return t0, t1
 end
 
-# Levels at which `_fold_range` looks for the largest term.
+# Levels of `C` at which `_fold_range` looks for the largest term, when the
+# middle of `D` has none above `_FOLD_BULK`.
 const _FOLD_LEVELS = (_CONVOLVED_TAIL, 0.01, 0.5, 0.99, 1 - _CONVOLVED_TAIL)
+const _FOLD_BULK = 1.0e-4
+
+# The largest term and the largest value of `C` seen so far, and the range of
+# lattice points looked at.
+struct _Seen
+    largest::Float64
+    height::Float64
+    lo::Int
+    hi::Int
+end
+function _look(seen::_Seen, q, d, slot, D, C, z, position, (bottom, top))
+    isfinite(position) || return seen
+    k = floor(Int, clamp(position, bottom, top))
+    value = Float64(_fold_value(q, d, slot, C, _fold_argument(d, slot, z, k), k))
+    isfinite(value) || return seen
+    return _Seen(
+        max(seen.largest, pdf(D, k) * value), max(seen.height, value),
+        min(seen.lo, k), max(seen.hi, k)
+    )
+end
 
 # The first point of `a:b` at which `done`, which stays true once true. `b` if
 # there is none.
