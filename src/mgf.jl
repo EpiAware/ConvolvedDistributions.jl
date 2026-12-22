@@ -12,7 +12,7 @@
 # The mgf of one component: its own `Distributions.mgf` where it has one, the
 # pgf at `exp(t)` for a count law, and quadrature otherwise.
 function _mgf(c, t::Real)
-    return applicable(Distributions.mgf, c, t) ? Distributions.mgf(c, t) :
+    return applicable(mgf, c, t) ? mgf(c, t) :
         _mgf_fallback(c, t)
 end
 
@@ -62,7 +62,7 @@ mgf(d, -0.1) ≈ mgf(Gamma(5.0, 1.0), -0.1)
 true
 ```
 """
-Distributions.mgf(d::Convolved, t::Real) = prod(c -> _mgf(c, t), d.components)
+mgf(d::Convolved, t::Real) = prod(c -> _mgf(c, t), d.components)
 
 @doc raw"""
     mgf(d::Difference, t)
@@ -86,7 +86,7 @@ mgf(d, 0.3) ≈ mgf(Normal(1.0, sqrt(5.0)), 0.3)
 true
 ```
 """
-Distributions.mgf(d::Difference, t::Real) = _mgf(d.x, t) * _mgf(d.y, -t)
+mgf(d::Difference, t::Real) = _mgf(d.x, t) * _mgf(d.y, -t)
 
 @doc raw"""
     mgf(d::Compound, t)
@@ -110,4 +110,4 @@ mgf(d, -0.5) ≈ exp(2.0 * (mgf(Exponential(1.0), -0.5) - 1))
 true
 ```
 """
-Distributions.mgf(d::Compound, t::Real) = pgf(d.count, _mgf(d.summand, t))
+mgf(d::Compound, t::Real) = pgf(d.count, _mgf(d.summand, t))
