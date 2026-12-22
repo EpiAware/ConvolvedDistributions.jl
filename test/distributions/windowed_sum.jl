@@ -49,3 +49,41 @@ end
     cdf(d, 8.0)
     @test (@allocated cdf(d, 8.0)) < 10_000
 end
+
+@testitem "A windowed sum is accurate for shapes below one and far tails" begin
+    using Distributions
+
+    # Log probabilities by composite quadrature on a grid that resolves the
+    # diverging density, unchanged when the grid is doubled.
+    window = Uniform(0.0, 1.0)
+    Y = LogNormal(1.5, 0.5)
+    lower = (0.05, 0.5, 1.5, 5.0)
+    upper = (15.0, 40.0, 100.0)
+    references = (
+        (
+            Weibull(0.5, 3.0), (-53.2006, -17.41661, -7.34861, -1.47594),
+            (-1.68002, -3.37328, -5.60602),
+        ),
+        (
+            Weibull(0.8, 3.0), (-55.2759, -18.61002, -8.08017, -1.65311),
+            (-2.23616, -6.87621, -15.69399),
+        ),
+        (
+            Gamma(0.3, 2.0), (-51.51996, -16.26462, -6.44717, -0.90328),
+            (-4.24681, -11.70918, -21.89947),
+        ),
+        (
+            Gamma(0.7, 2.0), (-54.20596, -17.81588, -7.42593, -1.22126),
+            (-3.73131, -11.43443, -21.77875),
+        ),
+    )
+    for (X, logcdfs, logccdfs) in references
+        d = convolved(window, convolved(X, Y))
+        for (x, ref) in zip(lower, logcdfs)
+            @test logcdf(d, x) ≈ ref atol = 2.0e-4
+        end
+        for (x, ref) in zip(upper, logccdfs)
+            @test logccdf(d, x) ≈ ref atol = 2.0e-4
+        end
+    end
+end
