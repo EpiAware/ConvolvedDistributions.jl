@@ -103,7 +103,15 @@ function _auto_fourier_terms(d)
     return ceil(Int, isnan(terms) ? limit : min(terms, limit))
 end
 
-_auto_fourier_solver(d) = FourierSolver(max(512, _auto_fourier_terms(d)))
+# Terms are cheap where every leaf has its characteristic function in closed
+# form. Tables for the others grow with the square of the terms.
+_auto_fourier_solver(d) = FourierSolver(
+    _all_analytic_cf(d) ? _AUTO_FOURIER_MAX_TERMS :
+        max(512, _auto_fourier_terms(d))
+)
+_all_analytic_cf(d::Convolved) = all(_all_analytic_cf, d.components)
+_all_analytic_cf(d::Difference) = _all_analytic_cf(d.x) && _all_analytic_cf(d.y)
+_all_analytic_cf(d) = _has_analytic_cf(d)
 
 # Near its lower end a sum has mass `u^k` within `u`, with `k` the total of the
 # powers of its leaves. The error of a fixed number of terms falls as the terms
@@ -173,11 +181,13 @@ _quantity(::Union{typeof(convolved_pdf), typeof(difference_pdf)}) = (1, false)
 _quantity(::Union{typeof(convolved_logpdf), typeof(difference_logpdf)}) =
     (1, true)
 
+# Whether a value is large enough for its error to be below about 1e-6 of it. A
+# density is taken over the width of the window, some thirty spreads.
 function _fourier_resolves((derivatives, is_log), d, value)
     size = is_log ? exp(value) : value
-    derivatives == 0 && return size > 1.0e-5
-    # About a hundredth of the peak, as the window is some thirty spreads wide.
-    return size * _fourier_width(d) > 0.1
+    analytic = _all_analytic_cf(d)
+    derivatives == 0 && return size > (analytic ? 1.0e-6 : 1.0e-5)
+    return size * _fourier_width(d) > (analytic ? 1.0e-5 : 0.1)
 end
 function _fourier_width(d)
     a, b = _fourier_bounds(d)
