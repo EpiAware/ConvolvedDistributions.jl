@@ -333,6 +333,28 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [0.7, 0.5, 2.0], (Constant(collect(1.0:30.0)),)
     )
+    # The inner sum is stored, and its series carry the derivatives.
+    _push!(
+        "Convolved three delays daily batch logpdf",
+        (θ, days) -> sum(
+            logpdf(
+                convolved(
+                    Gamma(θ[1], 1.0), LogNormal(1.0, θ[2]), Weibull(0.7, θ[3])
+                ), days
+            )
+        ),
+        [2.0, 0.4, 2.0], (Constant(collect(1.0:10.0)),)
+    )
+    _push!(
+        "Convolved five delays lower tail logcdf",
+        (θ, x) -> logcdf(
+            convolved(
+                Gamma(θ[1], 1.0), LogNormal(1.0, θ[2]), Weibull(0.7, 2.0),
+                LogNormal(0.5, 0.4), Gamma(1.5, θ[3])
+            ), x
+        ),
+        [2.0, 0.4, 1.0], (Constant(2.0),)
+    )
     # Convolved analytic moments: mean/var are the sums of the component
     # moments, so the gradient flows through each component's closed-form
     # `mean`/`var`. The `obs` context is unused but keeps the scenario shape

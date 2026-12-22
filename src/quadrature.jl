@@ -722,7 +722,7 @@ function _numeric_pdf(d, z::Real, points = _law_points(d, typeof(z)))
     T = _quad_float(typeof(z))
     isnan(z) && return _narrow(_quad_eltype(d, z), T(NaN))
     minimum(d) < z < maximum(d) || return _narrow(_quad_eltype(d, z), zero(T))
-    f = _law_integral(_Density(), d, z, points)
+    f = _law_integral(_Density(), _store_inner(d, z), z, points)
     return _narrow(_quad_eltype(d, z), max(f, zero(f)))
 end
 
@@ -731,7 +731,8 @@ function _numeric_cdf(d, z::Real, points = _law_points(d, typeof(z)))
     isnan(z) && return _narrow(S, T(NaN))
     z <= minimum(d) && return _narrow(S, zero(T))
     z >= maximum(d) && return _narrow(S, _occ_as(T, occurrence_probability(d)))
-    p = _complemented(_Below(), _survives(d), d, z, points)
+    law = _store_inner(d, z)
+    p = _complemented(_Below(), _survives(law), law, z, points)
     return _narrow(_quad_eltype(d, z), clamp(p, zero(p), one(p)))
 end
 
@@ -741,7 +742,7 @@ function _numeric_ccdf(d, z::Real)
     z <= minimum(d) && return _narrow(_quad_eltype(d, z), one(T))
     z >= maximum(d) && return _narrow(_quad_eltype(d, z), zero(T))
     points = _law_points(d, typeof(z))
-    p = _complemented(_Above(), true, d, z, points)
+    p = _complemented(_Above(), true, _store_inner(d, z), z, points)
     return _narrow(_quad_eltype(d, z), clamp(p, zero(p), one(p)))
 end
 

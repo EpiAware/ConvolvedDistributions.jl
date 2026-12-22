@@ -157,27 +157,24 @@ end
 # small beside the value, and quadrature in the tails, where it is not.
 function _auto_fourier(generic::F, d, components, x::Real, method) where {F}
     value = generic(d, components, x, _auto_fourier_solver(d))
-    return _fourier_or_numeric(generic, d, components, x, method, value)
+    _fourier_resolves(_quantity(generic), d, primal(value)) && return value
+    numeric = generic(d, components, x, NumericSolver(method.solver))
+    return oftype(value, numeric)
 end
 function _auto_fourier(
         generic::F, d, components, xs::AbstractVector, method
     ) where {F}
     values = generic(d, components, xs, _auto_fourier_solver(d))
+    quantity = _quantity(generic)
+    tail = findall(v -> !_fourier_resolves(quantity, d, primal(v)), values)
+    isempty(tail) && return values
+    numeric = generic(d, components, xs[tail], NumericSolver(method.solver))
     # Strict Enzyme refuses a closure over the law and the constant points.
-    out = similar(values)
-    for i in eachindex(xs, values)
-        out[i] = _fourier_or_numeric(
-            generic, d, components, xs[i], method, values[i]
-        )
+    out = copy(values)
+    for (i, j) in enumerate(tail)
+        out[j] = numeric[i]
     end
     return out
-end
-function _fourier_or_numeric(
-        generic::F, d, components, x, method, value
-    ) where {F}
-    _fourier_resolves(_quantity(generic), d, primal(value)) && return value
-    numeric = generic(d, components, x, NumericSolver(method.solver))
-    return oftype(value, numeric)
 end
 
 # What each generic returns: a probability or a density, and whether its log.

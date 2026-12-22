@@ -164,6 +164,7 @@ include("tilted_window.jl")
 include("uniform_window.jl")
 include("windowed_sum.jl")
 include("grid_batch.jl")
+include("stored_sum.jl")
 # Exact closed forms for finite-support discrete components
 # (`DiscreteNonParametric`): two atom sets collapse to one, and an atom
 # set next to a continuous component is a finite mixture of shifted or
