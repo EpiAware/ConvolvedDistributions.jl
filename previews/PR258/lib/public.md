@@ -474,11 +474,13 @@ flow and the accumulator type being seeded from the integrand make this
 the AD-safe default: every supported AD backend can differentiate through
 it, unlike adaptive schemes whose node count depends on integrand values.
 
-The node count is part of the type, `GaussLegendre{n}`, and the reference nodes
-and weights are a compile-time constant of it, not stored in the solver.
-A solver held inside a law that an AD backend differentiates is therefore one
-`Bool` of plain data, and the differentiated hot path is a pure weighted sum
-with no shared mutable state.
+The node count is part of the type, `GaussLegendre{n, D}`, and the reference
+nodes and weights are a compile-time constant of it, not stored in the solver.
+`D` marks the default payload an argument-free solver holds (see
+[`is_default_payload`](@ref)).
+A solver held inside a law that an AD backend differentiates is therefore
+empty, and the differentiated hot path is a pure weighted sum with no shared
+mutable state.
 
 `n = 64` is accurate to about `1e-13` on the smooth, density-weighted
 integrands used in this package. This is the core default and needs no
@@ -538,7 +540,7 @@ Build one with [`mixed`](@ref).
 
 # Fields
 - `family`: A callable from a parameter to a distribution.
-- `law`: The continuous distribution of the parameter.
+- `law`: The continuous law of the parameter.
 
 # Examples
 ```jldoctest
@@ -1030,10 +1032,10 @@ The density (or probability mass) of the random sum at `z`. See
     compound_quantile(d, components, p, method)
 
 The quantile of the random sum at probability `p`. Skeleton and
-`AnalyticalSolver` arm only, mirroring [`ratio_quantile`](@ref): the
-`NumericSolver` arm needs a nonlinear solve and lives in the
-`ConvolvedDistributionsOptimizationExt` extension (a `Discrete`-typed
-compound never reaches it; its `quantile` is the exact lattice scan).
+`AnalyticalSolver` arm, mirroring [`ratio_quantile`](@ref): the
+`NumericSolver` arm inverts the `cdf` in `src/quantile.jl` (a
+`Discrete`-typed compound never reaches it; its `quantile` is the exact
+lattice scan).
 
 See also: [`compound_cdf`](@ref)
 
@@ -1211,7 +1213,7 @@ convolved(LogNormal(0.0, 0.5), Val(4))
 Convolved distribution
 Parameters:
   components = (LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5))
-  method     = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))
+  method     = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64, true}}(GaussLegendre(64))
 ```
 
 # See also
@@ -1304,11 +1306,10 @@ The density of the sum of `components` at `x`. See
     convolved_quantile(d, components, p, method)
 
 The quantile of the sum of `components` at probability `p`. Skeleton and
-`AnalyticalSolver` arm only: the `NumericSolver` arm needs a nonlinear
-solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension, so a non-analytic fold's quantile is unavailable until
-Optimization.jl is loaded, while a fully analytic one
-([`_collapse_analytic_pair`](@ref)) works without it.
+`AnalyticalSolver` arm: a fully analytic fold
+([`_collapse_analytic_pair`](@ref)) is answered exactly, and any other
+fold is inverted numerically from its `cdf` in `src/quantile.jl`, with
+no solver package.
 
 See also: [`convolved_cdf`](@ref)
 
@@ -1447,10 +1448,9 @@ The density of `components[1] - components[2]` at `z`. See
     difference_quantile(d, components, p, method)
 
 The quantile of `components[1] - components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`convolved_quantile`](@ref): the `NumericSolver` arm needs a nonlinear
-solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
+Skeleton and `AnalyticalSolver` arm, mirroring
+[`convolved_quantile`](@ref): the `NumericSolver` arm inverts the `cdf`
+in `src/quantile.jl`.
 
 See also: [`difference_cdf`](@ref)
 
@@ -1826,8 +1826,15 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
   or `p -> Binomial(10, p)`.
-- `law`: A continuous distribution of the parameter, with support inside the
-  parameters `family` accepts.
+- `law`: A continuous law of the parameter, with support inside the
+  parameters `family` accepts. It need not subtype `Distribution`: it needs
+  `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the
+  moments and `rand` for sampling. Under AD it also needs a
+  `EpiAwareADTools.primal_distribution` method that returns the same law on
+  primal parameters, so the quadrature window carries no gradient, and a
+  differentiable `pdf`.
+  A duck-typed law must be continuous; a discrete one gives a mass function
+  that is zero everywhere.
 
 # Examples
 ```jldoctest
@@ -1863,6 +1870,9 @@ A proper distribution always produces an outcome, so the fallback returns `1.0`.
 The result lies in ``[0, 1]``, and it is the limit of the `cdf` as the argument
 grows: a defective law's `cdf` is its proper `cdf` scaled by the occurrence
 probability `p`, so `cdf(d, Inf) == p`.
+Its `ccdf` is `1 - cdf`, so it counts the mass that never occurs as the event
+`X = Inf`: `ccdf(d, Inf) == 1 - p`, not zero.
+The survival conditional on occurrence is `1 - cdf(d, x) / p`.
 Wrapper packages add methods for types that can fail to occur, for example a
 censored or competing-risk distribution whose total mass is below one.
 
@@ -2147,9 +2157,9 @@ product(Gamma(2.0, 1.0), 4)
 
 Product distribution
 Parameters:
-  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64)))
+  x      = Product(Product(Gamma(2.0, 1.0), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64, true}}(GaussLegendre(64))), Gamma(2.0, 1.0), AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64, true}}(GaussLegendre(64)))
   y      = Gamma(2.0, 1.0)
-  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64}}(GaussLegendre(64))
+  method = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64, true}}(GaussLegendre(64))
 ```
 
 # See also
@@ -2267,10 +2277,9 @@ end
     product_quantile(d, components, p, method)
 
 The quantile of `components[1] * components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`difference_quantile`](@ref): the `NumericSolver` arm needs a
-nonlinear solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
+Skeleton and `AnalyticalSolver` arm, mirroring
+[`difference_quantile`](@ref): the `NumericSolver` arm inverts the `cdf`
+in `src/quantile.jl`.
 
 See also: [`product_cdf`](@ref)
 
@@ -2503,10 +2512,9 @@ The density of `components[1] / components[2]` at `z`. See
     ratio_quantile(d, components, p, method)
 
 The quantile of `components[1] / components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`difference_quantile`](@ref): the `NumericSolver` arm needs a
-nonlinear solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
+Skeleton and `AnalyticalSolver` arm, mirroring
+[`difference_quantile`](@ref): the `NumericSolver` arm inverts the `cdf`
+in `src/quantile.jl`.
 
 See also: [`ratio_cdf`](@ref)
 
@@ -2517,6 +2525,9 @@ See also: [`ratio_cdf`](@ref)
 
 Complementary CDF at `x` of `component` convolved with an exponentially tilted
 window on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
+For `Weibull`, `LogNormal`, and `LogLogistic` it is computed from the
+survival side, directly or by quadrature, so it keeps its relative accuracy
+in the far upper tail; other families return `1 - cdf`.
 
 # Arguments
 - `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
@@ -2546,8 +2557,10 @@ on `[pmin, pmax]` (density proportional to ``\exp(r (z - p_{\min}))``).
 Uses quadrature when `abs(r * (pmax - pmin)) < 1e-4` to preserve
 differentiability near `r = 0` without subtraction cancellation, uses
 closed-form exponential-moment transforms for `Normal`, `Exponential`,
-`Uniform`, `Gamma`, `Erlang`, and `Chisq` (when `-r < 1 / scale`), and falls
-back to `method`'s quadrature solver otherwise.
+`Uniform`, `Gamma`, `Erlang`, and `Chisq` (when `-r < 1 / scale`), and a
+partial-moment series for `Weibull`, `LogNormal`, and `LogLogistic`.
+It falls back to `method`'s quadrature solver otherwise, including where the
+series would cancel or need too many terms (large `abs(r) * x`).
 
 # Arguments
 - `component`: The distribution added to the window.
@@ -2605,7 +2618,8 @@ tilted window on `[pmin, pmax]` with tilt `r`:
 where ``w = p_{\max} - p_{\min}``, ``d = x - p_{\min}``, and
 ``q = \max(d - w, \min(\mathrm{component}))``, evaluated via segment
 transforms for `Normal`, `Exponential`, `Uniform`, `Gamma`, `Erlang`, and
-`Chisq` (when `-r < 1 / scale`), and via quadrature otherwise.
+`Chisq` (when `-r < 1 / scale`), via a partial-moment series for `Weibull`,
+`LogNormal`, and `LogLogistic`, and via quadrature otherwise.
 
 # Arguments
 - `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
@@ -2670,6 +2684,51 @@ ConvolvedDistributions.uniform_window_ccdf(
 8.719061624331809e-8
 ```
 
+
+
+    uniform_window_ccdf(component, window, xs::AbstractVector,
+        pe = partial_expectation(component),
+        upe = upper_partial_expectation(component))
+
+[`uniform_window_ccdf`](@ref) at each point of `xs`, returning a vector the
+same length as `xs`.
+
+As for the vector [`uniform_window_cdf`](@ref), the component CDF and
+survival function at the lower end of a point's window are reused from the
+point before it when that point's upper end is the same place, so a grid of
+boundaries spaced by the window width costs one evaluation of each per point.
+Every value equals the scalar method's. Pass `xs` in ascending order to share
+the evaluations.
+
+Sharing the evaluations between adjacent windows follows Jessica Cox's
+WrenOpt in JuliaBayes/Wren.jl.
+
+# Arguments
+- `component`: The non-`Uniform` distribution.
+- `window`: The `Uniform` window distribution.
+- `xs`: Evaluation points.
+- `pe`: `t -> ∫₀ᵗ u f(u) du` for `component`; defaults to
+  [`partial_expectation`](@ref)`(component)`.
+- `upe`: `t -> ∫ₜ^∞ u f(u) du` for `component`; defaults to
+  [`upper_partial_expectation`](@ref)`(component)`.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+component = Gamma(2.0, 1.5)
+pe = ConvolvedDistributions.partial_expectation(component)
+upe = ConvolvedDistributions.upper_partial_expectation(component)
+xs = [10.0, 11.0, 12.0]
+ConvolvedDistributions.uniform_window_ccdf(component, Uniform(0.0, 1.0), xs) ==
+    [ConvolvedDistributions.uniform_window_ccdf(
+        component, Uniform(0.0, 1.0), x, pe, upe) for x in xs]
+
+# output
+
+true
+```
+
 ## `uniform_window_cdf`
 
 
@@ -2706,6 +2765,47 @@ ConvolvedDistributions.uniform_window_cdf(
 # output
 
 0.37917161164465396
+```
+
+
+
+    uniform_window_cdf(component, window, xs::AbstractVector,
+        pe = partial_expectation(component))
+
+[`uniform_window_cdf`](@ref) at each point of `xs`, returning a vector the
+same length as `xs`.
+
+Each point needs the component CDF at both ends of its window, `h = x - a`
+and `l = h - w`. When the lower end of a point is the upper end of the point
+before it, as on a grid of boundaries spaced by the window width `w`, that
+CDF is reused rather than evaluated again, so a regular grid costs one
+component CDF per point instead of two. Every value equals the scalar
+method's. Pass `xs` in ascending order to share the evaluations.
+
+Sharing the evaluations between adjacent windows follows Jessica Cox's
+WrenOpt in JuliaBayes/Wren.jl.
+
+# Arguments
+- `component`: The non-`Uniform` distribution.
+- `window`: The `Uniform` window distribution.
+- `xs`: Evaluation points.
+- `pe`: `t -> ∫₀ᵗ u f(u) du` for `component`; defaults to
+  [`partial_expectation`](@ref)`(component)`.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+component = Gamma(2.0, 1.5)
+xs = [1.0, 2.0, 3.0]
+ConvolvedDistributions.uniform_window_cdf(component, Uniform(0.0, 1.0), xs) ==
+    [ConvolvedDistributions.uniform_window_cdf(
+        component, Uniform(0.0, 1.0), x,
+        ConvolvedDistributions.partial_expectation(component)) for x in xs]
+
+# output
+
+true
 ```
 
 ## `upper_partial_expectation`

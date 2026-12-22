@@ -198,7 +198,7 @@ The functions `mean` and `var` are exact by the laws of total expectation and va
 
 ## Convolving a timeseries
 
-`ConvolvedDistributions.jl` operates on probability distributions (`convolved`, `difference`, `product`, `ratio`) rather than numeric series. To convolve a numeric timeseries with a discrete delay kernel or time-varying delays, use [`ComposableRecurrences.jl`](https://github.com/EpiAware/ComposableRecurrences.jl) (`Convolution` / `Recurrence`) together with [`CensoredDistributions.jl`](https://github.com/EpiAware/CensoredDistributions.jl) for discretising continuous delays (`interval_censored` / `double_interval_censored`).
+This package combines distributions, not numeric series. For a numeric timeseries, see [How do I convolve a numeric timeseries?](/how-to/faq#faq-timeseries).
 
 ## Choosing the solver
 
@@ -241,11 +241,9 @@ logpdf(cd, 5.0)
 
 ## Quantiles and sampling truncated distributions
 
-There is no closed-form inverse CDF for a generic convolution, so `quantile` lives in an extension that is loaded when both Optimization.jl and OptimizationOptimJL.jl are present. It finds the quantile by a Nelder-Mead inversion of `cdf`. Loading it also enables `rand` on `truncated` wrappers, which routes through the base `quantile`.
+The `quantile` of a convolution needs no extra package, and sampling a `truncated` wrapper routes through it. See [How is `quantile` computed?](/how-to/faq#faq-quantile) for how it is found.
 
 ```julia
-using Optimization, OptimizationOptimJL
-
 quantile(d, 0.5)     # median by inverse-CDF root-find
 ```
 
@@ -261,14 +259,14 @@ length(rand(truncated(d, 0.0, 8.0), 100))
 100
 ```
 
-Nothing else on this page needs the extension. `rand` on a bare `Convolved`, `Difference`, `Product`, or `Ratio` samples the components directly.
+`rand` on a bare `Convolved`, `Difference`, `Product`, or `Ratio` samples the components directly.
 
 ## Gradients
 
-The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction. The quadrature uses fixed nodes, the window clamp is shielded from the tape, and the gamma CDF carries analytic derivative rules (supplied by [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl)). Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run; the per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status.
+The `cdf`, `pdf`, and `logpdf` paths differentiate on ForwardDiff, ReverseDiff, Enzyme, and Mooncake. See [Can I use this with automatic differentiation?](/how-to/faq#faq-ad) for the details.
 
 ## Learning more
-- [Installation](/how-to/installation#installation) covers installing by URL and the optional quantile extension. For setting up Julia itself, see the [EpiAware site](https://epiaware.org/).
+- [Installation](/how-to/installation#installation) covers installing by URL and the optional extensions. For setting up Julia itself, see the [EpiAware site](https://epiaware.org/).
 
 - Common questions (solver choice, timeseries convolutions, the extension, AD support) are answered in the [FAQ](/how-to/faq#faq).
 

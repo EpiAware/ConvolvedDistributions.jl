@@ -17,31 +17,36 @@ Documentation for `ConvolvedDistributions`'s internal interface.
 - [`ConvolvedDistributions._ratio_analytic_arm`](#ConvolvedDistributions._ratio_analytic_arm)
 - [`ConvolvedDistributions._repeat_combination`](#ConvolvedDistributions._repeat_combination)
 - [`ConvolvedDistributions._validate_repeat_count`](#ConvolvedDistributions._validate_repeat_count)
+- [`Distributions.ccdf`](#Distributions.ccdf-Tuple{Difference,%20Real})
+- [`Distributions.ccdf`](#Distributions.ccdf-Tuple{ConvolvedDistributions.Product,%20Real})
+- [`Distributions.ccdf`](#Distributions.ccdf-Tuple{ConvolvedDistributions.Convolved,%20Real})
+- [`Distributions.ccdf`](#Distributions.ccdf-Tuple{Compound,%20Real})
+- [`Distributions.ccdf`](#Distributions.ccdf-Tuple{Ratio,%20Real})
 - [`Distributions.cdf`](#Distributions.cdf)
 - [`Distributions.components`](#Distributions.components-Tuple{ConvolvedDistributions.Convolved})
-- [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Ratio,%20Real})
 - [`Distributions.logcdf`](#Distributions.logcdf-Tuple{ConvolvedDistributions.Product,%20Real})
-- [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Compound,%20Real})
 - [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Difference,%20Real})
 - [`Distributions.logcdf`](#Distributions.logcdf-Tuple{ConvolvedDistributions.Convolved,%20Real})
+- [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Compound,%20Real})
+- [`Distributions.logcdf`](#Distributions.logcdf-Tuple{Ratio,%20Real})
 - [`Distributions.logpdf`](#Distributions.logpdf)
 - [`Distributions.pdf`](#Distributions.pdf)
-- [`Statistics.mean`](#Statistics.mean-Tuple{ConvolvedDistributions.Product})
 - [`Statistics.mean`](#Statistics.mean-Tuple{Compound})
-- [`Statistics.mean`](#Statistics.mean-Tuple{Ratio})
 - [`Statistics.mean`](#Statistics.mean-Tuple{Difference})
 - [`Statistics.mean`](#Statistics.mean-Tuple{ConvolvedDistributions.Convolved})
+- [`Statistics.mean`](#Statistics.mean-Tuple{Ratio})
+- [`Statistics.mean`](#Statistics.mean-Tuple{ConvolvedDistributions.Product})
 - [`Statistics.quantile`](#Statistics.quantile)
-- [`Statistics.std`](#Statistics.std-Tuple{ConvolvedDistributions.Product})
-- [`Statistics.std`](#Statistics.std-Tuple{Difference})
-- [`Statistics.std`](#Statistics.std-Tuple{Compound})
-- [`Statistics.std`](#Statistics.std-Tuple{ConvolvedDistributions.Convolved})
 - [`Statistics.std`](#Statistics.std-Tuple{Ratio})
-- [`Statistics.var`](#Statistics.var-Tuple{ConvolvedDistributions.Convolved})
-- [`Statistics.var`](#Statistics.var-Tuple{ConvolvedDistributions.Product})
-- [`Statistics.var`](#Statistics.var-Tuple{Difference})
-- [`Statistics.var`](#Statistics.var-Tuple{Compound})
+- [`Statistics.std`](#Statistics.std-Tuple{ConvolvedDistributions.Convolved})
+- [`Statistics.std`](#Statistics.std-Tuple{ConvolvedDistributions.Product})
+- [`Statistics.std`](#Statistics.std-Tuple{Compound})
+- [`Statistics.std`](#Statistics.std-Tuple{Difference})
 - [`Statistics.var`](#Statistics.var-Tuple{Ratio})
+- [`Statistics.var`](#Statistics.var-Tuple{Difference})
+- [`Statistics.var`](#Statistics.var-Tuple{ConvolvedDistributions.Product})
+- [`Statistics.var`](#Statistics.var-Tuple{ConvolvedDistributions.Convolved})
+- [`Statistics.var`](#Statistics.var-Tuple{Compound})
 
 ## Internal API
 
@@ -161,6 +166,71 @@ _validate_repeat_count(k::Integer)
 
 Validate a repeat count for `convolved(d, k)` / `product(d, k)`: must be a positive integer, else throw an `ArgumentError`.
 
+Distributions.ccdf
+
+```julia
+ccdf(d::ConvolvedDistributions.Convolved, x::Real) -> Any
+
+```
+
+Compute the complementary cumulative distribution function.
+
+It is `1 - cdf(d, x)`. For a defective law that counts the mass that never occurs as the event `X = Inf`, so `ccdf(d, Inf)` is `1 - occurrence_probability(d)` and not zero; the survival conditional on occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability).
+
+See also: [`cdf`](/lib/internals#Distributions.cdf)
+
+Distributions.ccdf
+
+```julia
+ccdf(d::Difference, z::Real) -> Any
+
+```
+
+Compute the complementary cumulative distribution function.
+
+It is `1 - cdf(d, x)`. For a defective law that counts the mass that never occurs as the event `X = Inf`, so `ccdf(d, Inf)` is `1 - occurrence_probability(d)` and not zero; the survival conditional on occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability).
+
+See also: [`cdf`](/lib/internals#Distributions.cdf)
+
+Distributions.ccdf
+
+```julia
+ccdf(d::ConvolvedDistributions.Product, z::Real) -> Any
+
+```
+
+Compute the complementary cumulative distribution function.
+
+It is `1 - cdf(d, x)`. For a defective law that counts the mass that never occurs as the event `X = Inf`, so `ccdf(d, Inf)` is `1 - occurrence_probability(d)` and not zero; the survival conditional on occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability).
+
+See also: [`cdf`](/lib/internals#Distributions.cdf)
+
+Distributions.ccdf
+
+```julia
+ccdf(d::Ratio, z::Real) -> Any
+
+```
+
+Compute the complementary cumulative distribution function.
+
+It is `1 - cdf(d, x)`. For a defective law that counts the mass that never occurs as the event `X = Inf`, so `ccdf(d, Inf)` is `1 - occurrence_probability(d)` and not zero; the survival conditional on occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability).
+
+See also: [`cdf`](/lib/internals#Distributions.cdf)
+
+Distributions.ccdf
+
+```julia
+ccdf(d::Compound, z::Real) -> Any
+
+```
+
+Compute the complementary cumulative distribution function.
+
+It is `1 - cdf(d, x)`. For a defective law that counts the mass that never occurs as the event `X = Inf`, so `ccdf(d, Inf)` is `1 - occurrence_probability(d)` and not zero; the survival conditional on occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See [`occurrence_probability`](/lib/public#ConvolvedDistributions.occurrence_probability).
+
+See also: [`cdf`](/lib/internals#Distributions.cdf)
+
 Distributions.cdf
 
 ```julia
@@ -169,7 +239,7 @@ cdf(d::UnivariateDistribution, x::Real)
 
 Evaluate the cumulative probability at `x`.
 
-See also [`ccdf`](@ref), [`logcdf`](/lib/internals#Distributions.logcdf-Tuple{ConvolvedDistributions.Convolved,%20Real}), and [`logccdf`](@ref).
+See also [`ccdf`](/lib/internals#Distributions.ccdf-Tuple{ConvolvedDistributions.Convolved,%20Real}), [`logcdf`](/lib/internals#Distributions.logcdf-Tuple{ConvolvedDistributions.Convolved,%20Real}), and [`logccdf`](@ref).
 
 ```julia
 cdf(d::ConvolvedDistributions.Convolved, x::Real) -> Any
@@ -675,7 +745,7 @@ quantile(
 
 Compute the quantile (inverse CDF) of the convolution.
 
-Routes through [`convolved_quantile`](/lib/public#ConvolvedDistributions.convolved_quantile) exact where the components collapse to a named distribution (e.g. `Normal`+`Normal`, equal-scale `Gamma`, equal-rate `Exponential`), with no dependency on Optimization.jl. A fold that gets stuck falls back to the numeric quantile in the `ConvolvedDistributionsOptimizationExt` extension, for any number of components. A `Discrete`-typed convolution instead returns an exact lattice point from an upward summation scan, also with no Optimization.jl dependency.
+Routes through [`convolved_quantile`](/lib/public#ConvolvedDistributions.convolved_quantile) exact where the components collapse to a named distribution (e.g. `Normal`+`Normal`, equal-scale `Gamma`, equal-rate `Exponential`). A fold that gets stuck falls back to the numeric quantile in `src/quantile.jl`, for any number of components. A `Discrete`-typed convolution instead returns an exact lattice point from an upward summation scan.
 
 See also: [`cdf`](/lib/internals#Distributions.cdf)
 
@@ -686,7 +756,7 @@ quantile(d::Difference, p::Real) -> Any
 
 Compute the quantile (inverse CDF) of the difference.
 
-Routes through [`difference_quantile`](/lib/public#ConvolvedDistributions.difference_quantile), so a registered analytic pair (currently `Normal`-`Normal`) is answered exactly with no dependency on Optimization.jl. Any other pair falls through to the `NumericSolver` arm, which lives in the `ConvolvedDistributionsOptimizationExt` extension.
+Routes through [`difference_quantile`](/lib/public#ConvolvedDistributions.difference_quantile), so a registered analytic pair (currently `Normal`-`Normal`) is answered exactly. Any other pair falls through to the `NumericSolver` arm, which inverts the `cdf` in core.
 
 See also: [`cdf`](/lib/internals#Distributions.cdf)
 
@@ -711,7 +781,7 @@ quantile(d::ConvolvedDistributions.Product, p::Real) -> Any
 
 Compute the quantile (inverse CDF) of the product.
 
-Routes through [`product_quantile`](/lib/public#ConvolvedDistributions.product_quantile), so a registered analytic pair (currently `LogNormal`*`LogNormal`) is answered exactly with no dependency on Optimization.jl. Any other pair falls through to the `NumericSolver` arm, which lives in the `ConvolvedDistributionsOptimizationExt` extension.
+Routes through [`product_quantile`](/lib/public#ConvolvedDistributions.product_quantile), so a registered analytic pair (currently `LogNormal`*`LogNormal`) is answered exactly. Any other pair falls through to the `NumericSolver` arm, which inverts the `cdf` in core.
 
 See also: [`cdf`](/lib/internals#Distributions.cdf)
 
@@ -736,7 +806,7 @@ quantile(d::Ratio, p::Real) -> Any
 
 Compute the quantile (inverse CDF) of the ratio.
 
-Routes through [`ratio_quantile`](/lib/public#ConvolvedDistributions.ratio_quantile), so a registered analytic pair (currently `Normal`/`Normal` with both means zero, `Gamma`/`Gamma` and `Chisq`/`Chisq`) is answered exactly with no dependency on Optimization.jl. Any other pair falls through to the `NumericSolver` arm, which lives in the `ConvolvedDistributionsOptimizationExt` extension.
+Routes through [`ratio_quantile`](/lib/public#ConvolvedDistributions.ratio_quantile), so a registered analytic pair (currently `Normal`/`Normal` with both means zero, `Gamma`/`Gamma` and `Chisq`/`Chisq`) is answered exactly. Any other pair falls through to the `NumericSolver` arm, which inverts the `cdf` in core.
 
 See also: [`cdf`](/lib/internals#Distributions.cdf)
 
@@ -747,7 +817,7 @@ quantile(d::Compound, p::Real) -> Any
 
 Compute the quantile (inverse CDF) of the random sum.
 
-Routes through [`compound_quantile`](/lib/public#ConvolvedDistributions.compound_quantile), so a registered analytic pair (the Bernoulli-thinning identities) is answered exactly with no dependency on Optimization.jl. A `Continuous`-typed compound with no closed form falls through to the `NumericSolver` arm, which lives in the `ConvolvedDistributionsOptimizationExt` extension and returns exactly `0` for `p <= pdf(count, 0)`, the atom's share of the mass.
+Routes through [`compound_quantile`](/lib/public#ConvolvedDistributions.compound_quantile), so a registered analytic pair (the Bernoulli-thinning identities) is answered exactly. A `Continuous`-typed compound with no closed form falls through to the `NumericSolver` arm, which inverts the `cdf` in core and returns exactly `0` for `p <= pdf(count, 0)`, the atom's share of the mass.
 
 See also: [`cdf`](/lib/internals#Distributions.cdf)
 

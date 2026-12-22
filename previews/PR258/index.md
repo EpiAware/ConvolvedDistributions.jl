@@ -55,11 +55,9 @@ cdf(d_trunc, 5.0)
 0.5725523804006694
 ```
 
-Loading the Optimization extension adds `quantile` support by numerically inverting the CDF:
+The quantile is found by numerically inverting the CDF, with no extra package:
 
 ```julia
-using Optimization, OptimizationOptimJL
-
 quantile(d, 0.5)
 ```
 
@@ -90,7 +88,7 @@ draw(
 )
 ```
 
-![](ysfvdno.png){width=600px height=450px}
+![](bytlyon.png){width=600px height=450px}
 
 ## Relationship to Distributions.jl
 

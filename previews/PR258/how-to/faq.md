@@ -82,32 +82,13 @@ Every member is a convolution in the generalised sense. The distribution of `X o
 
 The function `Distributions.convolve` only handles pairs with a closed-form result, for example `Normal` + `Normal`, or two `Gamma`s with equal scale. It errors on anything else. The function `convolved` works for any pair of univariate distributions. It delegates to the closed form when one exists and falls back to AD-safe numeric quadrature otherwise. It also takes more than two components, keeps exact analytic moments, and stays differentiable with respect to the component parameters. If you only ever combine an analytic pair and want the closed-form type back directly, `Distributions.convolve` is fine; for anything else use `convolved`.
 
-## Why does `quantile` need the Optimization extension?
+## How is `quantile` computed?
 
-There is no closed-form inverse CDF for a generic convolution or difference, so the quantile is found by numerically inverting `cdf` with a Nelder-Mead solve. That solver stack is a deliberate weak dependency: `cdf`, `pdf`, `logpdf`, moments, sampling, and `truncated` scoring never need it, so the core package stays dependency-light. Load both trigger packages to activate it:
-
-```julia
-using Optimization, OptimizationOptimJL
-
-quantile(d, 0.5)
-```
-
-Loading the extension also enables `rand` on `truncated` wrappers of `Convolved`, `Difference`, `Product`, `Ratio`, and a `Continuous`-typed `Compound`, which routes through the base `quantile`. A `Discrete`-typed `Compound` has an exact lattice `quantile` in core and needs no extension for it. Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly and needs no extension.
+There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level. It needs no extra package, and `rand` on a `truncated` wrapper routes through it. A `Discrete`-typed `Compound` has an exact lattice `quantile`. Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly. The optional Optimization extension adds a Nelder-Mead solver, `quantile_by_optimisation`, for integer-lattice folds the exact scan cannot reach and for your own distributions. See the [Optimization extension](/extensions/optimization#extension-optimization) page.
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 
-Both constructors take a `method` keyword. The default `AnalyticalSolver()` uses the closed form when `Distributions.convolve` applies to every component pair. For `difference` that means both components are `Normal`, and for `product` both are `LogNormal`. For `ratio` it means both are zero-mean `Normal`, both `Gamma`, or both `Chisq`. For `compound` it means the summand is `Bernoulli` and the count `Poisson`, `Binomial`, `NegativeBinomial`, or `Geometric`. Otherwise it falls back to Gauss-Legendre quadrature, or to the exact recursion for `compound`. The solver `NumericSolver()` forces the quadrature path, or the exact recursion for `compound`, even when a closed form exists. Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two:
-
-```julia
-da = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0))
-dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
-    method = NumericSolver())
-cdf(da, 2.0), cdf(dn, 2.0)
-```
-
-```ansi
-(0.6726395769907114, 0.6726395669907115)
-```
+Both constructors take a `method` keyword. The default `AnalyticalSolver()` uses the closed form when `Distributions.convolve` applies to every component pair. For `difference` that means both components are `Normal`, and for `product` both are `LogNormal`. For `ratio` it means both are zero-mean `Normal`, both `Gamma`, or both `Chisq`. For `compound` it means the summand is `Bernoulli` and the count `Poisson`, `Binomial`, `NegativeBinomial`, or `Geometric`. Otherwise it falls back to Gauss-Legendre quadrature, or to the exact recursion for `compound`. The solver `NumericSolver()` forces the quadrature path, or the exact recursion for `compound`, even when a closed form exists. Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two. The [Getting started](/tutorials/index#getting-started) page compares them on an example.
 
 Both constructors also accept a custom solver payload that the numeric path honours. A `NumericSolver(GaussLegendre(; n = 256))`, or `AnalyticalSolver(…)`, raises the nodal accuracy of the quadrature. Once [`Integrals.jl`](https://github.com/SciML/Integrals.jl) is loaded, an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`. For `QuadGKJL` on a finite window the adaptive pass only chooses the segment edges, and a fixed-node rule integrates each segment, so every AD backend differentiates it. The same holds for [`difference`](/lib/public#ConvolvedDistributions.difference), [`product`](/lib/public#ConvolvedDistributions.product), and [`ratio`](/lib/public#ConvolvedDistributions.ratio), each of which accepts the same `method` payload.
 
@@ -121,7 +102,7 @@ Yes, to machine precision. Evaluating `cdf`, `pdf`, or `logpdf` over a vector in
 
 ## Can I use this with automatic differentiation?
 
-Yes. The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction. The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules. Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend. Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run. The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status. Note that `quantile` (via the Optimization extension) is a numeric root-find and is not intended to sit on an AD path.
+Yes. The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction. The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules. Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend. Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run. The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status. Note that `quantile` is a numeric root-find on primal values, so it carries no gradient.
 
 ## How does this relate to CensoredDistributions.jl and ComposedDistributions.jl?
 
@@ -147,14 +128,7 @@ The tutorial `.jl` files are plain Julia scripts that can be run top-to-bottom i
 
 ## I get "Package not found" errors
 
-Make sure you are in the right environment; the registered release installs with `Pkg.add("ConvolvedDistributions")`, and the development version by URL:
-
-```julia
-using Pkg
-Pkg.activate(".")           # Activate current directory
-Pkg.instantiate()           # Install dependencies
-Pkg.add(url = "https://github.com/EpiAware/ConvolvedDistributions.jl")
-```
+Make sure you are in the right environment, then follow the [Installation](/how-to/installation#installation) page. For a development checkout, see the [Developer FAQ](/developer/faq#developer-faq).
 
 ## How do I cite ConvolvedDistributions?
 

@@ -6,11 +6,19 @@
 using Pkg; Pkg.add("ConvolvedDistributions")
 ```
 
-For the development version, install from GitHub:
+For the development version on Julia 1.13 and later, install from GitHub:
 
 ```julia
 using Pkg
 Pkg.add(url = "https://github.com/EpiAware/ConvolvedDistributions.jl")
+```
+
+On Julia 1.12, adding by URL does not follow the `[sources]` pins, so clone and instantiate instead:
+
+```bash
+git clone https://github.com/EpiAware/ConvolvedDistributions.jl
+cd ConvolvedDistributions.jl
+julia --project -e 'using Pkg; Pkg.instantiate()'
 ```
 
 Load it alongside Distributions.jl:
@@ -19,12 +27,6 @@ Load it alongside Distributions.jl:
 using ConvolvedDistributions, Distributions
 ```
 
-`quantile` for `Convolved`, `Difference`, and `Product`, and `rand` on their `truncated` wrappers, live in a package extension. Load Optimization.jl and OptimizationOptimJL.jl to activate it:
-
-```julia
-using Optimization, OptimizationOptimJL
-```
-
-Everything else (`cdf`, `pdf`, `logpdf`, moments, sampling, truncated scoring) works without the extension.
+Everything works from this one package: `cdf`, `pdf`, `logpdf`, `quantile`, moments, sampling and truncated scoring. Optional extensions add integration backends and a Nelder-Mead quantile solver, and load when their package is present.
 
 The [Getting started](/tutorials/index#getting-started) overview tours the constructors with worked examples.
