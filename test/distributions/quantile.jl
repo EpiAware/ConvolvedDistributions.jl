@@ -1,56 +1,39 @@
-# Quantile (inverse CDF) for a continuous Convolved/Difference/Product is
-# provided by the ConvolvedDistributionsOptimizationExt extension, so
-# every testitem for that case loads Optimization + OptimizationOptimJL
-# to trigger it. A `Discrete`-typed combination instead has an exact
-# lattice quantile in core, needing no such extension -- see the
-# "discrete quantile is exact" testitems below.
-
 @testitem "Convolved quantile inverts cdf" begin
-    using Distributions, Optimization, OptimizationOptimJL
+    using Distributions
 
     # Numeric path: quantile is the cdf inverse.
-    # The optimiser minimises the squared logit-cdf residual (#48).
     d = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
     for p in (0.1, 0.25, 0.5, 0.75, 0.9)
         q = quantile(d, p)
-        @test cdf(d, q) ≈ p atol = 1.0e-3
+        @test cdf(d, q) ≈ p atol = 1.0e-9
     end
     @test quantile(d, 0.0) == minimum(d)
     @test quantile(d, 1.0) == maximum(d)
 
-    # Analytic path agrees with the convolved reference quantile. The
-    # Nelder-Mead solve converges on the probability residual (reltol
-    # 1e-8), so the quantile-scale error is far below the 1e-2 asserted
-    # here and in the analytic checks below; the loose bound stays
-    # insensitive to solver settings while still catching an inversion
-    # that lands on the wrong quantile.
+    # Analytic path agrees with the convolved reference quantile.
     a = Normal(1.0, 2.0)
     b = Normal(-0.5, 1.5)
     da = convolved(a, b)
     ref = convolve(a, b)
     for p in (0.05, 0.2, 0.5, 0.8, 0.95)
-        @test quantile(da, p) ≈ quantile(ref, p) atol = 1.0e-2
+        @test quantile(da, p) ≈ quantile(ref, p) atol = 1.0e-8
     end
 
     # NumericSolver forced on an analytic pair still inverts to the same
     # quantile as the closed form.
     dn = convolved(a, b; method = NumericSolver())
     for p in (0.2, 0.5, 0.8)
-        @test quantile(dn, p) ≈ quantile(ref, p) atol = 1.0e-2
+        @test quantile(dn, p) ≈ quantile(ref, p) atol = 1.0e-8
     end
 end
 
 @testitem "Convolved discrete quantile is exact" begin
-    # No `using Optimization, OptimizationOptimJL`: the exact lattice
-    # route needs neither.
     using Distributions
 
     d = convolved(Poisson(3.0), Geometric(0.4))
     @test quantile(d, 0.0) === minimum(d)
     @test quantile(d, 0.0) isa Int
-    # Unbounded above (known limit): p = 1 returns the bound itself,
-    # `Inf`, matching the Optimization extension's own p = 1 shortcut
-    # for the continuous case.
+    # Unbounded above: p = 1 returns the bound itself.
     @test quantile(d, 1.0) === maximum(d)
 
     for p in (0.05, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99)
@@ -76,25 +59,8 @@ end
     @test_throws ArgumentError quantile(d, NaN)
 end
 
-@testitem "Convolved discrete quantile matches old numeric quantile" begin
-    using Distributions, Optimization, OptimizationOptimJL
-    using ConvolvedDistributions: Convolved
-
-    # Regression check: switching to the lattice route changed the type
-    # and the exactness, not the answer. `invoke` reaches the
-    # less-specific `quantile(d::Convolved, p)` method above, which
-    # `d`'s `_DiscreteConvolved` method now shadows, so this is the same
-    # Nelder-Mead inversion `quantile(d, p)` used by that method.
-    d = convolved(Poisson(3.0), Geometric(0.4))
-    for p in (0.1, 0.3, 0.5, 0.7, 0.9)
-        q_lattice = quantile(d, p)
-        q_nm = invoke(quantile, Tuple{Convolved, Real}, d, p)
-        @test abs(q_lattice - q_nm) <= 1
-    end
-end
-
 @testitem "Difference quantile inverts cdf" begin
-    using Distributions, Optimization, OptimizationOptimJL
+    using Distributions
 
     # Analytic path: Normal - Normal has the closed form
     # Normal(μx - μy, sqrt(σx² + σy²)).
@@ -103,7 +69,7 @@ end
     d = difference(x, y)
     ref = Normal(3.0, sqrt(1.5^2 + 2.0^2))
     for p in (0.05, 0.2, 0.5, 0.8, 0.95)
-        @test quantile(d, p) ≈ quantile(ref, p) atol = 1.0e-2
+        @test quantile(d, p) ≈ quantile(ref, p) atol = 1.0e-8
     end
 
     # Median of a symmetric difference is 0. The analytic path inverts a
@@ -113,19 +79,17 @@ end
     dsym = difference(Normal(1.0, 1.0), Normal(1.0, 1.0))
     @test quantile(dsym, 0.5) ≈ 0.0 atol = 1.0e-6
     dsymn = difference(Gamma(2.0, 1.5), Gamma(2.0, 1.5))
-    @test quantile(dsymn, 0.5) ≈ 0.0 atol = 1.0e-3
+    @test quantile(dsymn, 0.5) ≈ 0.0 atol = 1.0e-9
 
     # Numeric path: quantile round-trips through the quadrature cdf.
     dn = difference(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
     for p in (0.1, 0.25, 0.5, 0.75, 0.9)
         q = quantile(dn, p)
-        @test cdf(dn, q) ≈ p atol = 1.0e-3
+        @test cdf(dn, q) ≈ p atol = 1.0e-9
     end
 end
 
 @testitem "Difference discrete quantile is exact" begin
-    # No `using Optimization, OptimizationOptimJL`: the exact lattice
-    # route needs neither.
     using Distributions
 
     dd = difference(DiscreteUniform(1, 5), DiscreteUniform(0, 3))
@@ -153,58 +117,20 @@ end
     @test_throws ArgumentError quantile(dd, NaN)
 end
 
-@testitem "Difference quantile_initial_guess accuracy on an unbounded discrete pair" begin
-    # `difference(Poisson, Poisson)` is unbounded on BOTH sides
-    # (`minimum(dd) == -Inf`), so it falls through `_lattice_quantile`'s
-    # boundary condition to the generic Nelder-Mead path for every
-    # interior `p` -- unlike "Difference discrete quantile is exact"
-    # above, whose unbounded case only ever exercises `p = 0`/`p = 1`.
-    # The guess must land on the exact smallest lattice point `q` with
-    # `cdf(q) >= p`, the discrete quantile's own definition.
-    using Distributions, Optimization, OptimizationOptimJL
+@testitem "Difference quantile on a lattice unbounded on both sides" begin
+    using Distributions
 
     dd = difference(Poisson(30.0), Poisson(20.0))
     @test isinf(minimum(dd)) && isinf(maximum(dd))
-
-    # Not `q isa Int`: unlike the exact lattice route, this fallback
-    # path (`quantile_by_optimisation`) returns the raw solved `Float64`
-    # with no integer post-processing.
-    for p in (0.05, 0.1, 0.3, 0.5, 0.7, 0.9, 0.95)
+    for p in (1.0e-6, 0.05, 0.3, 0.5, 0.7, 0.95, 1 - 1.0e-6)
         q = quantile(dd, p)
-        @test isinteger(q)
+        @test q isa Int
         @test cdf(dd, q - 1) < p <= cdf(dd, q)
     end
 end
 
-@testitem "Difference discrete quantile matches old numeric quantile" begin
-    using Distributions, Optimization, OptimizationOptimJL
-    using ConvolvedDistributions: Difference
-
-    # Regression check: switching to the lattice route changed the type
-    # and the exactness, not the answer. `invoke` reaches the
-    # less-specific `Distributions.quantile(d::Difference, p)` method
-    # from `ConvolvedDistributionsOptimizationExt`, which `d`'s
-    # `_DiscreteDifference` method now shadows.
-    dd = difference(Binomial(20, 0.5), Binomial(15, 0.4))
-    for p in (0.1, 0.3, 0.5, 0.7, 0.9)
-        q_lattice = quantile(dd, p)
-        q_nm = invoke(quantile, Tuple{Difference, Real}, dd, p)
-        @test abs(q_lattice - q_nm) <= 1
-    end
-
-    # Unbounded-below fallback: an interior p on a `Difference` with
-    # `-Inf` minimum still returns a value, via the extension's numeric
-    # route, instead of erroring. Not checked for accuracy here: the
-    # Nelder-Mead solve's own imprecision on a discrete cdf is a known
-    # limitation that this fallback intentionally leaves in place.
-    du = difference(Binomial(10, 0.5), Poisson(5.0))
-    q = quantile(du, 0.5)
-    @test q isa Real
-    @test isfinite(q)
-end
-
 @testitem "Product quantile inverts cdf" begin
-    using Distributions, Optimization, OptimizationOptimJL
+    using Distributions
 
     # Analytic path: LogNormal * LogNormal has the closed form
     # LogNormal(μx + μy, sqrt(σx² + σy²)).
@@ -213,14 +139,14 @@ end
     d = product(x, y)
     ref = LogNormal(1.5, sqrt(0.4^2 + 0.3^2))
     for p in (0.05, 0.2, 0.5, 0.8, 0.95)
-        @test quantile(d, p) ≈ quantile(ref, p) atol = 1.0e-2
+        @test quantile(d, p) ≈ quantile(ref, p) atol = 1.0e-8
     end
 
     # Numeric path: quantile round-trips through the quadrature cdf.
     dn = product(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
     for p in (0.1, 0.25, 0.5, 0.75, 0.9)
         q = quantile(dn, p)
-        @test cdf(dn, q) ≈ p atol = 1.0e-3
+        @test cdf(dn, q) ≈ p atol = 1.0e-9
     end
 
     # Singular multiplier density (Gamma shape < 1): a biased cdf would
@@ -235,7 +161,7 @@ end
     samples = [rand(rng, xs) * rand(rng, ys) for _ in 1:400_000]
     @test quantile(ds, 0.5) ≈ Statistics.quantile(samples, 0.5) atol = 8.0e-3
     for p in (0.25, 0.5, 0.75)
-        @test cdf(ds, quantile(ds, p)) ≈ p atol = 1.0e-3
+        @test cdf(ds, quantile(ds, p)) ≈ p atol = 1.0e-9
     end
 
     # Bounded supports: p = 0 / 1 return the support ends exactly.
@@ -243,15 +169,13 @@ end
     @test quantile(dp, 0.0) == 3.0
     @test quantile(dp, 1.0) == 8.0
     for p in (0.25, 0.5, 0.75)
-        @test cdf(dp, quantile(dp, p)) ≈ p atol = 1.0e-3
+        @test cdf(dp, quantile(dp, p)) ≈ p atol = 1.0e-9
     end
     @test_throws ArgumentError quantile(dp, -0.1)
     @test_throws ArgumentError quantile(dp, 1.1)
 end
 
 @testitem "Product discrete quantile is exact" begin
-    # No `using Optimization, OptimizationOptimJL`: the exact lattice
-    # route needs neither.
     using Distributions
 
     dp = product(DiscreteUniform(1, 3), DiscreteUniform(1, 4))
@@ -268,34 +192,9 @@ end
     @test_throws ArgumentError quantile(dp, NaN)
 end
 
-@testitem "Product discrete quantile matches old numeric quantile" begin
-    using Distributions, Optimization, OptimizationOptimJL
-    using ConvolvedDistributions: Product
-
-    # Regression check: switching to the lattice route changed the type
-    # and the exactness, not the answer. `invoke` reaches the
-    # less-specific `Distributions.quantile(d::Product, p)` method from
-    # `ConvolvedDistributionsOptimizationExt`, which `d`'s
-    # `_DiscreteProduct` method now shadows.
-    #
-    # Covers the full p range at a loose tolerance rather than a tight
-    # one over a narrow band: a forced Nelder-Mead comparison against a
-    # piecewise-constant discrete objective is not going to be
-    # pointwise-tight (its simplex can barely move off an already-integer
-    # guess), so this pins "stays in the right ballpark everywhere",
-    # which the guess quality is responsible for, not "matches exactly
-    # somewhere", which is closer to luck.
-    dp = product(Binomial(20, 0.4), Binomial(15, 0.6))
-    for p in (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
-        q_lattice = quantile(dp, p)
-        q_nm = invoke(quantile, Tuple{Product, Real}, dp, p)
-        @test abs(q_lattice - q_nm) <= 8
-    end
-end
-
 @testitem "Ratio quantile inverts cdf" begin
-    using ConvolvedDistributions: evaluation_path, quantile_initial_guess
-    using Distributions, Optimization, OptimizationOptimJL
+    using ConvolvedDistributions: evaluation_path
+    using Distributions
 
     # Analytic path: Gamma / Gamma has the closed form
     # (θx / θy) * BetaPrime(αx, αy).
@@ -304,42 +203,35 @@ end
     d = ratio(x, y)
     ref = 3.0 * BetaPrime(2.0, 3.0)
     for p in (0.1, 0.5, 0.9)
-        @test quantile(d, p) ≈ quantile(ref, p) atol = 1.0e-2
+        @test quantile(d, p) ≈ quantile(ref, p) atol = 1.0e-8
     end
 
     # Numeric path: quantile round-trips through the quadrature cdf.
     dn = ratio(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
     for p in (0.1, 0.25, 0.5, 0.75, 0.9)
         q = quantile(dn, p)
-        @test cdf(dn, q) ≈ p atol = 1.0e-3
+        @test cdf(dn, q) ≈ p atol = 1.0e-9
     end
 
-    # Sign-crossing denominator with no registered `ratio_pair`, so the
-    # numeric arm runs. At p = 0.5 the denominator quantile is exactly
-    # zero, so the opposing-tail guess is not finite and
-    # `quantile_initial_guess(::Ratio, p)` falls back. The median ratio
-    # is 0 / 0 there, so the zero last resort is reached too.
+    # A denominator that crosses zero, with no registered `ratio_pair`.
     dc = ratio(Normal(0.0, 2.0), Logistic(0.0, 1.0))
     @test evaluation_path(dc) == :numeric
-    @test quantile_initial_guess(dc, 0.5) == [0.0]
     for p in (0.25, 0.5, 0.75)
         q = quantile(dc, p)
-        @test cdf(dc, q) ≈ p atol = 1.0e-3
+        @test cdf(dc, q) ≈ p atol = 1.0e-9
     end
 
     # rand on a truncated Ratio routes through the base quantile.
     td = truncated(dn, 1.0, 8.0)
     q = quantile(td, 0.5)
-    @test cdf(td, q) ≈ 0.5 atol = 1.0e-3
+    @test cdf(td, q) ≈ 0.5 atol = 1.0e-9
     @test rand(td) isa Real
 end
 
 @testitem "Quantile is accurate in far tails" begin
-    using Distributions, Optimization, OptimizationOptimJL
+    using Distributions
 
-    # A squared cdf residual is nearly flat in q in the far tails, so a
-    # probability-space tolerance can be met while q is far off (#48).
-    # These checks pin q itself against closed forms.
+    # `q` itself against closed forms.
 
     # Analytic path: LogNormal * LogNormal has the closed form
     # LogNormal(μx + μy, sqrt(σx² + σy²)).
@@ -348,18 +240,17 @@ end
     dp = product(x, y)
     refp = LogNormal(1.5, sqrt(0.4^2 + 0.3^2))
     for p in (0.001, 0.01, 0.99, 0.999)
-        @test quantile(dp, p) ≈ quantile(refp, p) rtol = 1.0e-3
+        @test quantile(dp, p) ≈ quantile(refp, p) rtol = 1.0e-8
     end
 
     # Numeric path: an analytic Normal pair forced through NumericSolver
-    # against the closed-form convolution. The quadrature cdf tail error
-    # is ~1e-8, so rtol 1e-3 in q is honest.
+    # against the closed-form convolution.
     a = Normal(1.0, 2.0)
     b = Normal(-0.5, 1.5)
     dn = convolved(a, b; method = NumericSolver())
     refn = convolve(a, b)
     for p in (0.001, 0.01, 0.99, 0.999)
-        @test quantile(dn, p) ≈ quantile(refn, p) rtol = 1.0e-3
+        @test quantile(dn, p) ≈ quantile(refn, p) rtol = 1.0e-8
     end
 
     # Difference support is all of R, so the lower tail sits at negative
@@ -368,12 +259,12 @@ end
     dd = difference(Normal(5.0, 1.5), Normal(2.0, 2.0))
     refd = Normal(3.0, sqrt(1.5^2 + 2.0^2))
     for p in (0.001, 0.01, 0.99, 0.999)
-        @test quantile(dd, p) ≈ quantile(refd, p) rtol = 1.0e-3
+        @test quantile(dd, p) ≈ quantile(refd, p) rtol = 1.0e-8
     end
 end
 
 @testitem "Quantile boundary and argument validation" begin
-    using Distributions, Optimization, OptimizationOptimJL
+    using Distributions
 
     # Bounded supports: p = 0 / 1 return the support ends exactly.
     du = convolved(Uniform(0.0, 1.0), Uniform(0.0, 2.0))
@@ -386,8 +277,8 @@ end
 
     # Interior quantiles of the bounded cases round-trip too.
     for p in (0.25, 0.5, 0.75)
-        @test cdf(du, quantile(du, p)) ≈ p atol = 1.0e-3
-        @test cdf(dd, quantile(dd, p)) ≈ p atol = 1.0e-3
+        @test cdf(du, quantile(du, p)) ≈ p atol = 1.0e-9
+        @test cdf(dd, quantile(dd, p)) ≈ p atol = 1.0e-9
     end
 
     # Out-of-range probabilities throw for both distributions.
@@ -411,7 +302,7 @@ end
     # unresolved and neither a difference nor a product of Gammas names
     # a distribution. A Gamma/Gamma ratio does resolve, so it is covered
     # in the Distributions-only testitem below instead.
-    using Distributions, Optimization, OptimizationOptimJL
+    using Distributions
 
     dc = convolved(Gamma(2.0, 1.0), Gamma(3.0, 2.0))
     dd = difference(Gamma(2.0, 1.0), Gamma(3.0, 2.0))
@@ -429,48 +320,8 @@ end
     end
 end
 
-@testitem "quantile_initial_guess validates p before building a guess" begin
-    # `quantile_initial_guess` is a public hook, so it is called
-    # directly as well as through `quantile`. Its own
-    # `_validate_quantile_p` is what a direct caller meets, and it is
-    # the behaviour an override is documented to preserve, so exercise
-    # it without going through `quantile`. Every method builds its
-    # guess from a component's `quantile(comp, p)`, and `Gamma`'s own
-    # `quantile` throws for a bad `p` with a different error (a
-    # `DomainError` from `log`, or a `p + q must equal one`
-    # `ArgumentError` for `NaN`), so the message asserted below can only
-    # come from the guard.
-    using ConvolvedDistributions: quantile_initial_guess
-    using Distributions
-
-    x = Gamma(2.0, 1.0)
-    y = Gamma(3.0, 2.0)
-    guesses = (
-        convolved(x, y), difference(x, y), product(x, y), ratio(x, y),
-        compound(Poisson(2.0), x),
-    )
-
-    for d in guesses, bad in (-0.1, 1.1, NaN)
-        err = try
-            quantile_initial_guess(d, bad)
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test contains(sprint(showerror, err), "p must be in [0, 1]")
-    end
-end
-
-@testitem "Analytic quantile pairs need no Optimization.jl" begin
-    # No `using Optimization, OptimizationOptimJL` here. TestItemRunner
-    # can share a worker process across files, so another testitem may
-    # have loaded the extension already. Absence is therefore not
-    # assertable, and the two checks below stand in for it.
-    # `has_closed_form` pins that the analytic arm resolves the pair
-    # rather than falling through to the extension's `NumericSolver`
-    # arm. `==` (not `≈`) against the closed form is the second leg,
-    # since a Nelder-Mead solve would not land on the exact bit pattern.
+@testitem "Analytic quantile pairs use the closed form" begin
+    # `==`, not `≈`: a search would not land on the exact bit pattern.
     using ConvolvedDistributions: Convolved, Difference, Product, Ratio,
         Compound, has_closed_form
     using Distributions
@@ -500,15 +351,6 @@ end
         end
     end
 
-    # The core methods make `quantile` applicable to every member, which
-    # is what `truncated` and other applicability checks see. A pair
-    # with no registered closed form still needs the extension to
-    # produce a value.
-    for T in (Convolved, Difference, Product, Ratio, Compound)
-        @test hasmethod(quantile, Tuple{T, Float64})
-    end
-    @test !has_closed_form(ratio(Gamma(3.0, 1.0), LogNormal(0.2, 0.3)))
-
     # `_validate_quantile_p` runs before either arm, so an out-of-range
     # or `NaN` `p` gives the documented `ArgumentError` rather than the
     # resolved distribution's own family-specific error.
@@ -525,7 +367,7 @@ end
 end
 
 @testitem "Truncated Convolved/Difference sample via quantile" begin
-    using Distributions, Optimization, OptimizationOptimJL
+    using Distributions
     using Random, Statistics
 
     rng = MersenneTwister(8675309)
@@ -536,7 +378,7 @@ end
     tn = truncated(dn, 1.0, 8.0)
     for p in (0.25, 0.5, 0.75)
         q = quantile(tn, p)
-        @test cdf(tn, q) ≈ p atol = 1.0e-3
+        @test cdf(tn, q) ≈ p atol = 1.0e-9
     end
 
     # MC tolerances: at n = 50_000 the empirical-cdf standard error is
@@ -557,155 +399,98 @@ end
     @test median(zs) ≈ quantile(tz, 0.5) atol = 0.05
 end
 
-@testitem "quantile_by_optimisation public API" begin
-    using ConvolvedDistributions: quantile_by_optimisation
-    using Distributions, Optimization, OptimizationOptimJL
 
-    # Works directly on any UnivariateDistribution, not only the
-    # Convolved/Difference/Product family -- this is the shared entry
-    # point other EpiAware packages reuse instead of their own copy of
-    # the same solve (#112).
-    d = Normal(2.0, 1.5)
-    for p in (0.1, 0.5, 0.9)
-        q = quantile_by_optimisation(d, p, [2.0])
-        @test q ≈ quantile(d, p) atol = 1.0e-4
+@testitem "cdf_bracket_quantile returns the first point that reaches p" begin
+    using Distributions
+    using ConvolvedDistributions: cdf_bracket_quantile
+
+    # At a jump, the point of the jump.
+    poisson = Poisson(4.0)
+    atoms = DiscreteNonParametric([0.3, 1.7, 1.0e6], [0.2, 0.5, 0.3])
+    for d in (poisson, atoms, Dirac(2.5)), p in (0.01, 0.2, 0.5, 0.69, 0.99)
+        for tail in (:lower, :upper)
+            @test cdf_bracket_quantile(d, p; tail) ≈ quantile(d, p)
+        end
     end
+    @test cdf_bracket_quantile(poisson, 0.5) === 4.0
 
-    # Boundary shortcuts return the support ends exactly.
-    du = Uniform(1.0, 2.0)
-    @test quantile_by_optimisation(du, 0.0, [1.5]) == 1.0
-    @test quantile_by_optimisation(du, 1.0, [1.5]) == 2.0
+    # Where the `cdf` is flat at `p`, the start of the flat stretch.
+    gap = MixtureModel([Uniform(0.0, 1.0), Uniform(5.0, 6.0)], [0.5, 0.5])
+    @test cdf_bracket_quantile(gap, 0.5) ≈ 1.0
+    @test cdf_bracket_quantile(gap, 0.75) ≈ 5.5
 
-    # `postprocess` is applied to the solved value before it is
-    # returned, e.g. to snap it onto a discrete grid.
-    q_raw = quantile_by_optimisation(d, 0.5, [2.0])
-    q_rounded = quantile_by_optimisation(
-        d, 0.5, [2.0]; postprocess = x -> round(x; digits = 1)
-    )
-    @test q_rounded == round(q_raw; digits = 1)
-
-    # Out-of-range p throws, naming the offending value.
-    err = try
-        quantile_by_optimisation(d, 1.5, [2.0])
-        nothing
-    catch caught
-        caught
-    end
-    @test err isa ArgumentError
-    @test occursin("1.5", err.msg)
-
-    # NaN p is rejected by default (check_nan = true).
-    @test_throws ArgumentError quantile_by_optimisation(d, NaN, [2.0])
-
-    # check_nan = false leaves ordinary p values unaffected; it only
-    # widens what the NaN-specific check above rejects.
-    @test quantile_by_optimisation(d, 0.5, [2.0]; check_nan = false) ≈
-        quantile(d, 0.5) atol = 1.0e-4
-
-    # check_nan = false with an actual NaN p skips validation, but the
-    # solve has no meaningful objective and must error at the
-    # convergence check rather than return a value.
-    @test_throws ErrorException quantile_by_optimisation(
-        d, NaN, [2.0]; check_nan = false
-    )
+    # Where it never reaches `p`, the upper end of the support.
+    struct NeverSure end
+    Distributions.cdf(::NeverSure, x::Real) = 0.6 * cdf(Exponential(1.0), x)
+    Base.minimum(::NeverSure) = 0.0
+    Base.maximum(::NeverSure) = Inf
+    @test cdf_bracket_quantile(NeverSure(), 0.8) == Inf
+    @test cdf_bracket_quantile(NeverSure(), 0.3) ≈ log(2)
 end
 
-@testitem "quantile_initial_guess public hook" begin
-    using ConvolvedDistributions: ConvolvedDistributions, Convolved,
-        quantile_initial_guess
-    using Distributions, Optimization, OptimizationOptimJL
+@testitem "cdf_bracket_quantile resolves heavy tails and extreme scales" begin
+    using Distributions
+    using ConvolvedDistributions: cdf_bracket_quantile
 
-    p = 0.3
-
-    # Matches the historical formula for each type.
-    dcv = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-    @test quantile_initial_guess(dcv, p) ==
-        [sum(c -> float(quantile(c, p)), dcv.components)]
-
-    # Difference/Product use a Normal-approximation guess from `d`'s own
-    # total mean/variance, which tracks the root well for a heavy-tailed
-    # or differently-scaled pair.
-    ddf = difference(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
-    @test quantile_initial_guess(ddf, p) ==
-        [mean(ddf) + std(ddf) * quantile(Normal(), p)]
-
-    dpr = product(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
-    dpr_guess = mean(dpr) + std(dpr) * quantile(Normal(), p)
-    @test quantile_initial_guess(dpr, p) ==
-        [max(dpr_guess, nextfloat(float(minimum(dpr))))]
-
-    drt = ratio(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
-    @test quantile_initial_guess(drt, p) ==
-        [float(quantile(drt.x, p)) / float(quantile(drt.y, 1 - p))]
-
-    # Compound uses the same Normal-approximation guess as
-    # Difference/Product, from its own exact mean/variance, clamped
-    # onto its support.
-    dcp = compound(Poisson(3.0), Gamma(2.0, 1.0))
-    dcp_guess = mean(dcp) + std(dcp) * quantile(Normal(), p)
-    @test quantile_initial_guess(dcp, p) == [max(dcp_guess, 0.0)]
-
-    # A downstream override is load-bearing: `quantile(d, p)` picks up a
-    # specialised guess method instead of the default. The override
-    # must use the concrete parametrised component type and
-    # annotate `p::Real`: a bare `Convolved{Tuple{Gamma, Uniform}}`
-    # does not match a real `Convolved{Tuple{Gamma{Float64},
-    # Uniform{Float64}}}` (struct type parameters are invariant), and
-    # an untyped `p` is ambiguous with the generic `Convolved`
-    # fallback's `p::Real`. A `called` spy proves the override
-    # actually dispatches rather than inferring it from the converged
-    # value -- Nelder-Mead reaches the same answer from many
-    # reasonable starting points regardless of which method supplied
-    # the guess, so a plausible-looking numeric result alone would not
-    # prove this.
-    #
-    # The override is added to the shared `quantile_initial_guess`
-    # method table, so it is removed again in `finally`:
-    # TestItemRunner runs every testitem in one process, and a
-    # permanent method on this widely-used
-    # `Convolved{Tuple{Gamma{Float64}, Uniform{Float64}}}` type would
-    # leak into other testitems (e.g.
-    # test/consistency/log_methods_consistency.jl constructs the same
-    # type combination).
-    d42 = convolved(Gamma(2.0, 1.0), Uniform(0.0, 1.0))
-    called = Ref(false)
-    ConvolvedDistributions.quantile_initial_guess(
-        d::Convolved{Tuple{Gamma{Float64}, Uniform{Float64}}},
-        p::Real
-    ) = (called[] = true; [3.0])
-    override = which(
-        ConvolvedDistributions.quantile_initial_guess,
-        Tuple{typeof(d42), Float64}
-    )
-    try
-        q = quantile(d42, 0.5)
-        @test called[]
-        @test cdf(d42, q) ≈ 0.5 atol = 1.0e-3
-    finally
-        Base.delete_method(override)
+    for d in (
+            Cauchy(0.0, 1.0), Pareto(0.1, 1.0), LogNormal(0.0, 8.0),
+            Gamma(0.05, 1.0), Normal(1.0e8, 1.0e-3), Exponential(1.0e-200),
+            Exponential(1.0e200),
+        )
+        for p in (1.0e-6, 0.1, 0.5, 0.9, 1 - 1.0e-9)
+            q = quantile(d, p)
+            for start in (nothing, q, -3.0)
+                @test cdf_bracket_quantile(d, p; start) ≈ q rtol = 1.0e-7
+            end
+        end
     end
 end
 
-@testitem "quantile_by_optimisation solver and solve_kwargs" begin
-    using ConvolvedDistributions: quantile_by_optimisation
-    using Distributions, Optimization, OptimizationOptimJL
-    # OptimizationOptimJL does not export `NelderMead`, so it is named
-    # explicitly here, matching ext/ConvolvedDistributionsOptimizationExt.jl.
-    using OptimizationOptimJL: Optim, NelderMead
+@testitem "cdf_bracket_quantile needs few evaluations of a smooth cdf" begin
+    using Distributions
+    using ConvolvedDistributions: cdf_bracket_quantile
 
-    d = Normal(2.0, 1.5)
-    p = 0.3
+    struct Counted{D}
+        d::D
+        n::Base.RefValue{Int}
+    end
+    Distributions.cdf(c::Counted, x::Real) = (c.n[] += 1; cdf(c.d, x))
+    Base.minimum(c::Counted) = minimum(c.d)
+    Base.maximum(c::Counted) = maximum(c.d)
+    for d in (Normal(3.0, 2.0), Gamma(2.0, 1.0), LogNormal(0.0, 1.0))
+        for p in (0.01, 0.5, 0.99)
+            c = Counted(d, Ref(0))
+            cdf_bracket_quantile(c, p)
+            @test c.n[] <= 40
+        end
+    end
+end
 
-    # `atol`, `rtol` and `maxiters` set the tolerances and the iteration limit
-    # of the solve.
-    q = quantile_by_optimisation(
-        d, p, [2.0]; maxiters = 500, rtol = 1.0e-6, atol = 1.0e-6
+@testitem "Numeric quantiles invert the cdf in both tails" begin
+    using Distributions
+
+    laws = (
+        convolved(LogNormal(1.5, 0.75), Uniform(0.0, 1.0)),
+        convolved(Normal(0.0, 1.0), Uniform(0.0, 1.0)),
+        convolved(Gamma(0.2, 1.0), LogNormal(0.0, 1.0)),
+        difference(Gamma(2.0, 1.0), Weibull(0.5, 1.0)),
+        product(Gamma(0.5, 1.0), LogNormal(0.0, 2.0)),
+        ratio(Gamma(2.0, 1.0), LogNormal(0.0, 1.0)),
     )
-    @test q ≈ quantile(d, p) atol = 1.0e-4
+    for d in laws, p in (1.0e-6, 0.01, 0.25, 0.5, 0.9, 0.999, 1 - 1.0e-9)
+        q = quantile(d, p)
+        @test cdf(d, q) ≈ p rtol = 1.0e-8
+        @test ccdf(d, q) ≈ 1 - p rtol = 1.0e-6
+    end
+end
 
-    # A non-default `solver` is used for the solve: NelderMead with fixed
-    # (rather than adaptive) step parameters still converges.
-    fixed_nm = NelderMead(parameters = Optim.FixedParameters())
-    q_solver = quantile_by_optimisation(d, p, [2.0]; solver = fixed_nm)
-    @test q_solver ≈ quantile(d, p) atol = 1.0e-4
+@testitem "The package has no solver dependency" begin
+    using TOML
+
+    project = TOML.parsefile(
+        joinpath(pkgdir(ConvolvedDistributions), "Project.toml")
+    )
+    for section in ("deps", "weakdeps", "extensions")
+        @test !any(contains("Optimization"), keys(project[section]))
+    end
 end

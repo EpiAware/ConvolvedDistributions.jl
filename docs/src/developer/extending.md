@@ -70,10 +70,9 @@ The function `Base.eltype` promotes the component element types, and without it 
 Optional, but worth copying for any member whose numeric path dominates.
 
 **Quantiles stay in core.**
-There is no closed-form inverse CDF for a generic continuous combination, so `quantile` brackets its `cdf` in `src/quantile.jl`, with no solver package.
+There is no closed-form inverse CDF for a generic combination, so `quantile` inverts the `cdf` with `cdf_bracket_quantile`, in `src/quantile.jl`.
 A new member gets this once its `cdf` is correct.
-A `Discrete`-typed member's `quantile` is the exact lattice scan (`_lattice_quantile` in `src/lattice.jl`); `Compound` follows both patterns, one per value support.
-The Optimization extension only adds a Nelder-Mead fallback for lattice folds the scan cannot reach.
+A `Discrete`-typed member's quantile is an integer.
 
 ## A worked sketch
 
@@ -302,7 +301,7 @@ ConvolvedDistributions.occurrence_probability(d::Shifted) =
 - [ ] The full log family (`logcdf`, `ccdf`, `logccdf`), with the survival computed directly rather than as `1 - cdf`
 - [ ] Include the new file after `src/Convolved.jl`, which owns the shared window helpers (`_window_quantile`, `_CONVOLVED_TAIL`, `_min2`/`_max2`)
 - [ ] Exact analytic moments where the operation admits them
-- [ ] A correct `cdf`, which `quantile` inverts, and a lattice `quantile` for a `Discrete`-typed member
+- [ ] A correct `cdf`, which `quantile` inverts
 - [ ] Docstrings in the house style (`@doc` blocks, `# Examples`, `# See also`)
 - [ ] Export the verb; mark the type `public` in `src/public.jl`
 - [ ] Tests under `test/distributions/`, `test_convolved_interface` coverage in `test/package/interface.jl` (plus `test_discrete_pmf` coverage there if the member can be `Discrete`-typed), membership in `src/TestUtils.jl`, and ADFixtures gradient scenarios (numeric path w.r.t. each component, moments)

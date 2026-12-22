@@ -1,12 +1,12 @@
 module ConvolvedDistributionsEnzymeExt
 
-using ConvolvedDistributions: _window_quantile, _lattice_quantile,
+using ConvolvedDistributions: _window_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _pair_mesh, _kinks,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_by_bracket
+    _numeric_quantile
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -27,10 +27,6 @@ using Enzyme.EnzymeRules: EnzymeRules
 # gamma-CDF Enzyme rules ship in EpiAwareADTools' Enzyme extension.
 EnzymeRules.inactive(::typeof(_window_quantile), args...) = nothing
 
-# `_lattice_quantile` is the same kind of non-differentiable step
-# function: an `Int` lattice point from a summation scan.
-EnzymeRules.inactive(::typeof(_lattice_quantile), args...) = nothing
-
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
 EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
@@ -42,7 +38,7 @@ EnzymeRules.inactive(::typeof(_check_law_methods), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_component), args...) = nothing
 
 # The numeric quantile is found on primal values and carries no gradient.
-EnzymeRules.inactive(::typeof(_quantile_by_bracket), args...) = nothing
+EnzymeRules.inactive(::typeof(_numeric_quantile), args...) = nothing
 
 # Bookkeeping around `Convolved(...)`, built on every call inside a model, and
 # the `evaluation_path` query. None of these returns a differentiable value:

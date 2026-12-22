@@ -1,9 +1,6 @@
-# `quantile` (inverse CDF) from the ConvolvedDistributionsOptimizationExt
-# extension (loaded by the Optimization + OptimizationOptimJL deps in
-# benchmark/Project.toml): Nelder-Mead inversion of `cdf`, seeded from
-# the component-quantile guess. The numeric variants pay one quadrature
-# CDF per optimiser iteration, so these are the slowest rows in the
-# suite and the most sensitive to CDF regressions.
+# `quantile` (inverse CDF). The numeric variants evaluate a quadrature CDF at
+# each step of the search, so these are the slowest rows in the suite and the
+# most sensitive to CDF regressions.
 
 SUITE["Quantile"] = BenchmarkGroup()
 

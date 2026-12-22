@@ -1,10 +1,10 @@
 module ConvolvedDistributionsMooncakeExt
 
-using ConvolvedDistributions: _window_quantile, _lattice_quantile,
+using ConvolvedDistributions: _window_quantile,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
-    _check_component, _quantile_by_bracket, _mesh_points, _pair_mesh,
+    _check_component, _numeric_quantile, _mesh_points, _pair_mesh,
     _kinks
 using Mooncake: Mooncake
 
@@ -28,21 +28,11 @@ using Mooncake: Mooncake
 # unbounded-above integration component (its upper window bound is always
 # a quantile of that component) returning a `NaN` on Mooncake forward.
 # This also hardens the `Convolved` numeric path; the `Any` first
-# slot matches `_lattice_quantile` below so duck-typed components (not
+# slot lets duck-typed components (not
 # subtyping `UnivariateDistribution`) are shielded too. The gamma-CDF
 # `@from_chainrules` lift ships in EpiAwareADTools' Mooncake extension.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_window_quantile), Any, Real,
-}
-
-# `_lattice_quantile` returns an `Int` lattice point via a summation
-# scan: a step function computed on AD-stripped (primal) bounds, so it
-# needs the same shield as `_window_quantile` above, for the same
-# reason (Mooncake does not lift the ChainRulesCore mark). The first
-# argument is untyped in its declaration (`Convolved`/`Difference`/
-# `Product` share one method), so the registered tuple type is `Any`.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_lattice_quantile), Any, Real,
 }
 
 # `_resolve_closed_form(components, method)` answers which quantities
@@ -81,7 +71,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # The numeric quantile is found on primal values and carries no gradient, and
 # its root-finding loop would otherwise be recorded call by call.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_quantile_by_bracket), Any, Any,
+    typeof(_numeric_quantile), Any, Any,
 }
 
 # `_adaptive_breaks` runs the adaptive QuadGK search on primal values only:

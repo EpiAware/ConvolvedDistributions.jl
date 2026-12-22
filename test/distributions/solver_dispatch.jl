@@ -261,18 +261,10 @@ end
     @test after == true
 end
 
-@testitem "Convolved quantile dispatch: analytic without Optimization.jl" begin
+@testitem "Convolved quantile dispatch answers a closed-form pair exactly" begin
+    # `==`, not `≈`: a search would not land on the exact bit pattern.
     using ConvolvedDistributions
     using Distributions
-
-    # #92/S2.4 regression: this must not require Optimization.jl to be
-    # loaded, and must not run a Nelder-Mead solve, for a pair whose sum
-    # names a distribution. `==` (not `≈`) is the load-bearing check: a
-    # Nelder-Mead solve would not land on the exact bit pattern.
-    # TestItemRunner can share a worker process across files, so another
-    # testitem may already have loaded Optimization.jl by the time this
-    # one runs; this test only asserts what holds regardless of load
-    # order, not that the extension is absent.
 
     d = convolved(Normal(1.0, 2.0), Normal(3.0, 4.0))
     ref = Normal(4.0, sqrt(20.0))
@@ -391,12 +383,8 @@ end
     )
 end
 
-@testitem "Difference quantile dispatch: analytic without Optimization.jl" begin
-    # Mirrors "Convolved quantile dispatch" above: the `AnalyticalSolver`
-    # arm must resolve a Normal-Normal pair without Optimization.jl loaded
-    # and without running a Nelder-Mead solve. `==` (not `≈`) is the
-    # load-bearing check: a Nelder-Mead solve would not land on the exact
-    # bit pattern.
+@testitem "Difference quantile dispatch answers a closed-form pair exactly" begin
+    # `==`, not `≈`: a search would not land on the exact bit pattern.
     using ConvolvedDistributions: difference_quantile, AnalyticalSolver
     using Distributions
 
@@ -511,12 +499,8 @@ end
     )
 end
 
-@testitem "Product quantile dispatch: analytic without Optimization.jl" begin
-    # Mirrors "Difference quantile dispatch" above: the `AnalyticalSolver`
-    # arm must resolve a LogNormal*LogNormal pair without Optimization.jl
-    # loaded and without running a Nelder-Mead solve. `==` (not `≈`) is
-    # the load-bearing check: a Nelder-Mead solve would not land on the
-    # exact bit pattern.
+@testitem "Product quantile dispatch answers a closed-form pair exactly" begin
+    # `==`, not `≈`: a search would not land on the exact bit pattern.
     using ConvolvedDistributions: product_quantile, AnalyticalSolver
     using Distributions
 
@@ -641,13 +625,8 @@ end
     )
 end
 
-@testitem "Ratio quantile dispatch: analytic without Optimization.jl" begin
-    # Mirrors "Difference quantile dispatch" above: the `AnalyticalSolver`
-    # arm must resolve a zero-mean Normal/Normal pair (Cauchy) without
-    # Optimization.jl loaded and without running a Nelder-Mead solve.
-    # `==` (not `≈`) is the load-bearing check: a Nelder-Mead solve would
-    # not land on the exact bit pattern; `Cauchy`'s own `quantile` is a
-    # closed form, so this is exact regardless.
+@testitem "Ratio quantile dispatch answers a closed-form pair exactly" begin
+    # `==`, not `≈`: a search would not land on the exact bit pattern.
     using ConvolvedDistributions: ratio_quantile, AnalyticalSolver
     using Distributions
 
@@ -979,12 +958,8 @@ end
     )
 end
 
-@testitem "Compound quantile dispatch: analytic without Optimization.jl" begin
-    # Mirrors "Difference quantile dispatch" above: the `AnalyticalSolver`
-    # arm must answer a registered thinning pair with the thinned
-    # family's own `quantile`, without Optimization.jl loaded. `==` (not
-    # `≈`) is the load-bearing check: a lattice scan or a solve would
-    # not be guaranteed to land on the exact bit pattern.
+@testitem "Compound quantile dispatch answers a closed-form pair exactly" begin
+    # `==`, not `≈`: a search would not land on the exact bit pattern.
     using ConvolvedDistributions: compound_quantile, AnalyticalSolver
     using Distributions
 

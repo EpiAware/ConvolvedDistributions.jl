@@ -301,25 +301,9 @@ end
 # the `Convolved` method in `src/Convolved.jl`). The minuend
 # quantile at `p` minus the subtrahend quantile at the opposing tail
 # bounds the difference quantile on either side by a union bound,
-# trimming at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the starting
-# guess of the Nelder-Mead inversion (`quantile_initial_guess`).
+# trimming at most `2 * _CONVOLVED_TAIL` of mass.
 @noinline function _window_quantile(d::Difference, p::Real)
     return _window_quantile(d.x, p) - _window_quantile(d.y, 1 - p)
-end
-
-# Default `quantile_initial_guess`: a Normal-approximation guess from
-# `d`'s own total mean/variance, `mean(d) + std(d) * quantile(Normal(),
-# p)`. This tracks the root well for a heavy-tailed or very
-# differently-shaped/scaled pair, unlike a guess built from the
-# components' own quantiles at opposing tails, which can land far enough
-# off that Nelder-Mead's simplex barely moves from it -- most visibly
-# for a discrete `Difference` unbounded on both sides (so it falls
-# through the exact lattice quantile's boundary condition, see
-# `quantile(::_DiscreteDifference, p)`, to this guess-driven solve for
-# every interior `p`). A downstream package overrides this per type.
-function quantile_initial_guess(d::Difference, p::Real)
-    _validate_quantile_p(p)
-    return [_discrete_guess(d, mean(d) + std(d) * quantile(Normal(), p))]
 end
 
 # Integration window over Y. Both the density and CDF integrands carry the
@@ -582,22 +566,5 @@ core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Difference, p::Real)
-    _validate_quantile_p(p)
-    return difference_quantile(d, (d.x, d.y), p, d.method)
-end
-
-@doc "
-
-Compute the quantile (inverse CDF) of the difference.
-
-For a `Discrete`-typed difference, returns an exact integer lattice
-point, with `p == 0`/`p == 1` always returning the bounds exactly.
-Any other case falls through to the method above.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::_DiscreteDifference, p::Real)
-    boundary = p == 0 || p == 1
-    (boundary || isfinite(minimum(d))) && return _lattice_quantile(d, p)
-    return invoke(quantile, Tuple{Difference, Real}, d, p)
+    return _law_quantile(difference_quantile, d, (d.x, d.y), p)
 end

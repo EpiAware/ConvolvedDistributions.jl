@@ -103,7 +103,6 @@ end
 
 @testitem "FourierSolver batched evaluation, Float32, and quantile" begin
     using Distributions
-    using Optimization, OptimizationOptimJL
 
     d = convolved(Gamma(2.5, 2.0), difference(Gamma(3.0, 1.5), Gamma(3.0, 1.5)))
     xs = [-3.0, 0.0, 2.5, 5.0, 9.0, 15.0]

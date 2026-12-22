@@ -103,10 +103,9 @@ If you only ever combine an analytic pair and want the closed-form type back dir
 
 There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level.
 It needs no extra package, and `rand` on a `truncated` wrapper routes through it.
-A `Discrete`-typed `Compound` has an exact lattice `quantile`.
+A `Discrete`-typed combination has an integer `quantile`.
 Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly.
-The optional Optimization extension adds a Nelder-Mead solver, `quantile_by_optimisation`, for integer-lattice folds the exact scan cannot reach and for your own distributions.
-See the [Optimization extension](@ref extension-optimization) page.
+To invert the `cdf` of your own distribution the same way, call [`ConvolvedDistributions.cdf_bracket_quantile`](@ref).
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 

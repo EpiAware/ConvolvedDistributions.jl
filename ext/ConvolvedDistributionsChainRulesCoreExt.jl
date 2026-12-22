@@ -1,9 +1,9 @@
 module ConvolvedDistributionsChainRulesCoreExt
 
-using ConvolvedDistributions: _window_quantile, _lattice_quantile,
+using ConvolvedDistributions: _window_quantile,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_by_bracket, _mesh_points, _pair_mesh, _kinks
+    _numeric_quantile, _mesh_points, _pair_mesh, _kinks
 using ChainRulesCore: ChainRulesCore
 
 # The quadrature-window endpoint is a non-differentiable hyperparameter
@@ -16,11 +16,6 @@ using ChainRulesCore: ChainRulesCore
 # rrule/frule.
 ChainRulesCore.@non_differentiable _window_quantile(::Any, ::Any)
 
-# `_lattice_quantile` returns an `Int` lattice point via a summation
-# scan -- a step function, like `_window_quantile`, so it carries no
-# gradient either.
-ChainRulesCore.@non_differentiable _lattice_quantile(::Any, ::Any)
-
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
 ChainRulesCore.@non_differentiable _check_atoms_visible(::Any)
@@ -32,7 +27,7 @@ ChainRulesCore.@non_differentiable _check_law_methods(::Any, ::Any)
 ChainRulesCore.@non_differentiable _check_component(::Any, ::Any)
 
 # The numeric quantile is found on primal values and carries no gradient.
-ChainRulesCore.@non_differentiable _quantile_by_bracket(::Any, ::Any)
+ChainRulesCore.@non_differentiable _numeric_quantile(::Any, ::Any)
 
 # The adaptive-quadrature segment edges are a quadrature hyperparameter
 # found on primal values, so they carry no gradient.

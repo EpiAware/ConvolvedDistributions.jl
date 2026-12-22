@@ -495,26 +495,9 @@ end
 # the `Convolved` method in `src/Convolved.jl`). With both supports
 # non-negative the product of the component quantiles at the same `p`
 # bounds the product quantile on either side by a union bound, trimming
-# at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the starting guess of
-# the Nelder-Mead inversion (`quantile_initial_guess`).
+# at most `2 * _CONVOLVED_TAIL` of mass.
 @noinline function _window_quantile(d::Product, p::Real)
     return _window_quantile(d.x, p) * _window_quantile(d.y, p)
-end
-
-# Default `quantile_initial_guess`: a Normal-approximation guess from
-# `d`'s own total mean/variance, `mean(d) + std(d) * quantile(Normal(),
-# p)`, clamped above `d`'s own lower support bound when that bound is
-# finite (the common non-negative-product case, where an unclamped guess
-# can land negative in the left tail). See
-# `quantile_initial_guess(::Difference, p)` for why the mean/variance
-# form is used rather than the components' own quantiles at a shared
-# `p`. A downstream package overrides this per type.
-function quantile_initial_guess(d::Product, p::Real)
-    _validate_quantile_p(p)
-    guess = mean(d) + std(d) * quantile(Normal(), p)
-    dmin = minimum(d)
-    clamped = isfinite(dmin) ? max(guess, nextfloat(float(dmin))) : guess
-    return [_discrete_guess(d, clamped)]
 end
 
 # ---------------------------------------------------------------------------
@@ -783,22 +766,5 @@ in core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Product, p::Real)
-    _validate_quantile_p(p)
-    return product_quantile(d, (d.x, d.y), p, d.method)
-end
-
-@doc "
-
-Compute the quantile (inverse CDF) of the product.
-
-For a `Discrete`-typed product, returns an exact integer lattice
-point, with `p == 0`/`p == 1` always returning the bounds exactly.
-Any other case falls through to the method above.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::_DiscreteProduct, p::Real)
-    boundary = p == 0 || p == 1
-    (boundary || isfinite(minimum(d))) && return _lattice_quantile(d, p)
-    return invoke(quantile, Tuple{Product, Real}, d, p)
+    return _law_quantile(product_quantile, d, (d.x, d.y), p)
 end

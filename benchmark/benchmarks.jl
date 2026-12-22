@@ -7,18 +7,12 @@
 # `Difference`, `Product`, `Ratio`, and `Compound` densities and CDFs on
 # the analytic, numeric Gauss-Legendre quadrature, and exact recursion
 # backends (scalar broadcast vs the batched vector methods that share
-# quadrature nodes across evaluation points) and `quantile` via the
-# Optimization extension. Groups follow the CensoredDistributions.jl
+# quadrature nodes across evaluation points) and `quantile`. Groups follow the CensoredDistributions.jl
 # convention: `SUITE[<group>][<variant>][<operation>]`.
 
 using BenchmarkTools
 using ConvolvedDistributions
 using Distributions
-# Loading Optimization + OptimizationOptimJL activates the
-# ConvolvedDistributionsOptimizationExt extension, which provides
-# `quantile` for `Convolved`/`Difference` (see src/quantile.jl).
-using Optimization
-using OptimizationOptimJL
 
 const SUITE = BenchmarkGroup()
 

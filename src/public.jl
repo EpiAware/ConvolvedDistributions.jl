@@ -89,18 +89,7 @@ public convolve_pair, difference_pair, product_pair, ratio_pair,
 # Distributions.jl itself).
 public pgf
 
-# Shared numeric quantile (inverse-CDF) inversion: the stub lives
-# in the core package so the name is public and documented from here,
-# but the method itself is added by the ConvolvedDistributionsOptimizationExt
-# extension. Other EpiAware packages needing the same numeric inversion
-# (e.g. CensoredDistributions) reuse this instead of their own copy.
-# `quantile_initial_guess` is the paired hook for the Nelder-Mead
-# starting point: default methods live with each type in the core
-# package, so a downstream package can override the guess without
-# forking the solve itself.
-public quantile_by_optimisation, quantile_initial_guess
-
-# Quantile of a duck-typed component by bracketing and bisecting its `cdf`.
+# Quantile of any law with a `cdf`, by bracketing and bisecting it.
 public cdf_bracket_quantile
 
 # Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
