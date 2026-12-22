@@ -156,8 +156,8 @@ function _check_mixed_atom_at_zero(
     slot = _mixed_slot(
         _component_support(typeof(x)), _component_support(typeof(y))
     )
-    discrete_comp = _mixed_discrete_component(slot, x, y)
-    discrete_comp === nothing && return nothing
+    slot === nothing && return nothing
+    discrete_comp, _ = _split_mixed(slot, (x, y))
     mass_at_zero = Float64(primal(pdf_ad_safe(discrete_comp, 0)))
     mass_at_zero > 0 &&
         throw(
@@ -179,33 +179,6 @@ end
 const _DiscreteProduct = Product{
     <:Any, <:Any, <:AbstractSolverMethod, Discrete,
 }
-
-# Continuous-typed alias: matches every `Product` with no closed
-# form, both the genuinely mixed pairs (one integer-lattice discrete
-# side, construction-time guaranteed to carry no mass at 0, see
-# `_check_mixed_atom_at_zero` above) and the ordinary all-continuous
-# pairs. `_mixed_slot` (interface.jl) narrows further, by dispatch, on
-# the component types themselves; a both-continuous pair resolves to
-# `nothing` there and falls straight back to the existing quadrature
-# path.
-const _MixedableProduct = Product{
-    <:UnivariateDistribution, <:UnivariateDistribution,
-    <:AbstractSolverMethod, Continuous,
-}
-
-# `_has_mixed_fold` (interface.jl): true exactly when one of `x`/`y` is
-# integer-lattice discrete and the other is not, and both are genuine
-# `UnivariateDistribution`s (the `_MixedableProduct` alias's own bound),
-# so a duck-typed pair, which quadrature evaluates, never reports the
-# fold. `Product` always has exactly two components, so no arity guard
-# is needed.
-function _has_mixed_fold(d::Product)
-    _real_pair(d.x, d.y) || return false
-    return _mixed_slot(
-        _component_support(typeof(d.x)),
-        _component_support(typeof(d.y))
-    ) !== nothing
-end
 
 @doc "
 
@@ -561,124 +534,14 @@ function _product_lattice_cdf(d::Product, z::Real)
     return clamp(result, zero(result), one(result))
 end
 
-# ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold
-# ---------------------------------------------------------------------------
-#
-# Only reachable for a `_MixedableProduct` whose `_mixed_slot` resolves
-# to `Val(1)`/`Val(2)` (exactly one of `x`/`y` is integer-lattice
-# discrete; see `_has_mixed_fold` above). Construction has already
-# rejected any discrete factor with mass at 0
-# (`_check_mixed_atom_at_zero`), so its support lies in the positive
-# lattice `1, 2, 3, ...`. Multiplication commutes, so `Z = X Y` folds
-# the same way regardless of which slot the discrete factor sits in:
-# writing its pmf as a lattice of point masses and substituting into the
-# Mellin convolution collapses it to an exact sum over that lattice,
-#   f_Z(z) = Σ_k P(D = k) f_C(z / k) / k,
-#   F_Z(z) = Σ_k P(D = k) F_C(z / k),
-# evaluated on D's own effective window with the `k = 0` lattice point
-# excluded (`_mixed_positive_window` below) -- necessary even though
-# construction guarantees `P(D = 0) = 0`, since a `k = 0` term would
-# still divide by zero inside the summand before that zero weight could
-# cancel it. No continuous quadrature error survives: C's density/CDF is
-# evaluated pointwise, not integrated (see `is_exact`).
-
-# `_mixed_discrete_window` (Convolved.jl) as an integer lattice range,
-# with `k = 0` excluded even if `minimum(D)` itself reports `0`.
-function _mixed_positive_window(D::UnivariateDistribution)
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    return max(t0, 1), t1
-end
-
-# The change of variables `z = k * c` scales a DENSITY of the non-lattice
-# factor `C` by `1 / k`; a probability MASS is not scaled. A discrete `C`
-# off the integer lattice (typed `Continuous` by `_component_support`,
-# e.g. a `DiscreteNonParametric` on a fractional grid) contributes
-# masses, so its Jacobian is one.
-_product_scale_jacobian(::DiscreteUnivariateDistribution, k) = one(k)
-_product_scale_jacobian(::Any, k) = k
-
-function _product_mixed_pdf(::Val{1}, d::Product, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    _mixed_pdf_outside(d, z, d.y) && return zero(float(typeof(z)))
-    D = d.x
-    t0, t1 = _mixed_positive_window(D)
-    t0, t1 = _restrict_to_support(k -> _within_support(d.y, z / k), t0, t1)
-    t1 < t0 && return zero(float(typeof(z)))
-    return _lattice_sum(
-        k -> pdf_ad_safe(D, k) * pdf_ad_safe(d.y, z / k) /
-            _product_scale_jacobian(d.y, k), t0, t1
-    )
-end
-function _product_mixed_pdf(::Val{2}, d::Product, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    _mixed_pdf_outside(d, z, d.x) && return zero(float(typeof(z)))
-    D = d.y
-    t0, t1 = _mixed_positive_window(D)
-    t0, t1 = _restrict_to_support(k -> _within_support(d.x, z / k), t0, t1)
-    t1 < t0 && return zero(float(typeof(z)))
-    return _lattice_sum(
-        k -> pdf_ad_safe(D, k) * pdf_ad_safe(d.x, z / k) /
-            _product_scale_jacobian(d.x, k), t0, t1
-    )
-end
-_product_mixed_pdf(::Nothing, d::Product, z::Real) = _numeric_pdf(d, z)
-
-function _product_mixed_cdf(::Val{1}, d::Product, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(float(typeof(z)), occurrence_probability(d))
-    D = d.x
-    t0, t1 = _mixed_positive_window(D)
-    t1 < t0 && return zero(float(typeof(z)))
-    result = _lattice_sum(
-        k -> pdf_ad_safe(D, k) * cdf_ad_safe(d.y, z / k), t0, t1
-    )
-    return clamp(result, zero(result), one(result))
-end
-function _product_mixed_cdf(::Val{2}, d::Product, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(float(typeof(z)), occurrence_probability(d))
-    D = d.y
-    t0, t1 = _mixed_positive_window(D)
-    t1 < t0 && return zero(float(typeof(z)))
-    result = _lattice_sum(
-        k -> pdf_ad_safe(D, k) * cdf_ad_safe(d.x, z / k), t0, t1
-    )
-    return clamp(result, zero(result), one(result))
-end
-_product_mixed_cdf(::Nothing, d::Product, z::Real) = _numeric_cdf(d, z)
-
 # Dispatch on the `Discrete` type parameter selects the exact divisor
 # fold; `is_exact` (`src/interface.jl`) keys off the same
 # `_exact_discrete_route` predicate, so reported and executed exactness
 # cannot drift.
-_pdf_route(d::Product, z::Real) = _numeric_pdf(d, z)
+_pdf_route(d::Product, z::Real) = _mixed_pdf(_mixed_slot(d), d, z)
 _pdf_route(d::_DiscreteProduct, z::Real) = _product_lattice_pdf(d, z)
-_cdf_route(d::Product, z::Real) = _numeric_cdf(d, z)
+_cdf_route(d::Product, z::Real) = _mixed_cdf(_mixed_slot(d), d, z)
 _cdf_route(d::_DiscreteProduct, z::Real) = _product_lattice_cdf(d, z)
-
-# Mixed route: more specific than the bare `Product` method
-# above, so it wins for any `Continuous`-typed pair.
-function _pdf_route(d::_MixedableProduct, z::Real)
-    return _product_mixed_pdf(
-        _mixed_slot(
-            _component_support(typeof(d.x)),
-            _component_support(typeof(d.y))
-        ), d, z
-    )
-end
-function _cdf_route(d::_MixedableProduct, z::Real)
-    return _product_mixed_cdf(
-        _mixed_slot(
-            _component_support(typeof(d.x)),
-            _component_support(typeof(d.y))
-        ), d, z
-    )
-end
 
 # ---------------------------------------------------------------------------
 # CDF / logcdf / pdf / logpdf

@@ -1,6 +1,6 @@
 module ConvolvedDistributionsMooncakeExt
 
-using ConvolvedDistributions: _window_quantile,
+using ConvolvedDistributions: _window_quantile, _fold_range,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
@@ -34,6 +34,11 @@ using Mooncake: Mooncake
 # `@from_chainrules` lift ships in EpiAwareADTools' Mooncake extension.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_window_quantile), Any, Real,
+}
+
+# The range of a mixed fold is a pair of `Int`s, found the same way.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_fold_range), Any, Any, Any, Real,
 }
 
 # `_resolve_closed_form(components, method)` answers which quantities

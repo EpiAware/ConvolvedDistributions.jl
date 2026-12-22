@@ -61,13 +61,13 @@ import Base: minimum, maximum
 using Distributions: Distributions, UnivariateDistribution,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
     DiscreteNonParametric, UnivariateMixture,
-    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
+    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chi, Chisq,
     Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy,
     LogLogistic, LogNormal,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
-    TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
-    stdlogx, quantile, support, probs, partype, Distribution, Univariate,
-    ValueSupport
+    TDist, Uniform, Weibull, dof, location, ntrials, succprob, scale, shape,
+    meanlogx, stdlogx, quantile, support, probs, partype, Distribution,
+    Univariate, ValueSupport
 
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf
@@ -137,6 +137,9 @@ include("Product.jl")
 include("Ratio.jl")
 # The quadrature shared by the four pair operations above.
 include("quadrature.jl")
+# The exact fold of one integer-lattice component with one other component,
+# shared by the sum, the difference and the product.
+include("mixed_fold.jl")
 # Compound (Z = X_1 + ... + X_N), the random-length sum. After
 # Convolved.jl for `_window_quantile` / `_CONVOLVED_TAIL`, after Ratio.jl
 # for the `_ratio_bound` support guard, and before solver_dispatch.jl

@@ -16,29 +16,15 @@
 # lattice sum there would let a caller pass it for a continuous
 # combination and silently get the wrong answer.
 
-# Integer lattice points inside `[lo, hi]`, as primal `Int`s. The bounds
-# are window endpoints (see `_finite_window` in `src/Convolved.jl`), i.e.
-# quadrature-style hyperparameters, so they are stripped of any AD tracer
-# before rounding, exactly as `_panel_breaks` strips its breaks. `(1, 0)`
-# is the canonical empty range (any `t1 < t0` pair works; callers check
-# `t1 < t0`, not the specific values).
+# Integer lattice points inside `[lo, hi]`, as `Int`s. The bounds are where a
+# sum stops, which carries no derivative, so any AD tracer is stripped before
+# rounding. `(1, 0)` is the canonical empty range (any `t1 < t0` pair works;
+# callers check `t1 < t0`, not the specific values).
 function _lattice_range(lo, hi)
     lop = Float64(primal(lo))
     hip = Float64(primal(hi))
     (isnan(lop) || isnan(hip) || hip < lop) && return (1, 0)
     return (ceil(Int, lop), floor(Int, hip))
-end
-
-# As `_lattice_range`, but strictly above `lo` — the discrete CDF's
-# saturation cut is inclusive in the closed-form term, so the fold must
-# start one lattice point above it (`floor(lo) + 1` is `ceil(lo)` off the
-# lattice when `lo` is itself an integer and `lo + 1` on it, which is
-# what excluding the cut means).
-function _lattice_range_above(lo, hi)
-    lop = Float64(primal(lo))
-    hip = Float64(primal(hi))
-    (isnan(lop) || isnan(hip)) && return (1, 0)
-    return (floor(Int, lop) + 1, floor(Int, hip))
 end
 
 # Exact fold over the lattice points `t0:t1`, assumed non-empty (callers

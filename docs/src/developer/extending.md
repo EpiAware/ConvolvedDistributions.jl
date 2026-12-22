@@ -256,7 +256,7 @@ The second verifies each leaf you pass it, before the first density computation 
 
 ## Shared vocabulary
 
-This package owns three small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
+This package owns four small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
 They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
 
 - `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped.
@@ -270,6 +270,8 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
   Its `ccdf` is `1 - cdf`, so `ccdf(d, Inf) == 1 - p`; the survival conditional on occurrence is `1 - cdf(d, x) / p`.
   Its `quantile` follows the same convention: it inverts the defective `cdf`, so it is defined for levels up to `p` and a level above `p` is an error.
   The window code therefore asks a defective component for the level `u * p`, the quantile of the law conditional on occurrence at `u`.
+- `observed_distribution(d)` is the distribution of the quantity observed of `d`, which is `d` itself unless the type says otherwise.
+  Add a method for a type that holds several delays and is observed as their total.
 
 The built-in members follow these rules.
 The function `get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components.

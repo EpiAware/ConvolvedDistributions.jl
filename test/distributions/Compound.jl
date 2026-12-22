@@ -397,6 +397,26 @@ end
         sum(pdf(Poisson(2.0), n) * pdf(Gamma(n, 1.5), 1.0) for n in 1:60)
 end
 
+@testitem "Compound continuous route is accurate far into both tails" begin
+    using Distributions
+    counts = (Poisson(1.0), NegativeBinomial(2.0, 0.3), Binomial(6, 0.4))
+    summands = (
+        (Exponential(1.0), n -> Gamma(n, 1.0)),
+        (Gamma(0.5, 2.0), n -> Gamma(0.5n, 2.0)),
+    )
+    for N in counts, (X, power) in summands
+        mixture(f) = sum(n -> pdf(N, n) * f(power(n)), 1:1000)
+        d = compound(N, X)
+        for z in (1.0e-6, 0.5, 5.0, 60.0, 200.0)
+            @test pdf(d, z) ≈ mixture(law -> pdf(law, z))
+            @test cdf(d, z) ≈ pdf(N, 0) + mixture(law -> cdf(law, z))
+            survival = mixture(law -> ccdf(law, z))
+            @test ccdf(d, z) ≈ survival
+            @test logccdf(d, z) ≈ log(survival)
+        end
+    end
+end
+
 @testitem "Compound log methods are mutually consistent" begin
     using Distributions
 

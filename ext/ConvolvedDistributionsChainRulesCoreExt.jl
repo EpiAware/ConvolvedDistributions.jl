@@ -1,6 +1,6 @@
 module ConvolvedDistributionsChainRulesCoreExt
 
-using ConvolvedDistributions: _window_quantile,
+using ConvolvedDistributions: _window_quantile, _fold_range,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
     _numeric_quantile, _mesh_points, _end_powers, _pair_points,
@@ -17,6 +17,9 @@ using ChainRulesCore: ChainRulesCore
 # EpiAwareADTools' ChainRulesCore extension, alongside the gamma-CDF
 # rrule/frule.
 ChainRulesCore.@non_differentiable _window_quantile(::Any, ::Any)
+
+# The range of a mixed fold is a pair of `Int`s, found the same way.
+ChainRulesCore.@non_differentiable _fold_range(::Any, ::Any, ::Any, ::Any)
 
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.

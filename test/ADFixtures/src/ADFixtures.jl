@@ -27,7 +27,8 @@ using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
-    Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
+    Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
+    truncated
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -259,7 +260,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Gamma as the INTEGRATION (last) component. The numeric quadrature clamps
     # the infinite window with a quantile of the last component; a trailing
     # `Gamma` would route that quantile through `gamma_inc_inv`, which Enzyme
-    # cannot differentiate. `_finite_window` computes the endpoint on
+    # cannot differentiate. `_window_quantile` computes the endpoint on
     # AD-stripped params, so the bound is a non-differentiated constant and
     # every backend differentiates the logpdf. The differentiated parameters
     # are on the trailing Gamma so the gradient flows through the integration
@@ -317,6 +318,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         copy(obs), (Constant(obs),)
     )
+    # The difference peaks inside its support, where the integral splits.
+    _push!(
+        "Convolved Gamma+Difference(LogNormal,LogNormal) heavy logcdf",
+        (θ, x) -> begin
+            # A small rule keeps the ReverseDiff tape small.
+            method = NumericSolver(GaussLegendre(; n = 6))
+            gap = difference(
+                LogNormal(θ[2], θ[3]), LogNormal(1.0, 3.0); method
+            )
+            logcdf(convolved(Gamma(θ[1], 2.0), gap; method), x)
+        end,
+        [2.5, 1.0, 3.0], (Constant(3.0),)
+    )
     # Convolved analytic moments: mean/var are the sums of the component
     # moments, so the gradient flows through each component's closed-form
     # `mean`/`var`. The `obs` context is unused but keeps the scenario shape
@@ -366,6 +380,32 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             xs
         ),
         [1.5, 2.0], (Constant(cdf_obs),)
+    )
+    # Separate scales that are equal at the test point, where the two laws merge
+    # into one.
+    _push!(
+        "Convolved Gamma+Gamma equal separate scales logcdf",
+        (θ, xs) -> sum(
+            x -> logcdf(
+                convolved(Gamma(θ[1], θ[2]), Gamma(θ[3], θ[4])), x
+            ),
+            xs
+        ),
+        [0.8, 2.0, 1.5, 2.0], (Constant(cdf_obs),)
+    )
+    # Delays whose mean is far larger than the points, or overflows.
+    _push!(
+        "Convolved heavy tail+Uniform closed-form logccdf",
+        (θ, xs) -> begin
+            window = Uniform(0.0, 1.0)
+            delays = (
+                LogNormal(θ[1], θ[2]), LogNormal(θ[1], 5 * θ[2]),
+                Weibull(θ[3], θ[1]), Distributions.Pareto(θ[4], θ[1]),
+                Distributions.InverseGamma(θ[4], θ[1]),
+            )
+            sum(d -> sum(x -> logccdf(convolved(d, window), x), xs), delays)
+        end,
+        [1.5, 9.0, 0.05, 1.2], (Constant([3.0, 20.0, 1.0e4]),)
     )
     # The uniform-window mass of a `Convolved` delay that has no closed form,
     # at an observation of 0 and at positive ones. The delay's parameter type
@@ -735,12 +775,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.5], (Constant(obs_discrete),)
     )
-    # Difference and Product also route a fully-discrete pair to their own
-    # exact lattice fold (`_difference_lattice_pdf`/`_product_lattice_pdf`),
-    # gated behind the SAME `float(...)` guard on `_difference_window`/
-    # `_product_mass_window` that keeps the `_min2`/`_max2` union
-    # type-stable for Enzyme. Poisson-Geometric/Poisson*Poisson have no
-    # analytic pair for either family, so both land on the lattice route.
+    # A difference and a product of two counts, which have no closed form, are
+    # exact sums over one of them.
     _push!(
         "Difference Poisson-Geometric lattice",
         (θ, ks) -> sum(
@@ -783,6 +819,69 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             x -> logpdf(convolved(Poisson(θ[1]), Gamma(θ[2], 1.0)), x), xs
         ),
         [3.0, 2.0], (Constant(obs),)
+    )
+
+    # A difference folds each argument order its own way: a discrete minuend
+    # reads the other side's upper tail in the CDF.
+    _push!(
+        "Difference Poisson-Normal mixed fold",
+        (θ, xs) -> sum(xs) do x
+            d = difference(Poisson(θ[1]), Normal(θ[2], 1.0))
+            logpdf(d, x) + logcdf(d, x)
+        end,
+        [3.0, 0.5], (Constant(obs),)
+    )
+    _push!(
+        "Difference Gamma-Poisson mixed fold",
+        (θ, xs) -> sum(xs) do x
+            d = difference(Gamma(θ[1], 1.0), Poisson(θ[2]))
+            logpdf(d, x) + logcdf(d, x)
+        end,
+        [2.0, 3.0], (Constant(obs),)
+    )
+
+    # In a far tail the terms that count are not where the lattice has its mass.
+    _push!(
+        "Mixed fold survival in a far tail",
+        (θ, xs) -> sum(xs) do x
+            logccdf(convolved(Poisson(θ[1]), LogNormal(θ[2], 0.6)), x)
+        end,
+        [3.0, 0.5], (Constant([4.5, 24.9, 48.3]),)
+    )
+
+    # The point mass of a discrete subtrahend counts at the point itself.
+    _push!(
+        "Difference Poisson-DiscreteNonParametric mixed fold",
+        (θ, xs) -> sum(xs) do x
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[2], 1 - θ[2]])
+            logcdf(difference(Poisson(θ[1]), atoms), x)
+        end,
+        [3.0, 0.4], (Constant([0.5, 1.5, 3.2]),)
+    )
+
+    # Points that rounding moves off the masses.
+    _push!(
+        "Poisson+DiscreteNonParametric mixed fold on rounded masses",
+        (θ, xs) -> sum(xs) do x
+            atoms = DiscreteNonParametric([0.1, 0.3], [θ[2], 1 - θ[2]])
+            d = convolved(Poisson(θ[1]), atoms)
+            logpdf(d, x) + logcdf(d, x)
+        end,
+        [3.0, 0.4], (Constant([1.1, 2.3, 4.1]),)
+    )
+
+    # The discrete factor of a product is truncated above zero, and its
+    # parameters are fixed: Distributions.jl does not differentiate a
+    # truncated Poisson.
+    _push!(
+        "Product Poisson*Gamma mixed fold",
+        (θ, xs) -> sum(xs) do x
+            d = product(
+                truncated(Poisson(3.0), 1, 15), Gamma(θ[1], θ[2])
+            )
+            logpdf(d, x) + logcdf(d, x)
+        end,
+        [2.0, 1.0], (Constant(obs),)
     )
 
     # Finite-support discrete components (`DiscreteNonParametric`). Two
@@ -892,6 +991,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             z -> logpdf(compound(Poisson(θ[1]), Gamma(θ[2], θ[3])), z), zs
         ),
         [3.0, 2.0, 1.0], (Constant(obs),)
+    )
+    _push!(
+        "Compound Poisson∘Gamma survival in a far tail",
+        (θ, zs) -> sum(
+            z -> logccdf(compound(Poisson(θ[1]), Gamma(θ[2], θ[3])), z), zs
+        ),
+        [3.0, 2.0, 1.0], (Constant([5.0, 60.0]),)
+    )
+    _push!(
+        "Point masses+Weibull survival in a far tail",
+        (θ, zs) -> sum(zs) do z
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[1], 1 - θ[1]])
+            logccdf(convolved(atoms, Weibull(θ[2], θ[3])), z)
+        end,
+        [0.4, 1.5, 2.0], (Constant([3.0, 40.0]),)
     )
     # The thinning closed form: the gradient flows through `Poisson(λ q)`.
     _push!(

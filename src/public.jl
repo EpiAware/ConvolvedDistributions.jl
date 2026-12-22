@@ -38,7 +38,7 @@ public GaussLegendre, integrate, gl_integrate, is_default_payload
 # distribution family plugs its `partial_expectation` into.
 public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
     convolved_pdf, convolved_logpdf, convolved_quantile,
-    convolved_minimum, uniform_window_cdf, uniform_window_ccdf,
+    uniform_window_cdf, uniform_window_ccdf,
     partial_expectation, upper_partial_expectation,
     exponential_moment_transform, tilted_window_cdf,
     tilted_window_logcdf, tilted_window_ccdf, tilted_window_pdf
@@ -93,9 +93,11 @@ public pgf
 public cdf_bracket_quantile
 
 # Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
-# `get_dist_recursive`) and the probability its event ever occurs
-# (`occurrence_probability`). Wrapper packages add methods for their own types.
-public get_dist, get_dist_recursive, occurrence_probability
+# `get_dist_recursive`), the quantity observed of it (`observed_distribution`)
+# and the probability its event ever occurs (`occurrence_probability`). Wrapper
+# packages add methods for their own types.
+public get_dist, get_dist_recursive, observed_distribution,
+    occurrence_probability
 
 # The AD-safe CDF/PDF-family hooks live in EpiAwareADTools.jl, under the
 # names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,
