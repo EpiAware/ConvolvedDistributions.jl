@@ -179,6 +179,12 @@ _mix(g, d::Mixed) = _expectation(p -> g(d.family(p)), d.law, _NO_POINTS)
 _mix(g, d::Mixed, x) =
     _expectation(p -> g(d.family(p)), d.law, _family_points(d, x))
 
+struct _FamilyCDF{F, X}
+    family::F
+    x::X
+end
+(f::_FamilyCDF)(p) = Float64(primal(cdf(f.family(p), f.x)))
+
 # The parameters at which the CDF of the family at `x` passes each mesh level,
 # in increasing order. For a `Poisson` they are the quantiles of a `Gamma`.
 @noinline function _family_points(d::_MixedPoisson, x)
@@ -187,14 +193,27 @@ _mix(g, d::Mixed, x) =
     return _mesh_points(Gamma(k + 1, 1.0), Float64)
 end
 @noinline function _family_points(d::Mixed, x)
+    at = primal(x)
     lo, hi = _fourier_leaf_bounds(d.law)
-    applicable(cdf, d.family(lo), x) || return _NO_POINTS
-    below(p) = Float64(primal(cdf(d.family(p), primal(x))))
-    falls = below(lo) > below(hi)
+    applicable(cdf, d.family(lo), at) || return _NO_POINTS
+    # At the largest count the CDF is one whatever the parameter, and its mass
+    # changes where the CDF one below does.
+    cdf(d.family(lo), at) == cdf(d.family(hi), at) && (at -= 1)
+    below = _FamilyCDF(d.family, at)
+    # A count in the far tail comes from parameters past the quantiles above.
+    if isinf(maximum(d.law))
+        for _ in 1:_FAMILY_STEPS
+            abs(below(lo) - below(hi)) > 1 - _CONVOLVED_TAIL && break
+            hi += hi - lo
+        end
+    end
+    least, most = minmax(below(lo), below(hi))
+    falls = below(lo) == most
     # A law that spans many orders of magnitude is searched on the log scale.
     to, from = lo >= 0 && hi > 100 * lo ?
         (p -> log(max(p, floatmin())), exp) : (identity, identity)
     points = map(_MESH_LEVELS) do level
+        least < level < most || return NaN
         a, b = to(lo), to(hi)
         for _ in 1:_FAMILY_STEPS
             m = (a + b) / 2
@@ -202,8 +221,9 @@ end
         end
         return from((a + b) / 2)
     end
-    return issorted(points) ? points : reverse(points)
+    return falls ? reverse(points) : points
 end
+
 # Bisections for each point, which only has to place a panel.
 const _FAMILY_STEPS = 16
 

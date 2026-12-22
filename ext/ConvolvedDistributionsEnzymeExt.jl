@@ -5,6 +5,7 @@ using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
     _expectation_points, _decay_points, _family_points,
+    _primal_ratio, _primal_tail,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
     _quantile_by_bracket
@@ -82,6 +83,8 @@ EnzymeRules.inactive(::typeof(_kinks), args...) = nothing
 EnzymeRules.inactive(::typeof(_expectation_points), args...) = nothing
 EnzymeRules.inactive(::typeof(_decay_points), args...) = nothing
 EnzymeRules.inactive(::typeof(_family_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_primal_ratio), args...) = nothing
+EnzymeRules.inactive(::typeof(_primal_tail), args...) = nothing
 EnzymeRules.inactive(::typeof(_fixed), args...) = nothing
 
 # `_check_route` and `_check_strict` are the construction-time checks behind

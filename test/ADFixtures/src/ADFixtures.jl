@@ -1077,6 +1077,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.3, 5.0], (Constant([0, 2, 40]),)
     )
+    # A duck-typed law gives only its density a derivative.
+    _push!(
+        "Mixed Poisson duck-typed rough Gamma law logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(Poisson, _DuckLaw(Gamma(θ[1], θ[2]))), k), ks
+        ),
+        [0.3, 5.0], (Constant([0, 2, 40]),)
+    )
     _push!(
         "Mixed Poisson rough Weibull law logpdf",
         (θ, ks) -> sum(
