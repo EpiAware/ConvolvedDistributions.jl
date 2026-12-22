@@ -350,8 +350,8 @@ end
     using Distributions, ForwardDiff
 
     # The density has no kink at zero there, but its derivative in the shape
-    # goes as the log. The references are closed forms: one `Gamma`, and the ratio of
-    # two `Gamma`s as a `Beta`.
+    # goes as the log. The references are closed forms: one `Gamma`, and the
+    # ratio of two `Gamma`s as a `Beta`.
     n = NumericSolver()
     slope(f, a; h = 1.0e-3) = (
         8 * (f(a + h) - f(a - h)) - (f(a + 2 * h) - f(a - 2 * h))
