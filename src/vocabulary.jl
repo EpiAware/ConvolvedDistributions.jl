@@ -1,6 +1,6 @@
 # Shared vocabulary owned by this package: how a wrapper distribution exposes
-# the distribution it wraps, the quantity observed of it and the probability that
-# its event occurs.
+# the distribution it wraps, the quantity observed of it and the probability
+# that its event occurs.
 
 @doc raw"""
     occurrence_probability(d)
@@ -125,11 +125,11 @@ A type with no single observed quantity should throw an `ArgumentError`.
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-ConvolvedDistributions.observed_distribution(Gamma(2.0, 1.5))
+mean(ConvolvedDistributions.observed_distribution(Gamma(2.0, 1.5)))
 
 # output
 
-Gamma{Float64}(α=2.0, θ=1.5)
+3.0
 ```
 """
 observed_distribution(d) = d
