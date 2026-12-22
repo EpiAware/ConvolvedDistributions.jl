@@ -1477,3 +1477,50 @@ function convolved_logpdf(
     component, window = components
     return map(xi -> _uniform_window_logpdf(component, window, xi), x)
 end
+
+# ---------------------------------------------------------------------------
+# A uniform window plus two delays
+# ---------------------------------------------------------------------------
+#
+# `U + X + Y` with `U` uniform and `X` a family with a closed window form is
+# `(X + U) + Y`: one integral over `Y` of the closed form, instead of a double
+# integral or a Fourier inversion. This is the sum a day-censored record needs
+# when the event between two delays was not recorded.
+
+# The sum to evaluate and the solver to use, for a uniform and two delays:
+# regrouped as `((X, U), Y)`, or with the delays merged when they have a closed
+# form together, which leaves a window on a single delay. `nothing` for any
+# other sum.
+function _windowed_sum(components::Tuple, method::AnalyticalSolver)
+    leaves = _sum_leaves(components...)
+    grouped = _group_window(leaves, method)
+    grouped === nothing && return nothing
+    merged = _collapse_analytic_pair(leaves)
+    merged === nothing && return grouped, NumericSolver(method.solver)
+    return Convolved(merged, method), method
+end
+
+# The leaves of a sum, reading through nested sums under the same solver type.
+_sum_leaves() = ()
+_sum_leaves(c, rest...) = (c, _sum_leaves(rest...)...)
+function _sum_leaves(c::Convolved{<:Tuple, <:AnalyticalSolver}, rest...)
+    return (_sum_leaves(c.components...)..., _sum_leaves(rest...)...)
+end
+
+_group_window(::Tuple, method) = nothing
+function _group_window((a, b, c)::Tuple{Any, Any, Any}, method)
+    a isa Uniform && return _group_window(a, b, c, method)
+    b isa Uniform && return _group_window(b, a, c, method)
+    c isa Uniform && return _group_window(c, a, b, method)
+    return nothing
+end
+# A `Gamma` goes in the closed form first, because its density can diverge at
+# zero, which quadrature nodes resolve poorly.
+function _group_window(u::Uniform, x, y, method)
+    x isa UnivariateDistribution && y isa UnivariateDistribution ||
+        return nothing
+    x isa Gamma || !(y isa Gamma) || return _group_window(u, y, x, method)
+    x isa _WINDOW_FAMILIES && return Convolved((Convolved((x, u)), y), method)
+    y isa _WINDOW_FAMILIES && return Convolved((Convolved((y, u)), x), method)
+    return nothing
+end
