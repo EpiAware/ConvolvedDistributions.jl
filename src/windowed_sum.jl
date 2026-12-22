@@ -40,7 +40,7 @@ end
 Base.minimum(::_PastSupport) = -Inf
 Base.maximum(::_PastSupport) = Inf
 _past_support(p::_PairPoints{T}) where {T} = _PairPoints{T}(
-    p.c, map(_ -> T(NaN), p.r), p.cpowers, (T(Inf), T(Inf)), p.cedges, T[]
+    p.c, map(_ -> T(NaN), p.r), p.cpowers, (T(Inf), T(Inf))
 )
 _kernel(::_Shortfall, op, R::_PastSupport, t, r) = r - R.mean
 _kernel(::_Excess, op, R::_PastSupport, t, r) = R.mean - r

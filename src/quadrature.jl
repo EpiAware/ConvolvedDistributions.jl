@@ -193,20 +193,26 @@ const _SMOOTH_POWER = 8.0
 
 # At a whole number the density has no kink, but its derivative in the shape
 # goes as `u^(a - 1) log(u)`. Panels that shrink tenfold toward the end resolve
-# that, down to where the mass `u^a` is negligible.
-const _SHAPE_PANELS = 6
-function _shape_edges(d, points::_MeshPoints{T}, powers) where {T}
-    edges = T[]
-    _has_shape(d) && !isnan(points[7]) || return edges
-    ends = (T(primal(minimum(d))), T(primal(maximum(d))))
+# that, down to where the mass `u^a` is negligible. Each `a` has this many.
+const _SHAPE_PANELS = (6, 2, 1, 1)
+# These edges and the interior `kinks`, where a panel has to end.
+function _panel_stops(kinks, points::_MeshPoints{T}, ends, powers) where {T}
+    stops = T[]
+    append!(stops, kinks)
     for (s, a, side) in zip(ends, powers, (1, -1))
         a < 4.5 && isinf(_rough_power(a)) || continue
         width = side * (points[7] - s)
-        for k in 1:cld(_SHAPE_PANELS, round(Int, a))
-            push!(edges, s + side * width / 10^k)
+        for k in 1:_SHAPE_PANELS[round(Int, a)]
+            push!(stops, s + side * width / T(10)^k)
         end
     end
-    return edges
+    return stops
+end
+# The powers at the ends, with `Inf` for a whole number that is not a shape.
+function _mesh_powers(d, points)
+    powers = _end_powers(d, points)
+    _has_shape(d) && return powers
+    return map(a -> isinf(_rough_power(a)) ? oftype(a, Inf) : a, powers)
 end
 # The families whose shape is the power at an end of the support.
 _has_shape(d) = false
@@ -411,7 +417,7 @@ end
 # The mesh over the window `[lo, hi]` of `t`, on primal values. `cpts` and
 # `rpts` are the mesh points of `C` and `R`, `cends` and `rends` their support
 # ends, `cpowers` and `rpowers` the powers there, and `ckinks` and `rkinks`
-# the other places where a panel has to end.
+# their interior kinks.
 @noinline function _pair_mesh(
         op::_PairOp, z::T, lo::T, hi::T, cpts, rpts,
         cends::NTuple{2, T}, rends::NTuple{2, T}, cpowers, rpowers,
@@ -428,7 +434,9 @@ end
     # `R`'s points and ends as values of `t`, in increasing order.
     rt = _ordered(map(to_t, rmesh), up)
     rlow, rhigh = _ordered(map(to_t, rends), up)
-    kinks = _merged_points(T, ckinks, rkinks, to_t)
+    cstops = _panel_stops(ckinks, cpts, cends, cpowers)
+    rstops = _panel_stops(rkinks, rpts, rends, rpowers)
+    kinks = _merged_points(T, cstops, rstops, to_t)
 
     # An infinite end is cut past the bulk of `C`, and past where the kernel of
     # `R` levels off.
@@ -481,7 +489,7 @@ end
         s = side > 0 ? rends[1] : rends[2]
         y_end = to_r(at_low ? cends[1] : cends[2])
         ct = _ordered(map(to_r, cmesh), up)
-        rk = _merged_points(T, rkinks, ckinks, to_r)
+        rk = _merged_points(T, rstops, cstops, to_r)
         return _log_run(
             2, s, side, exponent,
             side * (to_r(from) - s), side * (to_r(to) - s),
@@ -517,24 +525,18 @@ _finite_max(a, b) = isfinite(b) ? max(a, b) : a
 # Evaluation
 # ---------------------------------------------------------------------------
 
-# The mesh points of a pair, the powers at its ends and the other places a panel
-# has to end, found once and shared by a batch of points.
+# The mesh points of a pair and the powers at its ends, found once and shared by
+# a batch of points. It holds no vector, so that strict Enzyme takes a closure
+# over it.
 struct _PairPoints{T}
     c::_MeshPoints{T}
     r::_MeshPoints{T}
     cpowers::NTuple{2, T}
     rpowers::NTuple{2, T}
-    cedges::Vector{T}
-    redges::Vector{T}
 end
 @noinline function _pair_points(C, R, ::Type{T}) where {T}
     c, r = _mesh_points(C, T), _mesh_points(R, T)
-    cpowers, rpowers = _end_powers(C, c), _end_powers(R, r)
-    return _PairPoints{T}(
-        c, r, cpowers, rpowers,
-        append!(_shape_edges(C, c, cpowers), _kinks(C)),
-        append!(_shape_edges(R, r, rpowers), _kinks(R))
-    )
+    return _PairPoints{T}(c, r, _mesh_powers(C, c), _mesh_powers(R, r))
 end
 
 # ∫ K(r(t)) f_C(t) dt over `t` in the branch `[tlo, thi]` of `C`'s support, for
@@ -569,7 +571,7 @@ function _pair_integral(
         op, P(primal(z)), P(primal(lo)), P(primal(hi)), points.c, points.r,
         (P(primal(minimum(C))), P(primal(maximum(C)))),
         (P(primal(r1)), P(primal(r2))), points.cpowers, points.rpowers,
-        points.cedges, points.redges
+        _kinks(C), _kinks(R)
     )
     mesh.high > mesh.low || return result
     mesh.cut_low && (lo = T(_fixed(mesh.low)))
