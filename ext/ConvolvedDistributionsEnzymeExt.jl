@@ -3,7 +3,7 @@ module ConvolvedDistributionsEnzymeExt
 using ConvolvedDistributions: _window_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
-    _pair_mesh, _kinks,
+    _pair_mesh, _kinks, _fixed,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
     _numeric_quantile
@@ -72,6 +72,7 @@ EnzymeRules.inactive(::typeof(_panel_breaks), args...) = nothing
 EnzymeRules.inactive(::typeof(_mesh_points), args...) = nothing
 EnzymeRules.inactive(::typeof(_pair_mesh), args...) = nothing
 EnzymeRules.inactive(::typeof(_kinks), args...) = nothing
+EnzymeRules.inactive(::typeof(_fixed), args...) = nothing
 
 # `_check_route` and `_check_strict` are the construction-time checks behind
 # the `convolved`, `difference`, `product`, `ratio` and `compound` verbs. They

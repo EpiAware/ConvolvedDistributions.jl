@@ -247,6 +247,13 @@ function gl_integrate(f::F, lo, hi, rule::_GL = _CONVOLVED_GL) where {F}
     return h * _gl_reduce(s -> f(m + h * s), _as_eltype(rule, typeof(h)))
 end
 
+# A quadrature location read out of a mesh, as a constant on every AD backend.
+# Marking the function that builds a mesh as inactive is not enough for Enzyme:
+# the shadow of the memory it returns is that memory, so a value loaded from it
+# would have itself as its derivative.
+@noinline _fixed(x::AbstractFloat) = x
+@noinline _fixed(edges::Vector{<:AbstractFloat}, i::Int) = edges[i]
+
 # Interior split points of an adaptive quadrature over `[lower, upper]`, found
 # on primal values; the Integrals.jl extension adds the method for `QuadGKJL`. A
 # fixed hyperparameter of the quadrature, so every AD backend treats it as a
