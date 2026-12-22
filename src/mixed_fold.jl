@@ -6,12 +6,11 @@
 #   f_Z(z) = Σ_k P(D = k) f_C(c) |dc/dz|,
 #   F_Z(z) = Σ_k P(D = k) P(C on the side of c where Z <= z),
 # where `c` is the value of `C` that gives `Z = z` when `D = k`. `C` is
-# evaluated pointwise and never integrated, so the only error is the tail of an
-# unbounded `D` beyond `_CONVOLVED_TAIL`.
+# evaluated pointwise and never integrated, and the sum runs until its terms no
+# longer count (`_fold_range`).
 #
 # `_mixed_slot` (interface.jl) says which component is `D`. Each operation
-# supplies `c` and, where they differ from the defaults, the side, the density
-# and the lattice.
+# supplies `c` and, where it differs from the default, what it reads there.
 
 _fold_pair(d::Convolved) = d.components
 _fold_pair(d::Union{Difference, Product}) = (d.x, d.y)
@@ -25,23 +24,95 @@ _fold_argument(::Difference, ::Val{1}, z, k) = k - z
 _fold_argument(::Difference, ::Val{2}, z, k) = z + k
 _fold_argument(::Product, ::Val, z, k) = z / k
 
-# `D - C <= z` is `C >= k - z`, so a discrete minuend reads the upper tail.
-_fold_below(::Any, ::Val, C, c) = cdf_ad_safe(C, c)
-_fold_below(::Difference, ::Val{1}, C, c) = ccdf_ad_safe(C, c)
+# The lattice position at which `C` takes the value `c`: `_fold_argument`
+# solved for `k`.
+_fold_position(::Convolved, ::Val, z, c) = z - c
+_fold_position(::Difference, ::Val{1}, z, c) = z + c
+_fold_position(::Difference, ::Val{2}, z, c) = c - z
+_fold_position(::Product, ::Val, z, c) = z / c
 
+# What each term reads from `C` at `c`. `D - C <= z` is `C >= k - z`, so a
+# discrete minuend reads the other tail, with the atom of a discrete `C` at `c`.
+_fold_value(::_Below, d, ::Val, C, c, k) = cdf_ad_safe(C, c)
+_fold_value(::_Above, d, ::Val, C, c, k) = ccdf_ad_safe(C, c)
+_fold_value(::_Below, ::Difference, ::Val{1}, C, c, k) =
+    ccdf_ad_safe(C, c) + _atom(C, c)
+_fold_value(::_Above, ::Difference, ::Val{1}, C, c, k) =
+    cdf_ad_safe(C, c) - _atom(C, c)
+_fold_value(::_Density, d, ::Val, C, c, k) = pdf_ad_safe(C, c)
 # `z = k c` scales a density by `1 / k` but not a probability mass, which is
 # what a discrete `C` off the integer lattice has.
-_fold_density(::Any, C, c, k) = pdf_ad_safe(C, c)
-_fold_density(::Product, C, c, k) = pdf_ad_safe(C, c) / k
-function _fold_density(::Product, C::DiscreteUnivariateDistribution, c, k)
+_fold_value(::_Density, ::Product, ::Val, C, c, k) = pdf_ad_safe(C, c) / k
+function _fold_value(
+        ::_Density, ::Product, ::Val, C::DiscreteUnivariateDistribution, c, k
+    )
     return pdf_ad_safe(C, c)
 end
 
-_fold_lattice(::Any, D) = _lattice_range(_mixed_discrete_window(D)...)
+_atom(C, c) = false
+_atom(C::DiscreteUnivariateDistribution, c) = pdf_ad_safe(C, c)
+
+_fold_minimum(::Any, D) = minimum(D)
 # `P(D = 0)` is zero by construction, but the `k = 0` term would divide by zero.
-function _fold_lattice(::Product, D)
+_fold_minimum(::Product, D) = max(minimum(D), 1)
+
+# The lattice points the fold sums over: those that can change the result in
+# double precision. The mass of `D` past an end bounds what is left out there,
+# so an end moves out until that mass is negligible against the largest term
+# seen. In a far tail that term is where `C`, not `D`, is near its middle.
+# It is found on primal values, so it is a constant to every AD backend.
+@noinline function _fold_range(q::_Quantity, d, slot::Val, z)
+    D, C = map(primal_distribution, _split_mixed(slot, _fold_pair(d)))
+    zp = Float64(primal(z))
+    bottom, top = _fold_minimum(d, D), maximum(D)
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    return max(t0, 1), t1
+    isfinite(bottom) && (t0 = max(t0, ceil(Int, bottom)))
+    t1 < t0 && return t0, t1
+    largest, height, lo, hi = 0.0, q isa _Density ? 0.0 : 1.0, t0, t1
+    function look(position)
+        isfinite(position) || return nothing
+        k = floor(Int, clamp(position, max(bottom, -1.0e15), min(top, 1.0e15)))
+        value = _fold_value(q, d, slot, C, _fold_argument(d, slot, zp, k), k)
+        isfinite(value) || return nothing
+        height = max(height, value)
+        largest = max(largest, pdf(D, k) * value)
+        lo, hi = min(lo, k), max(hi, k)
+        return nothing
+    end
+    foreach(p -> look(_window_quantile(D, p)), _FOLD_LEVELS)
+    for p in _FOLD_LEVELS
+        position = _fold_position(d, slot, zp, _window_quantile(C, p))
+        look(position)
+        look(position + 1)
+    end
+    negligible = eps() * largest / max(height, floatmin())
+    # A law whose tail barely falls would otherwise run on without end.
+    reach = 10 * (t1 - t0 + 1)
+    last = Int(min(top, hi + reach))
+    first = Int(max(bottom, lo - reach))
+    t1 = _first_in(t1, last, k -> !(ccdf(D, k) > negligible))
+    t0 = -_first_in(-t0, -first, k -> !(cdf(D, -k - 1) > negligible))
+    return t0, t1
+end
+
+# Levels at which `_fold_range` looks for the largest term.
+const _FOLD_LEVELS = (_CONVOLVED_TAIL, 0.01, 0.5, 0.99, 1 - _CONVOLVED_TAIL)
+
+# The first point of `a:b` at which `done`, which stays true once true. `b` if
+# there is none.
+function _first_in(a::Int, b::Int, done::F) where {F}
+    (a >= b || done(a)) && return a
+    step = 1
+    while a + step < b && !done(a + step)
+        a += step
+        step *= 2
+    end
+    b = min(a + step, b)
+    while b - a > 1
+        m = a + (b - a) ÷ 2
+        done(m) ? (b = m) : (a = m)
+    end
+    return b
 end
 
 # The effective lattice window of `D`: its support, with an unbounded end
@@ -87,20 +158,25 @@ function _restrict_to_support(inside::F, t0::Int, t1::Int) where {F}
     return lo, hi
 end
 
+function _fold(q::_Quantity, d, slot::Val, z, t0::Int, t1::Int)
+    t1 < t0 && return zero(float(typeof(z)))
+    D, C = _split_mixed(slot, _fold_pair(d))
+    return _lattice_sum(t0, t1) do k
+        pdf_ad_safe(D, k) *
+            _fold_value(q, d, slot, C, _fold_argument(d, slot, z, k), k)
+    end
+end
+
 _mixed_pdf(::Nothing, d, z::Real) = _numeric_pdf(d, z)
 function _mixed_pdf(slot::Val, d, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
-    D, C = _split_mixed(slot, _fold_pair(d))
+    _, C = _split_mixed(slot, _fold_pair(d))
     _mixed_pdf_outside(d, z, C) && return zero(float(typeof(z)))
-    t0, t1 = _fold_lattice(d, D)
+    t0, t1 = _fold_range(_Density(), d, slot, z)
     t0, t1 = _restrict_to_support(
         k -> _within_support(C, _fold_argument(d, slot, z, k)), t0, t1
     )
-    t1 < t0 && return zero(float(typeof(z)))
-    return _lattice_sum(t0, t1) do k
-        pdf_ad_safe(D, k) *
-            _fold_density(d, C, _fold_argument(d, slot, z, k), k)
-    end
+    return _fold(_Density(), d, slot, z, t0, t1)
 end
 
 _mixed_cdf(::Nothing, d, z::Real) = _numeric_cdf(d, z)
@@ -109,12 +185,18 @@ function _mixed_cdf(slot::Val, d, z::Real)
     z < minimum(d) && return zero(float(typeof(z)))
     z >= maximum(d) &&
         return _occ_as(float(typeof(z)), occurrence_probability(d))
-    D, C = _split_mixed(slot, _fold_pair(d))
-    t0, t1 = _fold_lattice(d, D)
-    t1 < t0 && return zero(float(typeof(z)))
-    result = _lattice_sum(t0, t1) do k
-        pdf_ad_safe(D, k) *
-            _fold_below(d, slot, C, _fold_argument(d, slot, z, k))
-    end
-    return clamp(result, zero(result), one(result))
+    p = _fold(_Below(), d, slot, z, _fold_range(_Below(), d, slot, z)...)
+    return clamp(p, zero(p), one(p))
 end
+
+# The survival has a sum of its own, as `1 - cdf` loses a small one.
+_mixed_ccdf(::Nothing, d, z::Real) = _numeric_ccdf(d, z)
+function _mixed_ccdf(slot::Val, d, z::Real)
+    isnan(z) && return convert(float(typeof(z)), NaN)
+    z < minimum(d) && return one(float(typeof(z)))
+    z >= maximum(d) && return zero(float(typeof(z)))
+    p = _fold(_Above(), d, slot, z, _fold_range(_Above(), d, slot, z)...)
+    return clamp(p, zero(p), one(p))
+end
+
+_survives(::Val, d) = isone(occurrence_probability(d))
