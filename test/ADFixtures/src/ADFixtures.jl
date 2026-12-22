@@ -168,6 +168,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
     end
 
+    # Both densities are rough at zero, so the quadrature runs on the log
+    # distance from each end of its window and closes it with component masses.
+    _push!(
+        "Convolved Gamma+Weibull rough ends numerical",
+        (θ, x) -> begin
+            d = convolved(
+                Gamma(θ[1], θ[2]), Weibull(θ[3], θ[4]);
+                method = NumericSolver()
+            )
+            cdf(d, x) + pdf(d, x) + logccdf(d, 40x)
+        end,
+        [0.4, 1.0, 0.7, 2.0], (Constant(1.5),)
+    )
+
+    # The survival of each operation, integrated directly in the upper tail.
+    _push!(
+        "Difference, Product and Ratio numerical logccdf",
+        (θ, x) -> begin
+            a, b = Gamma(θ[1], θ[2]), Gamma(θ[3], θ[4])
+            m = NumericSolver()
+            logccdf(difference(a, b; method = m), x) +
+                logccdf(product(a, b; method = m), x) +
+                logccdf(ratio(a, b; method = m), x)
+        end,
+        [0.6, 1.0, 1.4, 0.5], (Constant(20.0),)
+    )
+
     # Convolved (sum of independent delays). The analytic Normal+Normal pair
     # differentiates through `Distributions.convolve`; the Gamma+LogNormal pair
     # has no analytic convolution and exercises the AD-safe numeric quadrature

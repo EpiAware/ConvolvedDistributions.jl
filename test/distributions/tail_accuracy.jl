@@ -69,6 +69,31 @@ end
         @test logccdf(analytic, x) ≈ reference rtol = 1.0e-9
         @test logccdf(numeric, x) ≈ reference rtol = 1.0e-9
         @test ccdf(analytic, x) ≈ exp(reference) rtol = 1.0e-9
+        # Close to one the log CDF comes from the survival.
+        @test logcdf(analytic, x) ≈ log1p(-exp(reference)) rtol = 1.0e-9
+        @test logcdf(numeric, x) ≈ log1p(-exp(reference)) rtol = 1.0e-9
+        # `truncated` takes its normaliser from `logcdf`.
+        t = truncated(analytic; lower = x)
+        @test logpdf(t, x + 1) ≈
+            logpdf(analytic, x + 1) - reference rtol = 1.0e-6
+    end
+end
+
+@testitem "Truncation far in the tail keeps every window family finite" begin
+    using Distributions
+
+    for component in (
+            Gamma(2.0, 1.0), LogNormal(0.0, 0.5), Weibull(1.5, 1.0),
+            Exponential(1.0), Normal(0.0, 1.0), LogLogistic(4.0, 1.0),
+            Gamma(0.5, 1.0),
+        )
+        d = convolved(component, Uniform(0.0, 1.0))
+        for q in (1.0e-3, 1.0e-10, 1.0e-20)
+            lower = cquantile(component, q) + 1.0
+            t = truncated(d; lower = lower)
+            x = lower + 0.5
+            @test logpdf(t, x) ≈ logpdf(d, x) - logccdf(d, lower) rtol = 1.0e-6
+        end
     end
 end
 

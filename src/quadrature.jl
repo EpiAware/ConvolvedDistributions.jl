@@ -12,8 +12,8 @@
 #   nor a point far in the tail falls between the nodes, and the answer does
 #   not depend on the order of the components.
 # - Next to an end where a density diverges or has a kink (a `Gamma` or `Weibull`
-#   shape that is not a whole number), the integral runs over the log distance from that end, where a power
-#   law is a smooth exponential.
+#   shape that is not a whole number), the integral runs over the log distance
+#   from that end, where a power law is a smooth exponential.
 # - The part of `C` cut off the window is added back as its mass times `K` at
 #   the cut.
 #
@@ -121,8 +121,11 @@ function _combined(::_Quotient, c, c_opposite, r::T) where {T}
 end
 
 # In the bulk the outermost levels hold too little mass to need panels.
-_drop_tails(x::NTuple{N, T}, bulk::Bool) where {N, T} =
-    bulk ? ntuple(i -> 2 < i < N - 1 ? x[i] : T(NaN), Val(N)) : x
+function _drop_tails(x::_MeshPoints{T}, bulk::Bool) where {T}
+    bulk || return x
+    n = length(x)
+    return ntuple(i -> 2 < i < n - 1 ? x[i] : T(NaN), Val(length(_MESH_LEVELS)))
+end
 
 # The exponent `a` of the mass `u^a` within a distance `u` of a support end
 # where that power law is not smooth, and `Inf` where linear panels do. The
@@ -208,10 +211,10 @@ const _LOG_CUT_ERROR = 1.0e-12
 # The end of the longest panel from `p`, at most `q`, that the mesh points `x`
 # allow. A panel may cover `_GAPS_PER_PANEL` of the narrowest gap between points
 # that it overlaps, and more of it the further it is outside the points.
-function _panel_end(x::NTuple{N, T}, p::T, q::T) where {N, T}
+function _panel_end(x::_MeshPoints{T}, p::T, q::T) where {T}
     k = T(_GAPS_PER_PANEL)
     first_x = last_x = first_gap = last_gap = T(NaN)
-    @inbounds for i in 1:(N - 1)
+    @inbounds for i in 1:(length(x) - 1)
         a, b = x[i], x[i + 1]
         (isfinite(a) && isfinite(b) && b > a) || continue
         if isnan(first_x)
@@ -237,7 +240,7 @@ function _between(x, y)
     y1, y2 = _finite_ends(y)
     return x2 < y1 ? (x2, y1) : y2 < x1 ? (y2, x1) : (oftype(x1, Inf), x1)
 end
-function _finite_ends(x::NTuple{N, T}) where {N, T}
+function _finite_ends(x::_MeshPoints{T}) where {T}
     lo, hi = T(NaN), T(NaN)
     for v in x
         isfinite(v) || continue
@@ -283,7 +286,7 @@ function _edges(x, y, kinks, lo::T, hi::T, cap = T(Inf)) where {T}
 end
 
 # Mesh points on the log distance from `s`, those on its far side dropped.
-function _log_points(x::NTuple{N, T}, s, side) where {N, T}
+function _log_points(x::_MeshPoints{T}, s, side) where {T}
     return map(x) do v
         u = side * (v - T(s))
         u > 0 ? log(u) : T(NaN)
@@ -371,7 +374,8 @@ end
     # with that end, also how close its own bulk does.
     function scale(own, other, other_end, s, side)
         near = _nearest(s, side, other, other_end)
-        return bulk ? near : min(near, _nearest(s, side, (), own[side > 0 ? 6 : 8]))
+        quartile = own[side > 0 ? 6 : 8]
+        return bulk ? near : min(near, _nearest(s, side, (), quartile))
     end
     function log_run(anchor, exponent, from, to, at_low)
         anchor == 0 && return none
@@ -439,9 +443,7 @@ function _pair_integral(
         q::Q, op::O, quad::F, C, R, z, tlo, thi, points::_PairPoints{P}
     ) where {Q <: _Quantity, O <: _PairOp, F, P}
     r1, r2 = minimum(R), maximum(R)
-    T = float(
-        promote_type(typeof(z), typeof(tlo), typeof(thi), typeof(r1), typeof(r2), P)
-    )
+    T = float(promote_type(map(typeof, (z, tlo, thi, r1, r2))..., P))
     a, b = T(tlo), T(thi)
     up = _increasing(op, primal(z))
     t1, t2 = _ordered((T(_inverse(op, z, r1)), T(_inverse(op, z, r2))), up)
@@ -455,10 +457,10 @@ function _pair_integral(
     result = zero(T)
     k_low, k_high = _saturated(q, R, !up), _saturated(q, R, up)
     if primal(t1) > primal(a) && !iszero(k_low)
-        result += k_low * (_mass_below(C, _min2(b, t1)) - _mass_below(C, a))
+        result += k_low * _mass_between(C, 1, a, _min2(b, t1))
     end
     if primal(t2) < primal(b) && !iszero(k_high)
-        result += k_high * (_mass_above(C, _max2(a, t2)) - _mass_above(C, b))
+        result += k_high * _mass_between(C, -1, b, _max2(a, t2))
     end
     primal(hi) > primal(lo) || return result
 
@@ -478,13 +480,12 @@ function _pair_integral(
             q, op, quad, C, R, z, run, from, two ? T(mesh.mid) : to
         )
     end
-    mesh.cut_low && (result += _at(q, op, R, z, lo) * _mass_below(C, lo))
+    mesh.cut_low && (result += _at(q, op, R, z, lo) * cdf_ad_safe(C, lo))
     mesh.cut_high && (result += _at(q, op, R, z, hi) * _mass_above(C, hi))
     return result
 end
 
 _at(q, op, R, z, t) = _kernel(q, op, R, t, _partner(op, z, t))
-_mass_below(d, t) = cdf_ad_safe(d, t)
 
 # The integrand of a run in its own coordinate `v`.
 struct _RunIntegrand{Q, O, DC, DR, Z, T}
@@ -497,8 +498,10 @@ struct _RunIntegrand{Q, O, DC, DR, Z, T}
     anchor::Int
     side::Int
 end
-@inline function (f::_RunIntegrand{Q, O, DC, DR, Z, T})(v) where {Q, O, DC, DR, Z, T}
-    t, r, slope = _locate(f.op, f.z, f.s, f.anchor, f.side, T(v))
+@inline function (f::_RunIntegrand)(v)
+    t, r, slope = _locate(
+        f.op, f.z, f.s, f.anchor, f.side, convert(typeof(f.s), v)
+    )
     return _kernel(f.q, f.op, f.R, t, r) * pdf_ad_safe(f.C, t) * slope
 end
 
@@ -530,11 +533,18 @@ function _run_integral(
     return acc + _mass_between(R, side, r0, r) * _density_weight(op, t) * other
 end
 
-# Mass between a point at or by the lower (`side > 0`) or upper support end and
-# `t` further in.
+# Mass between `near`, by the lower (`side > 0`) or upper end of the support,
+# and `t` further in. At the end itself there is none, and it is not evaluated:
+# the derivative of a rough CDF there is `NaN` on a reverse-mode backend.
 function _mass_between(d, side, near, t)
-    return side > 0 ? _mass_below(d, t) - _mass_below(d, near) :
-        _mass_above(d, t) - _mass_above(d, near)
+    if side > 0
+        mass = cdf_ad_safe(d, t)
+        return primal(near) > primal(minimum(d)) ?
+            mass - cdf_ad_safe(d, near) : mass
+    end
+    mass = _mass_above(d, t)
+    return primal(near) < primal(maximum(d)) ?
+        mass - _mass_above(d, near) : mass
 end
 
 _run_end(d, side) = side > 0 ? minimum(d) : maximum(d)
@@ -569,7 +579,8 @@ _pair(d::Ratio) = (_Quotient(), d.y, d.x)
 struct _PanelRule{S}
     solver::S
 end
-(rule::_PanelRule{Nothing})(g::G, a, b) where {G} = gl_integrate(g, a, b, _PANEL_GL)
+(::_PanelRule{Nothing})(g::G, a, b) where {G} =
+    gl_integrate(g, a, b, _PANEL_GL)
 (rule::_PanelRule)(g::G, a, b) where {G} = integrate(rule.solver, g, a, b)
 _panel_rule(solver) = _PanelRule(solver)
 _panel_rule(::GaussLegendre{_DEFAULT_NODES}) = _PanelRule(nothing)
@@ -577,7 +588,8 @@ _panel_rule(::GaussLegendre{_DEFAULT_NODES}) = _PanelRule(nothing)
 # The mesh points of a law's pair, for a point of type `Z`.
 function _law_points(d, ::Type{Z}) where {Z}
     _, C, R = _pair(d)
-    return _pair_points(C, R, _small_float(float(promote_type(Z, safe_partype(d)))))
+    T = _small_float(float(promote_type(Z, safe_partype(d))))
+    return _pair_points(C, R, T)
 end
 
 function _law_integral(q::_Quantity, d, z, points)
@@ -593,7 +605,9 @@ function _law_integral(q::_Quantity, d::Ratio, z, points)
     lo, hi = minimum(C), maximum(C)
     result = zero(_quad_float(typeof(z)))
     if hi > 0
-        result += _pair_integral(q, op, quad, C, R, z, _max2(lo, zero(lo)), hi, points)
+        result += _pair_integral(
+            q, op, quad, C, R, z, _max2(lo, zero(lo)), hi, points
+        )
     end
     if lo < 0
         result += _pair_integral(
@@ -630,11 +644,10 @@ function _numeric_pdf(d, z::Real, points = _law_points(d, typeof(z)))
 end
 
 function _numeric_cdf(d, z::Real, points = _law_points(d, typeof(z)))
-    T = _quad_float(typeof(z))
-    isnan(z) && return _narrow(_quad_eltype(d, z), T(NaN))
-    z <= minimum(d) && return _narrow(_quad_eltype(d, z), zero(T))
-    z >= maximum(d) &&
-        return _narrow(_quad_eltype(d, z), _occ_as(T, occurrence_probability(d)))
+    T, S = _quad_float(typeof(z)), _quad_eltype(d, z)
+    isnan(z) && return _narrow(S, T(NaN))
+    z <= minimum(d) && return _narrow(S, zero(T))
+    z >= maximum(d) && return _narrow(S, _occ_as(T, occurrence_probability(d)))
     p = _complemented(_Below(), _survives(d), d, z, points)
     return _narrow(_quad_eltype(d, z), clamp(p, zero(p), one(p)))
 end

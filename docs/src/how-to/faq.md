@@ -129,10 +129,8 @@ The same holds for [`difference`](@ref), [`product`](@ref), and [`ratio`](@ref),
 ## Do batched and scalar log densities agree?
 
 Yes, to machine precision.
-Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates every point over the same window the scalar path picks.
-The composite quadrature grid shares its panel nodes and integration-component density across the batch, with small per-point end corrections.
-That sharing is what makes the batched path cheap.
-The widest measured batched-vs-scalar `logpdf` gap is below `4e-15`, for batches spanning 16-fold up to a thousand-fold point ranges and including heavy-tailed integration components.
+Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates each point as the scalar method does.
+The batch is cheaper because the components' quantiles, which place the quadrature panels, are found once.
 
 ## [How do I convolve a numeric timeseries?](@id faq-timeseries)
 

@@ -194,7 +194,7 @@ cdf_numeric = cdf(dn, 2.0)
 
 # output
 
-0.6726395669907115
+0.6726395769907114
 ```
 
 # See also
@@ -495,8 +495,8 @@ const _CONVOLVED_TAIL = 1.0e-8
 end
 
 # The primal law of a component, or the component itself when it names no
-# parameters to rebuild from: a duck type is refused with an `ArgumentError`, and
-# a `Distribution` with no `params` method fails inside `Distributions.params`.
+# parameters to rebuild from: a duck type is refused with an `ArgumentError`,
+# and a `Distribution` with no `params` fails inside `Distributions.params`.
 function _primal_law(comp)
     return try
         primal_distribution(comp)
@@ -802,11 +802,8 @@ end
 function _pdf_route(d::_DiscreteConvolved, x::AbstractVector{<:Real})
     return map(xi -> _convolved_lattice_pdf(d, xi), x)
 end
-# An all-continuous pair (`_mixed_slot === nothing`) keeps the shared
-# composite-panel batch (`_convolved_numeric_pdf_batched`) rather than
-# falling back to a per-point loop -- only a genuinely mixed pair pays
-# the per-point lattice-sum cost, mirroring `_DiscreteConvolved`'s own
-# per-point vector route above.
+# An all-continuous pair (`_mixed_slot === nothing`) keeps the quadrature
+# batch; a mixed pair is summed over the lattice point by point.
 function _pdf_route(d::_MixedableConvolved, x::AbstractVector{<:Real})
     slot = _mixed_slot(
         _component_support(typeof(d.components[1])),
@@ -858,8 +855,9 @@ _convolution_cdf(d::Convolved, x::Real) = _cdf_route(d, x)
 _convolution_pdf(d, x::Real) = pdf(d, x)
 _convolution_pdf(d::Convolved, x::Real) = _pdf_route(d, x)
 
-# Per-point window of the lattice fold: the integration component's support intersected with the range
-# where `x - t` lands in the support of `rest`, then clamped finite.
+# Per-point window of the lattice fold: the integration component's support
+# intersected with the range where `x - t` lands in the support of `rest`, then
+# clamped finite.
 # Returns a degenerate `(lower, lower)` window when it is empty.
 function _pdf_point_window(last_comp, rest, x::Real)
     T = _point_window_float(last_comp, rest, x)
@@ -1221,16 +1219,10 @@ end
 @doc "
 
 Compute the CDF for a vector of evaluation points, analytically where
-[`convolved_cdf`](@ref) has an exact route, otherwise in one batched
-composite-quadrature pass.
+[`convolved_cdf`](@ref) has an exact route, otherwise by quadrature.
 
-Each numeric point is integrated over the same window the scalar path
-picks, on a shared panel grid whose nodes and integration-component
-density are evaluated once and reused across points, plus small
-per-point end-correction integrals. Batched and scalar numeric results
-therefore agree to well within ~1e-8 (typically near machine precision)
-for batches spanning up to ~40x point ranges; extreme spans (100x and
-beyond) stay within ~1e-6. See the FAQ.
+Each numeric point is integrated as in the scalar method. The components'
+quantiles, which place the quadrature panels, are found once for the batch.
 
 See also: [`cdf`](@ref)
 "
@@ -1277,14 +1269,8 @@ end
 @doc "
 
 Compute log densities for a vector of points, analytically where
-[`convolved_logpdf`](@ref) has an exact route, otherwise as the log of
-the batched PDF solve.
-
-Each numeric point is integrated over the same window the scalar path
-picks (shared composite panels plus per-point end corrections), so
-batched and scalar numeric log densities agree to well within ~1e-8
-even for wide batches (typically near machine precision; extreme
-100x-plus point spans stay within ~1e-6).
+[`convolved_logpdf`](@ref) has an exact route, otherwise as the log of the
+batched [`pdf`](@ref).
 
 See also: [`logpdf`](@ref), [`pdf`](@ref)
 "
@@ -1292,7 +1278,7 @@ function logpdf(d::Convolved, x::AbstractVector{<:Real})
     return convolved_logpdf(d, d.components, x, d.method)
 end
 
-# Batched numeric logpdf: log of the shared composite-quadrature pdf
+# Batched numeric logpdf: log of the numeric pdf
 # batch (or, for a discrete-typed `d`, the exact lattice pmf batch via
 # `_pdf_route`), promoted with its result type since
 # `eltype(d)` misses AD tracers on the component parameters. Also

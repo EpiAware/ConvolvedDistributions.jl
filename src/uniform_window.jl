@@ -1104,9 +1104,8 @@ function uniform_window_ccdf(
     return out
 end
 
-# Log CDF: the log of the same closed form `convolved_cdf` returns, so
-# `logcdf` and `log(cdf)` are the same number rather than two
-# algorithms' answers. Without this method the generic
+# Log CDF: the log of the same closed form `convolved_cdf` returns, or of the
+# survival's close to one. Without this method the generic
 # `AnalyticalSolver` arm falls through to `log` of the numeric
 # quadrature (solver_dispatch.jl), which is accurate only to the
 # quadrature's own error and diverges from the closed-form `cdf` the
@@ -1145,14 +1144,22 @@ function _uw_logcdf(
     return convert(T, min(out, zero(out)))::T
 end
 
+# Close to one, the log CDF is read from the survival, whose digits rounding
+# towards one would lose.
+function _log_near_one(l, d, components, x, m)
+    primal(l) > log(_NEAR_ONE) || return l
+    return log1p(-convolved_ccdf(d, components, x, m))
+end
+
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{_WINDOW_FAMILIES, Uniform}, x::Real,
-        ::AnalyticalSolver
+        m::AnalyticalSolver
     )
     component, window = components
     base = _uniform_window_base(component)
-    return _uw_logcdf(base, window, x, partial_expectation(base))
+    l = _uw_logcdf(base, window, x, partial_expectation(base))
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(
@@ -1166,12 +1173,13 @@ end
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{Uniform, Uniform}, x::Real,
-        ::AnalyticalSolver
+        m::AnalyticalSolver
     )
     component, window = components
-    return _uw_log_prob(
+    l = _uw_log_prob(
         uniform_window_cdf(component, window, x, partial_expectation(component))
     )
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(
@@ -1183,7 +1191,8 @@ function convolved_logcdf(
     if _window_needs_numeric(comp)
         return convolved_logcdf(d, components, x, NumericSolver(m.solver))
     end
-    return _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
+    l = _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(

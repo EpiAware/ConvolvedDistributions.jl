@@ -76,10 +76,7 @@ and the CDF integrates `X`'s CDF against `Y`'s density:
 F_Z(z) = \\int F_X(z / y)\\, f_Y(y)\\, \\mathrm{d}y ,
 ```
 
-evaluated numerically in the equivalent survival form
-``F_Y(u) - \\int \\bar{F}_X(z / y) f_Y(y)\\,\\mathrm{d}y`` so the
-integrand stays bounded when `Y`'s density diverges at zero
-(Gamma or Weibull shape below one).
+evaluated over ``\\log y``.
 
 For a `LogNormal`-`LogNormal` pair the closed form
 ``\\mathrm{LogNormal}(\\mu_X + \\mu_Y, \\sqrt{\\sigma_X^2 + \\sigma_Y^2})``

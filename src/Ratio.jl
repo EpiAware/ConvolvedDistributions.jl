@@ -41,20 +41,8 @@ F_Z(z) = \\int_{y > 0} F_X(z y)\\, f_Y(y)\\, \\mathrm{d}y +
          \\int_{y < 0} \\bar{F}_X(z y)\\, f_Y(y)\\, \\mathrm{d}y .
 ```
 
-Unlike [`Product`](@ref)'s Mellin form, there is no `1/y` factor: the
-`|y|` weight suppresses mass near `y = 0` instead of amplifying it, so
-the density stays bounded even when `Y`'s own density diverges there
-(`Gamma`/`Weibull` shape below one). The `y`-integration splits at zero
-because `|y|` has a kink there and the map `y \\mapsto z y` flips
-orientation across it. The density window is intersected with the
-*effective* (quantile-clamped) support of `X`, since the integrand's
-mass sits near `y \\approx (\\text{mass of } X) / z` and shrinks like
-`1/z` as `z` grows — a window tied only to `Y`'s own mass would miss it
-in the tails. The CDF uses a saturated constant plus a transition
-integral (as [`Convolved`](@ref) does), with a control variate anchored
-at the window endpoint nearest zero; this is exact algebra, applied
-unconditionally, and is what keeps the CDF accurate when `Y`'s density
-diverges at zero and `F_X(0) > 0`.
+The integral splits at zero, where `|y|` has a kink and the map
+`y \\mapsto z y` changes direction.
 
 Three pairs have closed forms: `Normal(0, \\sigma_X)` /
 `Normal(0, \\sigma_Y)` gives `Cauchy(0, \\sigma_X / \\sigma_Y)` (zero

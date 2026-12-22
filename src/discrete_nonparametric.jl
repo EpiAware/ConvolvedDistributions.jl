@@ -231,7 +231,7 @@ sampler(d::_AtomMixture) = d
 function _kinks(d::_AtomMixture)
     return Float64[
         primal(d.mu[i]) + primal(d.sigma[i]) * e
-        for i in eachindex(d.mu) for e in _edge_points(d.base)
+            for i in eachindex(d.mu) for e in _edge_points(d.base)
     ]
 end
 
