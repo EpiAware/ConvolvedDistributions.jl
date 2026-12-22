@@ -207,10 +207,20 @@ function _convolved_analytic_arm(
         F, G,
     }
     length(components) == 1 && return direct(components[1], x)
+    terms = _sum_terms(components...)
+    if length(terms) > length(components)
+        return generic(Convolved(terms, method), terms, x, method)
+    end
     reduced = _collapse_analytic_pair(components)
     if reduced === nothing
-        if generic !== convolved_quantile && _should_auto_fourier(d, method)
-            return generic(d, components, x, _auto_fourier_solver(d))
+        generic === convolved_quantile &&
+            return generic(d, components, x, NumericSolver(method.solver))
+        windowed = _windowed_sum(components, method)
+        windowed === nothing || return generic(
+            windowed, windowed.components, x, windowed.method
+        )
+        if _should_auto_fourier(d, method, first(_quantity(generic)))
+            return _auto_fourier(generic, d, components, x, method)
         end
         return generic(d, components, x, NumericSolver(method.solver))
     end
@@ -814,8 +824,9 @@ function _difference_analytic_arm(
     }
     resolved = difference_pair(components[1], components[2])
     if resolved === nothing
-        if generic !== difference_quantile && _should_auto_fourier(d, method)
-            return generic(d, components, x, _auto_fourier_solver(d))
+        if generic !== difference_quantile &&
+                _should_auto_fourier(d, method, first(_quantity(generic)))
+            return _auto_fourier(generic, d, components, x, method)
         end
         return generic(d, components, x, NumericSolver(method.solver))
     end

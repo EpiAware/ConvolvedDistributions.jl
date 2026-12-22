@@ -4,7 +4,8 @@ using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
-    _check_component, _quantile_by_bracket, _mesh_points, _pair_mesh,
+    _check_component, _quantile_by_bracket, _mesh_points, _end_powers,
+    _pair_points, _pair_mesh,
     _kinks, _fixed
 using Mooncake: Mooncake
 
@@ -108,7 +109,14 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_mesh_points), Any, Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_pair_mesh), Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,
+    typeof(_end_powers), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_pair_points), Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_pair_mesh), Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,
+    Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_kinks), Any,

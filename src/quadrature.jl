@@ -98,7 +98,15 @@ const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
 # cannot be bounded gives points that constrain no panel.
 @noinline function _mesh_points(comp, ::Type{T}) where {T}
     _bounds_quantiles(comp) || return map(_ -> T(NaN), _MESH_LEVELS)
-    return map(p -> T(_window_quantile(comp, p)), _MESH_LEVELS)
+    # A loop has one call to infer where a `map` over the tuple has thirteen.
+    # Inside a broadcast over a tuple that inference is not cached, and a
+    # nested sum repeats it at every depth.
+    points = map(_ -> T(NaN), _MESH_LEVELS)
+    for i in eachindex(points)
+        x = T(_window_quantile(comp, _MESH_LEVELS[i]))
+        points = Base.setindex(points, x, i)
+    end
+    return points
 end
 
 _bounds_quantiles(comp) = _has_own_quantile(comp, 0.5) ||
@@ -128,27 +136,55 @@ function _drop_tails(x::_MeshPoints{T}, bulk::Bool) where {T}
     return ntuple(inner, Val(length(_MESH_LEVELS)))
 end
 
-# The exponent `a` of the mass `u^a` within a distance `u` of a support end
-# where that power law is not smooth, and `Inf` where linear panels do. The
-# density `u^(a - 1)` diverges for `a < 1` and has a kink for any other `a` that
-# is not an integer, until `a` is large enough for the kink to be negligible. It
-# is read from the quantiles by the end, so it needs no density there.
-_low_exponent(points, s) = _rough_exponent(points, s, 1)
-_high_exponent(points, s) = _rough_exponent(reverse(points), s, -1)
-function _rough_exponent(points, s::T, side) where {T}
+# The power `a` of the mass `u^a` within a distance `u` of the lower and of the
+# upper end of a component's support, `Inf` at an infinite end. It is read from
+# the quantiles by the end, so it needs no density there. The mesh points of a
+# combination are only near its quantiles, so its powers come from its parts.
+_end_powers(comp, points) = (
+    _end_power(points, primal(minimum(comp)), 1),
+    _end_power(reverse(points), primal(maximum(comp)), -1),
+)
+function _end_power(points::_MeshPoints{T}, s, side) where {T}
     isfinite(s) && !isnan(first(points)) || return T(Inf)
     # Next to an end away from zero the innermost quantiles can round to it.
     for i in 2:5
-        near, far = side * (points[i] - s), side * (points[i + 1] - s)
-        near > 1.0e4 * eps(abs(s)) || continue
-        a = T(log(_MESH_LEVELS[i + 1] / _MESH_LEVELS[i])) / log(far / near)
-        smooth = a > _SMOOTH_EXPONENT ||
-            abs(a - max(round(a), 1)) < T(0.01) * a
-        return smooth ? T(Inf) : a
+        near, far = side * (points[i] - T(s)), side * (points[i + 1] - T(s))
+        near > 1.0e4 * eps(T(abs(s))) || continue
+        return T(log(_MESH_LEVELS[i + 1] / _MESH_LEVELS[i])) / log(far / near)
     end
     return T(0.5)
 end
-const _SMOOTH_EXPONENT = 8.0
+_part_powers(comp, ::_MeshPoints{T}) where {T} =
+    _end_powers(comp, _mesh_points(comp, T))
+function _end_powers(d::Convolved, points)
+    powers = map(c -> _part_powers(c, points), d.components)
+    return sum(first, powers), sum(last, powers)
+end
+function _end_powers(d::Difference, points)
+    x, y = _part_powers(d.x, points), _part_powers(d.y, points)
+    return x[1] + y[2], x[2] + y[1]
+end
+# By zero a product has the smaller power of the two, and a ratio that of its
+# numerator.
+function _end_powers(d::Product, points)
+    x, y = _part_powers(d.x, points), _part_powers(d.y, points)
+    return iszero(primal(minimum(d))) ? min(x[1], y[1]) : x[1] + y[1],
+        x[2] + y[2]
+end
+function _end_powers(d::Ratio, points)
+    x, y = _part_powers(d.x, points), _part_powers(d.y, points)
+    return iszero(primal(minimum(d))) ? x[1] : x[1] + y[2], x[2] + y[1]
+end
+
+# The power at an end where linear panels do not resolve the density, and `Inf`
+# where they do. The density `u^(a - 1)` diverges for `a < 1` and has a kink for
+# any other `a` that is not an integer, until `a` is large enough for the kink
+# to be negligible.
+function _rough_power(a)
+    smooth = a > _SMOOTH_POWER || abs(a - max(round(a), 1)) < 0.01 * a
+    return smooth ? oftype(a, Inf) : a
+end
+const _SMOOTH_POWER = 8.0
 
 # Where the density of a component has a kink inside its support, on primal
 # values. A sum has one where a support end of every part adds up, as in the
@@ -339,10 +375,12 @@ end
 
 # The mesh over the window `[lo, hi]` of `t`, on primal values. `cpts` and
 # `rpts` are the mesh points of `C` and `R`, `cends` and `rends` their support
-# ends, `ckinks` and `rkinks` their interior kinks.
+# ends, `cpowers` and `rpowers` the powers there, and `ckinks` and `rkinks` their
+# interior kinks.
 @noinline function _pair_mesh(
         op::_PairOp, z::T, lo::T, hi::T, cpts, rpts,
-        cends::NTuple{2, T}, rends::NTuple{2, T}, ckinks, rkinks
+        cends::NTuple{2, T}, rends::NTuple{2, T}, cpowers, rpowers,
+        ckinks, rkinks
     ) where {T}
     bulk = _side(op, z, cpts, rpts) == 0
     cmesh, rmesh = _drop_tails(cpts, bulk), _drop_tails(rpts, bulk)
@@ -365,10 +403,8 @@ end
 
     # The rough end, if any, by each end of the window. It may lie outside the
     # window, but matters while it is closer than the window is wide.
-    c_ends = (_low_exponent(cpts, cends[1]), _high_exponent(cpts, cends[2]))
-    r_ends = _ordered(
-        (_low_exponent(rpts, rends[1]), _high_exponent(rpts, rends[2])), up
-    )
+    c_ends = map(_rough_power, cpowers)
+    r_ends = _ordered(map(_rough_power, rpowers), up)
     # The operation puts a `Product`'s `r` at infinity where `t` is zero.
     op isa _Scaled && (c_ends = (min(c_ends[1], one(T)), c_ends[2]))
     function nearest(gap_c, a_c, gap_r, a_r)
@@ -443,13 +479,17 @@ _finite_max(a, b) = isfinite(b) ? max(a, b) : a
 # Evaluation
 # ---------------------------------------------------------------------------
 
-# The mesh points of a pair, found once and shared by a batch of points.
+# The mesh points of a pair and the powers at its ends, found once and shared by
+# a batch of points.
 struct _PairPoints{T}
     c::_MeshPoints{T}
     r::_MeshPoints{T}
+    cpowers::NTuple{2, T}
+    rpowers::NTuple{2, T}
 end
-function _pair_points(C, R, ::Type{T}) where {T}
-    return _PairPoints{T}(_mesh_points(C, T), _mesh_points(R, T))
+@noinline function _pair_points(C, R, ::Type{T}) where {T}
+    c, r = _mesh_points(C, T), _mesh_points(R, T)
+    return _PairPoints{T}(c, r, _end_powers(C, c), _end_powers(R, r))
 end
 
 # ∫ K(r(t)) f_C(t) dt over `t` in the branch `[tlo, thi]` of `C`'s support, for
@@ -483,7 +523,8 @@ function _pair_integral(
     mesh = _pair_mesh(
         op, P(primal(z)), P(primal(lo)), P(primal(hi)), points.c, points.r,
         (P(primal(minimum(C))), P(primal(maximum(C)))),
-        (P(primal(r1)), P(primal(r2))), _kinks(C), _kinks(R)
+        (P(primal(r1)), P(primal(r2))), points.cpowers, points.rpowers,
+        _kinks(C), _kinks(R)
     )
     mesh.high > mesh.low || return result
     mesh.cut_low && (lo = T(_fixed(mesh.low)))
@@ -585,10 +626,19 @@ end
 # The laws
 # ---------------------------------------------------------------------------
 
-# The operation of a law, its integration component `C` and the other, `R`.
+# The operation of a law, its integration component `C` and the other, `R`. A
+# sum splits into halves, so its depth grows with the log of its length.
 function _pair(d::Convolved)
-    rest = _rest_distribution(d.components[1:(end - 1)], d.method)
-    return _Sum(), d.components[end], rest
+    first_half, second_half = _halves(d.components)
+    return _Sum(), _rest_distribution(second_half, d.method),
+        _rest_distribution(first_half, d.method)
+end
+_halves(c::Tuple{Any, Any}) = (c[1],), (c[2],)
+_halves(c::Tuple{Any, Any, Any}) = (c[1], c[2]), (c[3],)
+function _halves(c::Tuple)
+    n = length(c)
+    return ntuple(i -> c[i], Val(n - n ÷ 2)),
+        ntuple(i -> c[n - n ÷ 2 + i], Val(n ÷ 2))
 end
 _pair(d::Difference) = (_Gap(), d.y, d.x)
 _pair(d::Product) = (_Scaled(), d.y, d.x)
@@ -610,6 +660,8 @@ function _law_points(d, ::Type{Z}) where {Z}
     T = _small_float(float(promote_type(Z, safe_partype(d))))
     return _pair_points(C, R, T)
 end
+
+_law_side(d, z, points) = _side(first(_pair(d)), z, points.c, points.r)
 
 function _law_integral(q::_Quantity, d, z, points)
     op, C, R = _pair(d)
@@ -646,7 +698,7 @@ const _NEAR_ONE = 0.99
 
 function _complemented(q, allowed::Bool, d, z, points)
     allowed || return _law_integral(q, d, z, points)
-    side = _side(first(_pair(d)), primal(z), points.c, points.r)
+    side = _law_side(d, primal(z), points)
     if side != (q isa _Below ? 1 : -1)
         p = _law_integral(q, d, z, points)
         primal(p) > _NEAR_ONE || return p
