@@ -456,6 +456,15 @@ end
     end
 end
 
+@testitem "cdf_bracket_quantile finds a quantile at zero" begin
+    using Distributions
+    using ConvolvedDistributions: cdf_bracket_quantile
+    for d in (Normal(0.0, 1.0), Cauchy(0.0, 3.0), Laplace(0.0, 1.0e-3))
+        @test abs(cdf_bracket_quantile(d, 0.5)) < 1.0e-12
+        @test abs(cdf_bracket_quantile(d, 0.5; start = 0.7)) < 1.0e-12
+    end
+end
+
 @testitem "cdf_bracket_quantile needs few evaluations of a smooth cdf" begin
     using Distributions
     using ConvolvedDistributions: cdf_bracket_quantile
@@ -471,7 +480,7 @@ end
         for p in (0.01, 0.5, 0.99)
             c = Counted(d, Ref(0))
             cdf_bracket_quantile(c, p)
-            @test c.n[] <= 40
+            @test c.n[] <= 20
         end
     end
 end

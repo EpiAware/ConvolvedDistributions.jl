@@ -106,11 +106,12 @@ function cdf_bracket_quantile(
     target = tail === :lower ? pf : log_target ? -pf : -log1p(-pf)
     level(x) = tail === :lower ? Float64(primal(cdf(dist, x))) :
         -Float64(primal(logccdf(dist, x)))
-    a, b = _bracket_level(level, target, lo, hi, _search_start(start, lo, hi))
-    q = a < b ? _first_reaching(level, target, a, b) : b
-    # Some discrete laws round the point they are asked for, and so jump just
-    # below an integer.
-    return _component_support(typeof(dist)) === Discrete ? round(q) : q
+    # A law on the integers is only asked for its `cdf` at integers.
+    lattice = _component_support(typeof(dist)) === Discrete
+    snap = lattice ? round : identity
+    x = _search_start(start, lo, hi)
+    bracket = _bracket_level(level, target, lo, hi, snap(x), snap)
+    return _first_reaching(level, target, bracket..., snap)
 end
 
 function _search_start(start, lo, hi)
@@ -119,72 +120,98 @@ function _search_start(start, lo, hi)
     return isfinite(lo) ? lo : isfinite(hi) ? hi : 0.0
 end
 
-# `(a, b)` with `level(a) < target <= level(b)`, by doubling steps from `x`.
-# A quantile at an end of the support, or at infinity, is returned as `(q, q)`.
-function _bracket_level(level::F, target, lo, hi, x) where {F}
+# `(a, la, b, lb)` with `la = level(a) < target <= level(b) = lb`, by doubling
+# steps from `x`. A quantile at an end of the support, or at infinity, is
+# returned as both `a` and `b`.
+function _bracket_level(level::F, target, lo, hi, x, snap::S) where {F, S}
     step = iszero(x) || x == lo ? 1.0 : abs(x) / 4
-    if level(x) < target
+    snap === round && (step = max(round(step), 1.0))
+    lx = level(x)
+    if lx < target
         while true
             next = min(x + step, hi)
-            next > x && isfinite(next) || return hi, hi
-            level(next) < target || return x, next
-            x, step = next, 2step
+            next > x && isfinite(next) || return hi, target, hi, target
+            ln = level(next)
+            ln < target || return x, lx, next, ln
+            x, lx, step = next, ln, 2step
         end
     end
     while true
         next = max(x - step, lo)
-        next < x && isfinite(next) || return lo, lo
-        level(next) < target && return next, x
-        x, step = next, 2step
+        next < x && isfinite(next) || return lo, target, lo, target
+        ln = level(next)
+        ln < target && return next, ln, x, lx
+        x, lx, step = next, ln, 2step
     end
     return
 end
 
-# The smallest `x` in `(a, b]` with `level(x) >= target`. Secant steps find a
-# smooth crossing in a few evaluations. Where they stop halving the bracket, at
-# a jump or a flat stretch, it is bisected. A jump is followed to the float, and
-# a smooth `level` until it no longer changes across the bracket.
-function _first_reaching(level::F, target, a::Float64, b::Float64) where {F}
-    la, lb = level(a), level(b)
-    fa, fb = la - target, lb - target
+# The smallest `x` in `(a, b]` with `level(x) >= target`, where `la` and `lb`
+# are the levels at the ends and `la < target <= lb`.
+#
+# A step to where the levels put the crossing lands close to it, but leaves the
+# end on its other side far away. The next step then goes twice as far as the
+# crossing from the near end, which brings in the other one. Where the two do
+# not halve the bracket, at a jump or a flat stretch, it is bisected. A jump is
+# followed to the float, and a smooth `level` until it no longer changes across
+# the bracket.
+function _first_reaching(
+        level::F, target, a::Float64, la, b::Float64, lb, snap::S
+    ) where {F, S}
+    lattice = snap === round
     tol = 1.0e-13 * abs(target)
-    side = slow = bisections = 0
-    while nextfloat(a) < b
-        b - a <= 1.0e-10 * abs(b) && lb - la <= tol && break
+    fa, fb = la - target, lb - target
+    # The last end given up, for a quadratic through three points.
+    c, fc = NaN, NaN
+    slow = bisections = 0
+    while lattice ? b - a > 1 : nextfloat(a) < b
+        # Around zero no width is small relative to the ends.
+        narrow = b - a <= 1.0e-10 * abs(b) || a <= 0 <= b
+        !lattice && narrow && fb - fa <= tol && break
         width = b - a
         x = NaN
         if slow < 2
+            per_level = width / (fb - fa)
+            x = if slow == 0
+                _crossing(a, fa, b, fb, c, fc)
+            else
+                -fa < fb ? a - 2fa * per_level : b - 2fb * per_level
+            end
             # Kept off the ends by enough to move the level by half its
             # tolerance, so that the far end closes in too.
-            margin = max(
-                4 * eps(max(abs(a), abs(b))), tol / 2 * width / (lb - la)
-            )
+            margin = max(4 * eps(max(abs(a), abs(b))), tol / 2 * per_level)
             margin = min(margin, width / 2)
-            x = clamp((fa * b - fb * a) / (fa - fb), a + margin, b - margin)
+            x = snap(clamp(x, a + margin, b - margin))
         end
         if !(a < x < b)
             # Every other bisection halves the number of floats rather than the
             # width, for a quantile many orders of magnitude inside the bracket.
             bisections += 1
             x = isodd(bisections) ? a + width / 2 : _middle_float(a, b)
-            x = clamp(x, nextfloat(a), prevfloat(b))
+            x = lattice ? clamp(round(x), a + 1, b - 1) :
+                clamp(x, nextfloat(a), prevfloat(b))
             slow = 0
         end
-        lx = level(x)
-        fx = lx - target
-        # The Illinois rule: halve the weight of an end kept twice.
+        fx = level(x) - target
         if fx < 0
-            a, la, fa = x, lx, fx
-            side == -1 && (fb /= 2)
-            side = -1
+            c, fc, a, fa = a, fa, x, fx
         else
-            b, lb, fb = x, lx, fx
-            side == 1 && (fa /= 2)
-            side = 1
+            c, fc, b, fb = b, fb, x, fx
         end
         slow = b - a > width / 2 ? slow + 1 : 0
     end
     return b
+end
+
+# Where the levels put the crossing: on the inverse quadratic through three
+# points, or on a line where that leaves the bracket.
+function _crossing(a, fa, b, fb, c, fc)
+    line = a - fa * (b - a) / (fb - fa)
+    (isfinite(fc) && fc != fa && fc != fb) || return line
+    x = a * fb * fc / ((fa - fb) * (fa - fc)) +
+        b * fa * fc / ((fb - fa) * (fb - fc)) +
+        c * fa * fb / ((fc - fa) * (fc - fb))
+    return a < x < b ? x : line
 end
 
 # The float halfway between two others in the order of the floats.
