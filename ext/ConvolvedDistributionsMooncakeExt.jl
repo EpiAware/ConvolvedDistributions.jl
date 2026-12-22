@@ -7,7 +7,8 @@ using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
     _check_component, _quantile_by_bracket, _mesh_points, _end_powers,
     _pair_points, _pair_mesh,
-    _kinks, _fixed
+    _kinks, _fixed, _expectation_points, _decay_points, _family_points,
+    _primal_ratio, _primal_tail
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -125,6 +126,21 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_kinks), Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_expectation_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_decay_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_family_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_primal_ratio), Any, Any, Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_primal_tail), Any, Any, Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any, Any}

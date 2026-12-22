@@ -141,6 +141,18 @@ function cdf_bracket_quantile(
         end
         a, b = dir > 0 ? (prev, x) : (x, prev)
     end
+    # Next to a finite end where the density is infinite, a quantile can be many
+    # orders of magnitude closer to the end than halvings of the bracket reach.
+    while a == lo
+        x = lo + (b - lo) / 1024
+        lo < x && F(x) >= target || break
+        b = x
+    end
+    while b == hi
+        x = hi - (hi - a) / 1024
+        x < hi && F(x) < target || break
+        a = x
+    end
     for _ in 1:niter
         mid = (a + b) / 2
         if F(mid) < target
