@@ -82,6 +82,23 @@ end
     @test get_dist_recursive(q) == [Gamma(2.0, 1.5), Poisson(2.0)]
 end
 
+@testitem "observed_distribution is the law itself unless a type says otherwise" begin
+    using Distributions
+    using ConvolvedDistributions: observed_distribution
+
+    for d in (Gamma(2.0, 1.5), convolved(Gamma(2.0, 1.5), LogNormal(0.5, 0.4)))
+        @test observed_distribution(d) === d
+    end
+
+    struct Chain{T <: Tuple}
+        steps::T
+    end
+    ConvolvedDistributions.observed_distribution(d::Chain) =
+        convolved(d.steps...)
+    chain = Chain((Normal(1.0, 1.0), Normal(2.0, 1.0)))
+    @test mean(observed_distribution(chain)) == 3.0
+end
+
 @testitem "occurrence_probability of combinations is the product of the parts" begin
     using Distributions, Test
     using ConvolvedDistributions: occurrence_probability
