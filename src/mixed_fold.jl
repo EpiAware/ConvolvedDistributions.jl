@@ -132,8 +132,8 @@ end
 _count_above(D, k) = _mass_above(D, k)
 _count_above(D::UnivariateDistribution, k) = ccdf(D, k)
 
-# Where `_fold_range` looks for the largest term, when the middle of `D` has none
-# above `_FOLD_BULK`: the lattice points that put `C` at these levels.
+# Where `_fold_range` looks for the largest term, when the middle of `D` has
+# none above `_FOLD_BULK`: the lattice points that put `C` at these levels.
 const _FOLD_LEVELS = (_CONVOLVED_TAIL, 0.01, 0.5, 0.99, 1 - _CONVOLVED_TAIL)
 function _far_positions(d, slot, z, C)
     _bounds_quantiles(C) || return map(_ -> NaN, _FOLD_LEVELS)
