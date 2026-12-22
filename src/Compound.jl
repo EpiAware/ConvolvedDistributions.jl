@@ -620,50 +620,53 @@ end
 # it is typed away rather than tested so the mixture stays inferrable.
 _compound_fold(summand, n::Int) = _summand_power(summand, n)
 
-function _compound_mixture_pdf(d::Compound, z::Real)
+# The sum over the count is the fold of mixed_fold.jl, with the count as `D` and
+# the point `z` read from the `n`-fold law at every term. It starts at `n = 1`,
+# as the atom has no law to read.
+_fold_pair(d::_ContinuousCompound) = (d.count, d.summand)
+_fold_minimum(::_ContinuousCompound, count) = max(minimum(count), 1)
+_fold_inverse(::_ContinuousCompound, ::Val, z, n) = z
+_fold_position(::_ContinuousCompound, ::Val, z, c) = z / c
+for (q, f) in (
+        (:_Density, :pdf_ad_safe), (:_Below, :cdf_ad_safe),
+        (:_Above, :ccdf_ad_safe),
+    )
+    @eval _fold_value(::$q, ::_ContinuousCompound, ::Val, C, z, n) =
+        $f(_compound_fold(C, n), z)
+end
+
+function _count_fold(q::_Quantity, d::Compound, z::Real)
+    return _fold(q, d, Val(1), z, _fold_range(q, d, Val(1), z)...)
+end
+
+function _pdf_route(d::_ContinuousCompound, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     insupport(d, z) || return zero(float(typeof(z)))
     iszero(z) && return pdf_ad_safe(d.count, 0)
-    nmax = _compound_nmax(d.count)
-    acc = pdf_ad_safe(d.count, 1) * pdf_ad_safe(_compound_fold(d.summand, 1), z)
-    for n in 2:nmax
-        acc += pdf_ad_safe(d.count, n) *
-            pdf_ad_safe(_compound_fold(d.summand, n), z)
-    end
-    return max(acc, zero(acc))
+    return _count_fold(_Density(), d, z)
 end
 
-# F_Z(z) = P(N = 0) + Σ_{n >= 1} P(N = n) F_X^{*n}(z): the atom plus the
-# mixture, seeded together from the `n = 0` and `n = 1` terms so the
-# accumulator's type is fixed before the loop.
-function _compound_mixture_cdf(d::Compound, z::Real)
+function _cdf_route(d::_ContinuousCompound, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return zero(float(typeof(z)))
     z >= maximum(d) &&
         return _occ_as(float(typeof(z)), occurrence_probability(d))
-    nmax = _compound_nmax(d.count)
-    acc = pdf_ad_safe(d.count, 0) +
-        pdf_ad_safe(d.count, 1) * cdf_ad_safe(_compound_fold(d.summand, 1), z)
-    for n in 2:nmax
-        acc += pdf_ad_safe(d.count, n) *
-            cdf_ad_safe(_compound_fold(d.summand, n), z)
-    end
-    return clamp(acc, zero(acc), one(acc))
+    p = pdf_ad_safe(d.count, 0) + _count_fold(_Below(), d, z)
+    return clamp(p, zero(p), one(p))
 end
 
-# ---------------------------------------------------------------------------
-# Route selection: lattice recursion vs closed-form mixture
-# ---------------------------------------------------------------------------
-#
-# Dispatch on the derived value-support parameter, as the other members
-# do, so the route is a compile-time choice per type and `is_exact`'s
-# report cannot drift from the route actually executed.
+_survives(d::_ContinuousCompound) = isone(occurrence_probability(d))
+function _ccdf_route(d::_ContinuousCompound, z::Real)
+    isnan(z) && return convert(float(typeof(z)), NaN)
+    z < minimum(d) && return one(float(typeof(z)))
+    z >= maximum(d) && return zero(float(typeof(z)))
+    p = _count_fold(_Above(), d, z)
+    return clamp(p, zero(p), one(p))
+end
 
-_compound_pdf_route(d::_DiscreteCompound, z::Real) = _compound_lattice_pdf(d, z)
-_compound_pdf_route(d::Compound, z::Real) = _compound_mixture_pdf(d, z)
-
-_compound_cdf_route(d::_DiscreteCompound, z::Real) = _compound_lattice_cdf(d, z)
-_compound_cdf_route(d::Compound, z::Real) = _compound_mixture_cdf(d, z)
+_pdf_route(d::_DiscreteCompound, z::Real) = _compound_lattice_pdf(d, z)
+_cdf_route(d::_DiscreteCompound, z::Real) = _compound_lattice_cdf(d, z)
+_survives(::_DiscreteCompound) = false
 
 # ---------------------------------------------------------------------------
 # Nesting: composite window quantile, the additive analogue of
