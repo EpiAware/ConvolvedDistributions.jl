@@ -248,8 +248,7 @@ sampler(d::Difference) = d
 # Z = X - Y with X ⟂ Y, so the mean is the difference of the means and the
 # variance the sum of the variances (subtraction flips the sign of the mean
 # contribution but not of the variance). Both flow through the component
-# parameters via the components' own analytic `mean`/`var`, so the path is
-# AD-safe; a component without an analytic moment errors from its own call.
+# parameters, so the path is AD-safe.
 
 @doc "
 
@@ -258,7 +257,9 @@ Mean of the difference: the difference of the component means,
 
 See also: [`var`](@ref), [`std`](@ref)
 "
-mean(d::Difference) = mean(d.x) - mean(d.y)
+function mean(d::Difference)
+    return component_moment(mean, d.x) - component_moment(mean, d.y)
+end
 
 @doc "
 
@@ -268,7 +269,9 @@ additive even though the means subtract).
 
 See also: [`mean`](@ref), [`std`](@ref)
 "
-var(d::Difference) = var(d.x) + var(d.y)
+function var(d::Difference)
+    return component_moment(var, d.x) + component_moment(var, d.y)
+end
 
 @doc "
 

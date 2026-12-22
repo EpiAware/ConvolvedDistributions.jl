@@ -101,7 +101,7 @@ const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
     return map(p -> T(_window_quantile(comp, p)), _MESH_LEVELS)
 end
 
-_bounds_quantiles(comp) = _has_own_quantile(comp, 0.5) ||
+_bounds_quantiles(comp) = _has_own_method(quantile, comp, 0.5) ||
     applicable(cdf, comp, 0.5)
 _bounds_quantiles(::AbstractConvolvedDistribution) = true
 
@@ -163,6 +163,8 @@ function _kinks(d::Convolved)
     return sums
 end
 _edge_points(c::Convolved) = _kinks(c)
+_kinks(d::UnivariateMixture) =
+    reduce(vcat, map(_edge_points, Distributions.components(d)))
 function _edge_points(c)
     ends = (Float64(primal(minimum(c))), Float64(primal(maximum(c))))
     return Float64[e for e in ends if isfinite(e)]

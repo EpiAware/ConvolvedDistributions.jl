@@ -67,7 +67,7 @@ using Distributions: Distributions, UnivariateDistribution,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
     TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
     stdlogx, quantile, support, probs, partype, Distribution, Univariate,
-    ValueSupport
+    ValueSupport, truncated
 
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf
@@ -175,6 +175,8 @@ include("discrete_nonparametric.jl")
 include("pgf.jl")
 include("mgf.jl")
 include("mixed.jl")
+# Means and variances of components, integrated where they have none.
+include("moments.jl")
 
 # Quantiles by inverting a `cdf`.
 include("quantile.jl")

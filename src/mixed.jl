@@ -200,14 +200,17 @@ Distributions.insupport(d::Mixed, x::Real) = insupport(_representative(d), x)
 Base.eltype(::Type{<:Mixed{F, D, Discrete}}) where {F, D} = Int
 Base.eltype(::Type{<:Mixed{F, D, Continuous}}) where {F, D} = Float64
 
-Distributions.mean(d::Mixed) = _mix(mean, d)
+Distributions.mean(d::Mixed) = _mix(m -> component_moment(mean, m), d)
 function Distributions.var(d::Mixed)
-    second_moment = _mix(m -> var(m) + mean(m)^2, d)
+    second_moment = _mix(d) do m
+        component_moment(var, m) + component_moment(mean, m)^2
+    end
     return second_moment - mean(d)^2
 end
 const _MixedPoisson = Mixed{Type{Poisson}}
-Distributions.mean(d::_MixedPoisson) = mean(d.law)
-Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
+Distributions.mean(d::_MixedPoisson) = component_moment(mean, d.law)
+Distributions.var(d::_MixedPoisson) =
+    component_moment(mean, d.law) + component_moment(var, d.law)
 
 function Distributions.pdf(d::Mixed, x::Real)
     insupport(d, x) || return zero(float(safe_partype(d.law)))

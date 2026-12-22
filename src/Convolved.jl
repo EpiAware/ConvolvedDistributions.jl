@@ -363,45 +363,30 @@ end
 sampler(d::Convolved) = d
 
 # ---------------------------------------------------------------------------
-# Moments: exact analytic sum of independent components
+# Moments: sums over the independent components
 # ---------------------------------------------------------------------------
-#
-# A `Convolved` is a sum of independent components, so the mean and variance
-# are exact and additive: `mean = sum(mean.(components))` and
-# `var = sum(var.(components))`. No sampling, no discretisation. Each component
-# must provide an analytic `mean`/`var`; a component without one errors from
-# its own `mean`/`var` (no fallback). The moments flow through the component
-# parameters, so the path is AD-safe.
-
-# Per-component moments via the component's analytic `mean`/`var`. A nested
-# `Convolved` is itself a `UnivariateDistribution`, so it recurses through this
-# same additive sum via its own `mean`/`var`.
-_component_mean(c) = mean(c)
-_component_var(c) = var(c)
 
 @doc "
 
-Mean of the convolution: the exact sum of the component means.
-
-A [`Convolved`](@ref) is a sum of independent components, so the mean is
-``\\sum_i \\mathbb{E}[X_i]``. Each component must provide an analytic `mean`;
-a component without one errors (there is no numeric fallback).
+Mean of the convolution: the sum of the component means,
+``\\sum_i \\mathbb{E}[X_i]``. A component with no `mean` of its own has it
+integrated by [`component_moment`](@ref).
 
 See also: [`var`](@ref), [`std`](@ref)
 "
-mean(d::Convolved) = sum(_component_mean, d.components)
+mean(d::Convolved) = sum(c -> component_moment(mean, c), d.components)
 
 @doc "
 
-Variance of the convolution: the exact sum of the component variances.
+Variance of the convolution: the sum of the component variances.
 
-Independence makes the variance additive, ``\\sum_i \\mathrm{Var}[X_i]``. As
-for [`mean`](@ref), each component must provide an analytic `var` or the call
-errors.
+Independence makes the variance additive, ``\\sum_i \\mathrm{Var}[X_i]``. A
+component with no `var` of its own has it integrated by
+[`component_moment`](@ref).
 
 See also: [`mean`](@ref), [`std`](@ref)
 "
-var(d::Convolved) = sum(_component_var, d.components)
+var(d::Convolved) = sum(c -> component_moment(var, c), d.components)
 
 @doc "
 
@@ -484,7 +469,7 @@ const _CONVOLVED_TAIL = 1.0e-8
     pd = _primal_law(comp)
     T = _window_float(pd)
     level = _window_level(T, occ == 1 ? p : p * occ)
-    _has_own_quantile(comp, p) ||
+    _has_own_method(quantile, comp, p) ||
         return _window_bound(cdf_bracket_quantile(pd, level), p, T)
     q = try
         float(quantile(pd, level))
@@ -524,35 +509,32 @@ function _window_level(::Type{T}, p) where {T <: Union{Float16, Float32}}
     return T(min(p, 1 - eps(T) / 2))
 end
 
-# Whether `quantile(comp, p)` resolves to a method other than the generic
-# `Statistics.quantile(itr, p)` fallback, which any duck type matches. The
-# method lookup (`which`, about 20 microseconds) cannot run inside a generated
-# function, so the answer is cached per type pair and refreshed when the world
-# counter moves, so a `quantile` method defined later is still seen. The
-# cached read is a few tens of nanoseconds and allocation free. Reads and
-# writes of the cache take `_OWN_QUANTILE_LOCK`, so concurrent callers are
-# safe. It is only called from `_window_quantile`, which every AD backend
-# treats as non-differentiable (ChainRulesCore `@non_differentiable`, Enzyme
-# `inactive`, Mooncake `@zero_derivative`), so no backend traces into it.
-const _OWN_QUANTILE_CACHE = Dict{Tuple{DataType, DataType}, Tuple{UInt, Bool}}()
-const _OWN_QUANTILE_LOCK = ReentrantLock()
+# Whether `f(args...)`, for `quantile`, `mean` or `var`, resolves to a method
+# other than the generic `Statistics` fallback for a collection, which any law
+# matches. The method lookup (`which`, about 20 microseconds) cannot run inside
+# a generated function, so the answer is cached per type and refreshed when the
+# world counter moves, so a method defined later is still seen. Reads and writes
+# of the cache take a lock, so concurrent callers are safe. Every AD backend
+# treats it, or its caller, as non-differentiable.
+const _OWN_METHOD_CACHE = Dict{Tuple{DataType, DataType}, Tuple{UInt, Bool}}()
+const _OWN_METHOD_LOCK = ReentrantLock()
 
-function _has_own_quantile(comp, p)::Bool
-    key = (typeof(comp), typeof(p))
+function _has_own_method(f, args...)::Bool
+    key = (typeof(f), typeof(args))
     world = Base.tls_world_age()
-    lock(_OWN_QUANTILE_LOCK)
+    lock(_OWN_METHOD_LOCK)
     hit = try
-        get(_OWN_QUANTILE_CACHE, key, nothing)
+        get(_OWN_METHOD_CACHE, key, nothing)
     finally
-        unlock(_OWN_QUANTILE_LOCK)
+        unlock(_OWN_METHOD_LOCK)
     end
     hit !== nothing && hit[1] == world && return hit[2]
-    own = parentmodule(which(quantile, Tuple{key[1], key[2]})) !== Statistics
-    lock(_OWN_QUANTILE_LOCK)
+    own = parentmodule(which(f, key[2])) !== Statistics
+    lock(_OWN_METHOD_LOCK)
     try
-        _OWN_QUANTILE_CACHE[key] = (world, own)
+        _OWN_METHOD_CACHE[key] = (world, own)
     finally
-        unlock(_OWN_QUANTILE_LOCK)
+        unlock(_OWN_METHOD_LOCK)
     end
     return own
 end

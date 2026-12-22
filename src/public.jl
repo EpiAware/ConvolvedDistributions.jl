@@ -92,6 +92,9 @@ public pgf
 # Quantile of any law with a `cdf`, by bracketing and bisecting it.
 public cdf_bracket_quantile
 
+# Mean or variance of any law, integrated where it has no method of its own.
+public component_moment
+
 # Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
 # `get_dist_recursive`) and the probability its event ever occurs
 # (`occurrence_probability`). Wrapper packages add methods for their own types.

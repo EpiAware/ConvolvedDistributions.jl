@@ -402,9 +402,7 @@ sampler(d::Product) = d
 # Z = X * Y with X ⟂ Y, so E[Z] = E[X]E[Y] and, via
 # E[Z²] = E[X²]E[Y²] with E[W²] = Var[W] + E[W]²,
 # Var[Z] = E[X²]E[Y²] - (E[X]E[Y])². Both flow through the component
-# parameters via the components' own analytic `mean`/`var`, so the path
-# is AD-safe; a component without an analytic moment errors from its own
-# call.
+# parameters, so the path is AD-safe.
 
 @doc "
 
@@ -413,7 +411,9 @@ Mean of the product: the product of the component means,
 
 See also: [`var`](@ref), [`std`](@ref)
 "
-mean(d::Product) = mean(d.x) * mean(d.y)
+function mean(d::Product)
+    return component_moment(mean, d.x) * component_moment(mean, d.y)
+end
 
 @doc "
 
@@ -425,10 +425,10 @@ under independence.
 See also: [`mean`](@ref), [`std`](@ref)
 "
 function var(d::Product)
-    mx = mean(d.x)
-    my = mean(d.y)
-    ex2 = var(d.x) + mx^2
-    ey2 = var(d.y) + my^2
+    mx = component_moment(mean, d.x)
+    my = component_moment(mean, d.y)
+    ex2 = component_moment(var, d.x) + mx^2
+    ey2 = component_moment(var, d.y) + my^2
     return ex2 * ey2 - (mx * my)^2
 end
 

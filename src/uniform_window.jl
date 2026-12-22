@@ -21,6 +21,19 @@ function _survival(component::Union{Gamma, Chisq, Erlang}, t)
     return exp(logccdf_ad_safe(component, t))
 end
 
+# A law truncated below only: its survival is that of the law inside relative to
+# the survival at the bound. `Distributions` takes it as `1 - cdf`.
+const _LowerTruncated = Distributions.Truncated{
+    <:UnivariateDistribution, Continuous, <:Real, <:Real, Nothing,
+}
+_survival(d::_LowerTruncated, t) = exp(_log_survival(d, t))
+_log_survival(d, t) = logccdf_ad_safe(d, t)
+function _log_survival(d::_LowerTruncated, t)
+    at_bound = logccdf_ad_safe(d.untruncated, d.lower)
+    primal(t) <= primal(d.lower) && return zero(at_bound)
+    return logccdf_ad_safe(d.untruncated, t) - at_bound
+end
+
 @doc "
 
     uniform_window_cdf(component, window, x, partial_expectation)

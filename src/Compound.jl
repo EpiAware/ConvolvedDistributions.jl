@@ -372,7 +372,9 @@ total expectation (Wald's identity). Exact; no quadrature.
 
 See also: [`var`](@ref), [`std`](@ref)
 "
-mean(d::Compound) = mean(d.count) * mean(d.summand)
+function mean(d::Compound)
+    return component_moment(mean, d.count) * component_moment(mean, d.summand)
+end
 
 @doc "
 
@@ -383,8 +385,9 @@ of total variance. Exact; no quadrature.
 See also: [`mean`](@ref), [`std`](@ref)
 "
 function var(d::Compound)
-    μ = mean(d.summand)
-    return mean(d.count) * var(d.summand) + var(d.count) * μ^2
+    n, μ = component_moment(mean, d.count), component_moment(mean, d.summand)
+    return n * component_moment(var, d.summand) +
+        component_moment(var, d.count) * μ^2
 end
 
 @doc "
