@@ -90,8 +90,7 @@ const _MESH_LEVELS = (
     _CONVOLVED_TAIL, 1.0e-6, 1.0e-4, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99,
     1 - 1.0e-4, 1 - 1.0e-6, 1 - _CONVOLVED_TAIL,
 )
-# The 1% and 99% points, and the 10% and 90% points, among them.
-const _PERCENTILES = (4, 10)
+# The 10% and 90% points among them.
 const _DECILES = (5, 9)
 
 const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
@@ -115,9 +114,10 @@ _bounds_quantiles(comp) = _has_own_quantile(comp, 0.5) ||
     applicable(cdf, comp, 0.5)
 _bounds_quantiles(::AbstractConvolvedDistribution) = true
 
-# Where `z` lies in the law: `-1` below both 1% points combined, `1` above both
-# 99% points combined, and `0` in the bulk between, by a union bound.
-function _side(op, z, cpts, rpts, (lo, hi) = _PERCENTILES)
+# Where `z` lies in the law: `-1` below both 10% points combined, `1` above both
+# 90% points combined, and `0` in the bulk between, by a union bound.
+function _side(op, z, cpts, rpts)
+    lo, hi = _DECILES
     z < _combined(op, cpts[lo], cpts[hi], rpts[lo]) && return -1
     z > _combined(op, cpts[hi], cpts[lo], rpts[hi]) && return 1
     return 0
@@ -129,13 +129,16 @@ function _combined(::_Quotient, c, c_opposite, r::T) where {T}
     return c > 0 && c_opposite > 0 && r > 0 ? r / c_opposite : T(NaN)
 end
 
-# In the bulk the outermost levels hold too little mass to need panels.
-function _drop_tails(x::_MeshPoints{T}, bulk::Bool) where {T}
-    bulk || return x
+# The outermost levels hold too little mass to need panels, except those of the
+# end that a tail comes from.
+function _drop_tails(x::_MeshPoints{T}, side::Int) where {T}
     n = length(x)
-    inner(i) = 2 < i < n - 1 ? x[i] : T(NaN)
-    return ntuple(inner, Val(length(_MESH_LEVELS)))
+    keep(i) = (i > 2 || side < 0) && (i < n - 1 || side > 0)
+    return ntuple(i -> keep(i) ? x[i] : T(NaN), Val(length(_MESH_LEVELS)))
 end
+# The end of `C` that a tail of the combination comes from.
+_side_of_c(::Union{_Sum, _Scaled}, side) = side
+_side_of_c(::Union{_Gap, _Quotient}, side) = -side
 
 # The power `a` of the mass `u^a` within a distance `u` of the lower and of the
 # upper end of a component's support, `Inf` at an infinite end. It is read from
@@ -384,8 +387,10 @@ end
         cends::NTuple{2, T}, rends::NTuple{2, T}, cpowers, rpowers,
         ckinks, rkinks
     ) where {T}
-    bulk = _side(op, z, cpts, rpts, _DECILES) == 0
-    cmesh, rmesh = _drop_tails(cpts, bulk), _drop_tails(rpts, bulk)
+    tail = _side(op, z, cpts, rpts)
+    bulk = tail == 0
+    cmesh = _drop_tails(cpts, _side_of_c(op, tail))
+    rmesh = _drop_tails(rpts, tail)
     up = _increasing(op, z)
     to_t(r) = _inverse(op, z, r)
     to_r(t) = _partner(op, z, t)
