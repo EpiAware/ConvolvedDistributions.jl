@@ -941,10 +941,10 @@ struct _Everywhere end
 Base.minimum(::_Everywhere) = -Inf
 Base.maximum(::_Everywhere) = Inf
 
-# A law that is not a `Distribution` need only have a differentiable density. Its
-# masses are found on primal values. The derivative of the one by a rough end is
-# that of the power law through the density at two points, and that of the mass
-# beyond the cut of an infinite end is negligible.
+# A law that is not a `Distribution` need only have a differentiable density.
+# Its masses are found on primal values. The derivative of the one by a rough
+# end is that of the power law through the density at two points, and that of
+# the mass beyond the cut of an infinite end is negligible.
 function _end_mass(q::_Expected, C, side, near, t)
     C isa UnivariateDistribution && return _mass_between(C, side, near, t)
     u = side * (t - near)

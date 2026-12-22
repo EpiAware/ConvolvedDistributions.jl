@@ -12,12 +12,14 @@
     # The shape and scale of a `Gamma` rate give a `NegativeBinomial`.
     for (a, b) in (
             (0.05, 100.0), (0.2, 5.0), (0.5, 4.0), (1.0, 1.0e3), (2.0, 3.0),
+            (2.0, 1.0e4),
         )
         exact = NegativeBinomial(a, 1 / (1 + b))
         # The closed form, and the same by quadrature.
         for family in (Poisson, r -> Poisson(r))
             d = mixed(family, Gamma(a, b))
             @test close(d, exact, 0:10:200)
+            @test close(d, exact, (round(Int, mean(exact)),))
             @test sum(k -> pdf(d, k), 0:100) ≈ cdf(exact, 100) rtol = 1.0e-10
         end
     end
@@ -33,6 +35,12 @@
         @test mean(d) ≈ mean(exact) rtol = 1.0e-10
         @test var(d) ≈ var(exact) rtol = 1.0e-9
     end
+    # About 1% of this law is closer to one than a `Float64` can be.
+    d = mixed(binomial, Beta(0.1, 0.1))
+    exact = BetaBinomial(5, 0.1, 0.1)
+    @test pdf.(d, 0:5) ≈ pdf.(exact, 0:5) rtol = 1.0e-7
+    @test sum(k -> pdf(d, k), 0:5) ≈ 1 rtol = 1.0e-7
+    @test mean(d) ≈ mean(exact) rtol = 1.0e-7
 end
 
 @testitem "Counts far from the bulk of a wide law" begin
