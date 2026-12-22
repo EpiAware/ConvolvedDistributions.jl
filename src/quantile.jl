@@ -141,9 +141,9 @@ function _bracket_level(level::F, target, lo, hi, x) where {F}
 end
 
 # The smallest `x` in `(a, b]` with `level(x) >= target`. Secant steps find a
-# smooth crossing in a few evaluations. Where they stop halving the bracket, at a
-# jump or a flat stretch, it is bisected. A jump is followed to the float; a
-# smooth `level` until it no longer changes across the bracket.
+# smooth crossing in a few evaluations. Where they stop halving the bracket, at
+# a jump or a flat stretch, it is bisected. A jump is followed to the float, and
+# a smooth `level` until it no longer changes across the bracket.
 function _first_reaching(level::F, target, a::Float64, b::Float64) where {F}
     la, lb = level(a), level(b)
     fa, fb = la - target, lb - target
@@ -213,9 +213,9 @@ function _law_quantile(generic::F, d, components, p) where {F}
     return generic(d, components, p, d.method)
 end
 
-# Above this a continuous quantile is found from the log survival, which resolves
-# the levels next to one. A lattice law keeps the `cdf`, where a level equal to
-# one of its steps compares exactly.
+# Above this a continuous quantile is found from the log survival, which
+# resolves the levels next to one. A lattice law keeps the `cdf`, where a level
+# equal to one of its steps compares exactly.
 const _QUANTILE_UPPER = 0.9
 
 # The quantile of a law with no closed form, found on primal values so it

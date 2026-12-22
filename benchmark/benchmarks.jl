@@ -6,9 +6,9 @@
 # The suite benchmarks the package's real hot paths: `Convolved`,
 # `Difference`, `Product`, `Ratio`, and `Compound` densities and CDFs on
 # the analytic, numeric Gauss-Legendre quadrature, and exact recursion
-# backends (scalar broadcast vs the batched vector methods that share
-# quadrature nodes across evaluation points) and `quantile`. Groups follow the CensoredDistributions.jl
-# convention: `SUITE[<group>][<variant>][<operation>]`.
+# backends (scalar broadcast vs the batched vector methods), and `quantile`.
+# Groups follow the CensoredDistributions.jl convention:
+# `SUITE[<group>][<variant>][<operation>]`.
 
 using BenchmarkTools
 using ConvolvedDistributions
