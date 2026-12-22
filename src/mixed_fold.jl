@@ -26,31 +26,13 @@ _fold_inverse(::Difference, ::Val{2}, z, k) = z + k
 _fold_inverse(::Product, ::Val, z, k) = z / k
 
 # The point of `C` to read for the lattice point `k`. A point of a discrete `C`
-# that rounding moved off an atom is put back on it, as `1.1 - 1` is not `0.1`
-# in floating point.
+# that rounding moved off an atom is put back on it.
 _fold_argument(d, slot, C, z, k) = _fold_inverse(d, slot, z, k)
 function _fold_argument(d, slot, C::DiscreteUnivariateDistribution, z, k)
     c = _fold_inverse(d, slot, z, k)
-    cp = float(primal(c))
-    isfinite(cp) || return c
     # Subtracting loses digits relative to its terms, and dividing does not.
-    size = d isa Product ? abs(cp) : max(abs(oftype(cp, primal(z))), abs(k))
-    return oftype(float(c), _nearby_atom(C, cp, 4 * eps(size)))
-end
-
-# The atom of `C` within `tol` of `c`, or `c` if there is none.
-_nearby_atom(C, c, tol) = c
-_nearby_atom(C::Dirac, c, tol) = _snap(C.value, c, tol)
-_nearby_atom(C::Distributions.Truncated, c, tol) =
-    _nearby_atom(C.untruncated, c, tol)
-function _nearby_atom(C::DiscreteNonParametric, c, tol)
-    atoms = support(C)
-    i = searchsortedfirst(atoms, c - tol)
-    return i > length(atoms) ? c : _snap(atoms[i], c, tol)
-end
-function _snap(atom, c, tol)
-    a = oftype(c, primal(atom))
-    return abs(a - c) <= tol ? a : c
+    largest = d isa Product ? abs(c) : max(abs(z), abs(k))
+    return _nearby_atom(C, c, largest)
 end
 
 # `D - C <= z` is `C >= k - z`, so a discrete minuend reads the upper tail, with

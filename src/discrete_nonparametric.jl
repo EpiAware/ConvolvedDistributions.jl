@@ -35,27 +35,76 @@
 # therefore a `Continuous`-typed combination whose every quantity is
 # exact: `is_exact` is the predicate to consult, not `value_support`.
 
-# Merge coincident atoms. Two atoms whose values agree to within a tolerance
-# scaled to the largest magnitude present are one atom: the values arrive from
-# floating-point arithmetic on the component grids (`0.1 + 0.5` and `0.2 + 0.4`
-# differ by one ulp), and a lookup on the result is an exact-equality test, so
-# leaving them apart would split the mass of a single point over two keys
-# neither of which the caller's value hits. The grouping runs on primal values
-# (no index reaches the AD tape), the weights are summed per group without
-# mutating any array (avoiding ReverseDiff's `TrackedArray` `setindex!` mutation
-# trap), and the first value of each group is kept so the result's support
-# carries the component supports' own element type.
-function _merge_atoms(values::AbstractVector, weights::AbstractVector)
-    pv = map(v -> Float64(primal(v)), values)
-    perm = sortperm(pv)
-    tol = sqrt(eps(Float64)) * max(1.0, maximum(abs, pv))
+# ---------------------------------------------------------------------------
+# Atoms and rounding
+# ---------------------------------------------------------------------------
+#
+# Atoms are found by arithmetic, so `0.1 + 0.2` is not quite `0.3`, and
+# `1.1 - 1` not quite `0.1`. Two points are the same atom when they differ by no
+# more than rounding can explain, given the `largest` number that went into them.
+function _rounding(largest)
+    x = float(primal(largest))
+    return isfinite(x) ? 64 * eps(x) : zero(x)
+end
+
+# The atom of `C` that `c` is up to rounding, or `c` if there is none.
+_nearby_atom(C, c, largest) = c
+_nearby_atom(C::Distributions.Truncated, c, largest) =
+    _nearby_atom(C.untruncated, c, largest)
+_nearby_atom(C::Dirac, c, largest) = _snap((C.value,), 1, c, largest)
+function _nearby_atom(C::DiscreteNonParametric, c, largest)
+    i = searchsortedfirst(support(C), c - _rounding(largest))
+    return _snap(support(C), i, c, largest)
+end
+function _snap(atoms, i, c, largest)
+    i > length(atoms) && return float(c)
+    atom = oftype(float(primal(c)), primal(atoms[i]))
+    near = abs(atom - primal(c)) <= _rounding(largest)
+    return near ? oftype(float(c), atom) : float(c)
+end
+
+# Evaluate `f` at `z` for the closed-form `law` of `d`. Rounding can put `z`
+# beside an atom of the law, so it is moved onto it first.
+_evaluate(f::F, d, law, z) where {F} = f(law, z)
+_evaluate(::typeof(quantile), d, law::DiscreteNonParametric, p::Real) =
+    quantile(law, p)
+_evaluate(f::F, d, law::DiscreteNonParametric, z::Real) where {F} =
+    f(law, _nearby_atom(law, z, _largest_operand(d, z)))
+_evaluate(f::F, d, law::DiscreteNonParametric, z::AbstractVector) where {F} =
+    f(law, map(v -> _nearby_atom(law, v, _largest_operand(d, v)), z))
+
+# The largest number that can have gone into the value `z` of `d`.
+_largest_operand(d, z) = abs(z)
+_largest_operand(d::Difference, z) =
+    abs(z) + min(_largest_value(d.x), _largest_value(d.y))
+function _largest_operand(d::Convolved, z)
+    # Non-negative terms are no larger than their sum.
+    all(c -> minimum(c) >= 0, d.components) && return abs(z)
+    return maximum(_largest_value, d.components; init = abs(z))
+end
+_largest_value(c) = max(abs(minimum(c)), abs(maximum(c)))
+
+# Merge the values that are one atom up to rounding. `sizes` holds the largest
+# number that went into each. The groups are found on primal values, and
+# the first value of each is kept, so the support has the element type of the
+# parts. Summing the weights by group mutates no array, which ReverseDiff cannot
+# follow.
+function _merge_atoms(
+        values::AbstractVector, weights::AbstractVector,
+        sizes::AbstractVector = map(abs, values)
+    )
+    pv = map(v -> float(primal(v)), values)
     groups = Vector{Vector{Int}}()
-    for i in perm
-        if !isempty(groups) && pv[i] - pv[first(last(groups))] <= tol
-            push!(last(groups), i)
-        else
-            push!(groups, [i])
+    for i in sortperm(pv)
+        if !isempty(groups)
+            j = first(last(groups))
+            largest = max(primal(sizes[i]), primal(sizes[j]))
+            if pv[i] - pv[j] <= _rounding(largest)
+                push!(last(groups), i)
+                continue
+            end
         end
+        push!(groups, [i])
     end
     xs = map(g -> values[first(g)], groups)
     ps = map(g -> sum(i -> weights[i], g), groups)
@@ -73,7 +122,10 @@ function _atom_combination(
     sb, pb = support(b), probs(b)
     values = vec([op(x, y) for x in sa, y in sb])
     weights = vec([px * py for px in pa, py in pb])
-    return _merge_atoms(values, weights)
+    # Adding and subtracting lose digits relative to the parts.
+    op === (+) || op === (-) || return _merge_atoms(values, weights)
+    sizes = vec([max(abs(x), abs(y)) for x in sa, y in sb])
+    return _merge_atoms(values, weights, sizes)
 end
 
 # ---------------------------------------------------------------------------
