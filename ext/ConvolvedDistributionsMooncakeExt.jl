@@ -5,7 +5,8 @@ using ConvolvedDistributions: _window_quantile,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
     _check_component, _numeric_quantile, _mesh_points, _pair_mesh,
-    _kinks
+    _kinks,
+    _fixed
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -103,5 +104,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_kinks), Any,
 }
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any, Any}
 
 end

@@ -233,7 +233,21 @@ function _panel_end(x::_MeshPoints{T}, p::T, q::T) where {T}
     elseif p >= last_x
         q = min(q, p + k * (last_gap + (p - last_x)))
     end
-    return q
+    return _panel_end_from_median(x, p, q)
+end
+
+# The gaps of a power-law tail widen a hundredfold from one level to the next,
+# too far for one panel. A panel is also no wider than a few times its distance
+# from the median, plus the gap to the nearer quartile.
+const _MEDIAN_DISTANCES = 4.0
+function _panel_end_from_median(x::_MeshPoints{T}, p::T, q::T) where {T}
+    q1, m, q3 = x[6], x[7], x[8]
+    gap = min(m - q1, q3 - m)
+    gap > 0 || return q
+    k = T(_MEDIAN_DISTANCES)
+    p >= m && return min(q, p + k * (gap + (p - m)))
+    q > m && return min(q, m + k * gap)
+    return min(q, (p + k * (gap + m)) / (1 + k))
 end
 
 # Where one component's mesh points end before the other's begin. The integrand
@@ -474,14 +488,14 @@ function _pair_integral(
         (P(primal(r1)), P(primal(r2))), _kinks(C), _kinks(R)
     )
     mesh.high > mesh.low || return result
-    mesh.cut_low && (lo = T(mesh.low))
-    mesh.cut_high && (hi = T(mesh.high))
+    mesh.cut_low && (lo = T(_fixed(mesh.low)))
+    mesh.cut_high && (hi = T(_fixed(mesh.high)))
     for (at_low, run) in ((true, mesh.from_low), (false, mesh.from_high))
         isempty(run.edges) && continue
         two = !isempty(mesh.from_low.edges) && !isempty(mesh.from_high.edges)
         from, to = at_low ? (lo, hi) : (hi, lo)
         result += _run_integral(
-            q, op, quad, C, R, z, run, from, two ? T(mesh.mid) : to
+            q, op, quad, C, R, z, run, from, two ? T(_fixed(mesh.mid)) : to
         )
     end
     mesh.cut_low && (result += _at(q, op, R, z, lo) * cdf_ad_safe(C, lo))
@@ -516,12 +530,15 @@ function _run_integral(
     anchor, side, edges = run.anchor, run.side, run.edges
     s = anchor == 0 ? zero(T) : T(_run_end(anchor == 1 ? C : R, side))
     integrand = _RunIntegrand(q, op, C, R, z, s, anchor, side)
-    v0 = run.cut ? T(first(edges)) : _locate_edge(op, z, s, anchor, side, from)
+    v0 = run.cut ? T(_fixed(edges, 1)) : _locate_edge(op, z, s, anchor, side, from)
     v1 = _locate_edge(op, z, s, anchor, side, to)
     n = length(edges)
-    acc = quad(integrand, v0, n == 2 ? v1 : T(edges[2]))
+    acc = quad(integrand, v0, n == 2 ? v1 : T(_fixed(edges, 2)))
     for i in 2:(n - 1)
-        acc += quad(integrand, T(edges[i]), i == n - 1 ? v1 : T(edges[i + 1]))
+        acc += quad(
+            integrand, T(_fixed(edges, i)),
+            i == n - 1 ? v1 : T(_fixed(edges, i + 1))
+        )
     end
     run.cut || return acc
     # What lies between the rough end and the stop: the mass of the component
