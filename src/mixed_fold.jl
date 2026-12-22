@@ -11,13 +11,27 @@
 #
 # `_mixed_slot` (interface.jl) says which component is `D`. Each operation
 # supplies `c` and, where it differs from the default, what it reads there.
+#
+# A sum or a difference of counts is the same fold, with `C` a count too. A sum
+# of several counts takes the last as `D` and the sum of the rest as `C`.
+# A product of counts has shorter sums of its own for the density and the CDF
+# (Product.jl), and uses this one for the survival.
+
+const _DiscreteLaw = Union{_DiscreteConvolved, _DiscreteDifference}
 
 _fold_pair(d::Convolved) = d.components
+_fold_pair(d::_DiscreteConvolved) = (
+    _rest_distribution(Base.front(d.components), d.method), last(d.components),
+)
 _fold_pair(d::Union{Difference, Product}) = (d.x, d.y)
 
 function _mixed_slot(d::Union{Convolved, Difference, Product})
     return _mixed_slot(_fold_pair(d))
 end
+_mixed_slot(d::_DiscreteConvolved) = _count_slot(d.components)
+_mixed_slot(::_DiscreteDifference) = Val(2)
+_count_slot(::Tuple{Any}) = nothing
+_count_slot(::Tuple) = Val(2)
 
 _fold_inverse(::Convolved, ::Val, z, k) = z - k
 _fold_inverse(::Difference, ::Val{1}, z, k) = k - z
@@ -158,8 +172,7 @@ function _first_in(a::Int, b::Int, done::F) where {F}
 end
 
 # The effective lattice window of `D`: its support, with an unbounded end
-# clamped at the `_CONVOLVED_TAIL` quantile as `_finite_window` clamps an
-# integration component. `float` keeps the pair type-stable.
+# clamped at its `_CONVOLVED_TAIL` quantile. `float` keeps the pair type-stable.
 function _mixed_discrete_window(D::UnivariateDistribution)
     dmin = minimum(D)
     dmax = maximum(D)
@@ -174,6 +187,8 @@ end
 # atom at an end of the support, which rounding can put just outside `z`.
 _mixed_pdf_outside(d, z::Real, C) = z <= minimum(d) || z >= maximum(d)
 _mixed_pdf_outside(d, z::Real, C::DiscreteUnivariateDistribution) = false
+_mixed_pdf_outside(d::_DiscreteLaw, z::Real, C::DiscreteUnivariateDistribution) =
+    !insupport(d, z)
 
 # Whether `y` lies inside the support of `C`, on primal values.
 function _within_support(C, y)
@@ -241,3 +256,6 @@ function _mixed_ccdf(slot::Val, d, z::Real)
 end
 
 _survives(::Val, d) = isone(occurrence_probability(d))
+
+_survives(d::_DiscreteProduct) = _survives(Val(2), d)
+_ccdf_route(d::_DiscreteProduct, z) = _mixed_ccdf(Val(2), d, z)

@@ -12,8 +12,7 @@ using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint — the
-# *location* at which to clamp an infinite integration limit
-# (`_finite_window` in `src/Convolved.jl`). It is a non-differentiable
+# *location* at which to clamp an infinite integration limit. It is a non-differentiable
 # hyperparameter of the quadrature (like the node count), so it is marked
 # `EnzymeRules.inactive`: Enzyme runs the primal unchanged and treats the
 # returned endpoint as a constant, contributing no tangent / no cotangent in

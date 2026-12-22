@@ -199,6 +199,45 @@ end
     @test logccdf(d, 90.1) < -20
 end
 
+@testitem "Sums of counts are accurate far into both tails" begin
+    using Distributions
+    direct(f) = sum(f, 0:1500)
+    counts = (Poisson(2.0), Geometric(0.3), NegativeBinomial(2.0, 0.4))
+    for A in counts, B in counts
+        d = convolved(A, B)
+        for z in (0, 3, 40, 90)
+            @test pdf(d, z) ≈ direct(k -> pdf(A, k) * pdf(B, z - k))
+            @test cdf(d, z) ≈ direct(k -> pdf(A, k) * cdf(B, z - k))
+            @test ccdf(d, z) ≈ direct(k -> pdf(A, k) * ccdf(B, z - k))
+        end
+        d = difference(A, B)
+        for z in (-60, -20, -1, 0, 5, 20, 60)
+            @test pdf(d, z) ≈ direct(k -> pdf(B, k) * pdf(A, z + k))
+            @test cdf(d, z) ≈ direct(k -> pdf(B, k) * cdf(A, z + k))
+            @test ccdf(d, z) ≈ direct(k -> pdf(B, k) * ccdf(A, z + k))
+        end
+        d = product(A, B)
+        for z in (0, 7, 100, 1000)
+            survival = sum(k -> pdf(A, k) * ccdf(B, z / k), 1:1500)
+            @test ccdf(d, z) ≈ survival
+            @test logccdf(d, z) ≈ log(survival)
+        end
+    end
+
+    # Three counts, against the sum of the last with a closed form.
+    three = convolved(Poisson(2.0), Geometric(0.3), Poisson(1.0))
+    two = convolved(Poisson(3.0), Geometric(0.3))
+    for z in (0, 4, 90)
+        @test pdf(three, z) ≈ pdf(two, z)
+        @test ccdf(three, z) ≈ ccdf(two, z)
+    end
+
+    # Between two counts there is no mass.
+    @test pdf(convolved(Poisson(2.0), Geometric(0.3)), 2.5) == 0
+    @test cdf(difference(Poisson(2.0), Geometric(0.3)), 2.5) ==
+        cdf(difference(Poisson(2.0), Geometric(0.3)), 2)
+end
+
 @testitem "Product mixed fold: atom-at-zero is rejected" setup = [MixedCases] begin
     # Poisson(3.0) has P(0) > 0, so a mixed product with it puts an
     # atom at 0 in Z alongside a continuous density elsewhere.
