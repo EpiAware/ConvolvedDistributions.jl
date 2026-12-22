@@ -73,20 +73,11 @@ function uniform_window_cdf(
     T = promote_type(float(typeof(x)), partype(component), partype(window))
     h <= dmin && return zero(T)
     isinf(h) && return one(T)
-    l = max(h - w, dmin)
-    F_h = cdf_ad_safe(component, h)
-    val = if l > dmin && _narrow_window(h, w)
-        _window_mean(u -> cdf_ad_safe(component, u), l, h)
-    elseif l > dmin
-        F_l = cdf_ad_safe(component, l)
-        _uniform_window_ibp(
-            h, l, F_h, F_l,
-            _partial_expectation_at(partial_expectation, h, F_h),
-            _partial_expectation_at(partial_expectation, l, F_l), w
-        )
-    else
-        _uw_clipped_mass(partial_expectation, h, F_h, w)
-    end
+    F_h = cdf_ad_safe(component, _held(h))
+    # No earlier point to share with.
+    val = _uw_cdf_shared(
+        component, partial_expectation, h, w, dmin, F_h, NaN, F_h
+    )
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -161,7 +152,7 @@ function uniform_window_cdf(
     # later point needs the CDF at the same place.
     x0 = xs[firstindex(xs) + i0 - 1]
     h_prev = primal(x0 - a)
-    F_prev = cdf_ad_safe(component, x0 - a)
+    F_prev = cdf_ad_safe(component, _held(x0 - a))
     for (j, x) in enumerate(xs)
         h = x - a
         if h <= dmin
@@ -171,7 +162,8 @@ function uniform_window_cdf(
             out[j] = one(T)
             continue
         end
-        F_h = primal(h) == h_prev ? F_prev : cdf_ad_safe(component, h)
+        F_h = _shares(h) && h == h_prev ? F_prev :
+            cdf_ad_safe(component, _held(h))
         val = _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
         out[j] = convert(T, clamp(val, zero(val), one(val)))::T
         h_prev = primal(h)
@@ -180,19 +172,32 @@ function uniform_window_cdf(
     return out
 end
 
+# Two windows of a batch share the CDF at an end where they meet. The value
+# there belongs to both windows, but its derivative in the end would be that of
+# the first. When an end `h` moves, the density terms of `h F(h)` and of
+# `∫ u f(u) du` cancel and leave `F(h)`, so both are taken at a held `h`, which
+# has no derivative to share. An end that carries its derivative in its type
+# is neither held nor shared, which keeps second derivatives right.
+_shares(h) = h isa AbstractFloat
+_held(h) = h
+_held(h::AbstractFloat) = _fixed(h)
+
 # The unclamped `uniform_window_cdf` value at `h = x - a` given `F_h`, taking
-# the CDF at the lower end `l` from `F_prev` when `l` is `h_prev`. The same
-# branches, in the same order, as the scalar method.
+# the CDF at the lower end `l` from `F_prev` when `l` is `h_prev`.
 @inline function _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
-    l = max(h - w, dmin)
-    if l > dmin && _narrow_window(h, w)
+    l = h - w
+    # Compared as plain numbers: a window that ends exactly at the edge of the
+    # support has no lower term, whatever the derivative of its end.
+    clipped = primal(l) <= primal(dmin)
+    if !clipped && _narrow_window(h, w)
         return _window_mean(u -> cdf_ad_safe(component, u), l, h)
-    elseif l > dmin
-        F_l = primal(l) == h_prev ? F_prev : cdf_ad_safe(component, l)
+    elseif !clipped
+        F_l = _shares(l) && l == h_prev ? F_prev :
+            cdf_ad_safe(component, _held(l))
         return _uniform_window_ibp(
             h, l, F_h, F_l,
-            _partial_expectation_at(pe, h, F_h),
-            _partial_expectation_at(pe, l, F_l), w
+            _partial_expectation_at(pe, _held(h), F_h),
+            _partial_expectation_at(pe, _held(l), F_l), w
         )
     end
     return _uw_clipped_mass(pe, h, F_h, w)
@@ -237,7 +242,7 @@ end
 # `(h F(h) - M(h)) / w` for a window clipped at the support edge, where `M`
 # is the partial expectation: the mass the window puts below `h`.
 @inline function _uw_clipped_mass(pe, h, F_h, w)
-    return (h * F_h - _partial_expectation_at(pe, h, F_h)) / w
+    return (h * F_h - _partial_expectation_at(pe, _held(h), F_h)) / w
 end
 
 @doc "
@@ -338,7 +343,7 @@ end
     if primal(h) / primal(scale(g.component)) <= 1
         return exp(_gamma_lower_logmass(g, h, w))
     end
-    return (h * F_h - g(h, F_h)) / w
+    return (h * F_h - g(_held(h), F_h)) / w
 end
 
 # The partial expectation is the mean times the CDF of the
@@ -705,7 +710,7 @@ function _pareto_uniform_ccdf(comp::Pareto, window::Uniform, x::Real)
     h <= xm && return one(T)
     isinf(h) && return zero(T)
     l = h - w
-    if l <= xm
+    if primal(l) <= primal(xm)
         p = _pareto_uniform_cdf(comp, window, x)
         return convert(T, one(p) - p)::T
     end
@@ -734,8 +739,8 @@ function _invgamma_uniform_cdf(comp::InverseGamma, window::Uniform, x::Real)
     end
     F_h = ccdf_ad_safe(inv_g, inv(h))
     M_h = m * ccdf_ad_safe(inv_gm1, inv(h))
-    F_l = l > 0 ? ccdf_ad_safe(inv_g, inv(l)) : zero(F_h)
-    M_l = l > 0 ? m * ccdf_ad_safe(inv_gm1, inv(l)) : zero(M_h)
+    F_l = primal(l) > 0 ? ccdf_ad_safe(inv_g, inv(l)) : zero(F_h)
+    M_l = primal(l) > 0 ? m * ccdf_ad_safe(inv_gm1, inv(l)) : zero(M_h)
     val = _uniform_window_ibp(h, l, F_h, F_l, M_h, M_l, w)
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
@@ -751,7 +756,7 @@ function _invgamma_uniform_ccdf(comp::InverseGamma, window::Uniform, x::Real)
     inv_g = Gamma(α, inv(θ); check_args = false)
     F_h = ccdf_ad_safe(inv_g, inv(h))
     l = h - w
-    if l <= 0 || F_h < oftype(F_h, 0.5)
+    if primal(l) <= 0 || F_h < oftype(F_h, 0.5)
         p = _invgamma_uniform_cdf(comp, window, x)
         return convert(T, one(p) - p)::T
     end
@@ -1016,7 +1021,7 @@ function uniform_window_ccdf(
     isinf(h) && return zero(T)
     l = h - w
     F_h = cdf_ad_safe(component, h)
-    if l <= dmin || F_h < oftype(F_h, 0.5)
+    if primal(l) <= primal(dmin) || F_h < oftype(F_h, 0.5)
         p = uniform_window_cdf(component, window, x, partial_expectation)
         return convert(T, one(p) - p)::T
     end
@@ -1111,7 +1116,7 @@ function uniform_window_ccdf(
     # evaluated it.
     x0 = xs[firstindex(xs) + i0 - 1]
     h_prev = primal(x0 - a)
-    F_prev = cdf_ad_safe(component, x0 - a)
+    F_prev = cdf_ad_safe(component, _held(x0 - a))
     S_prev = zero(F_prev)
     S_held = false
     for (j, x) in enumerate(xs)
@@ -1126,9 +1131,9 @@ function uniform_window_ccdf(
             continue
         end
         l = h - w
-        same = primal(h) == h_prev
-        F_h = same ? F_prev : cdf_ad_safe(component, h)
-        if l <= dmin || F_h < oftype(F_h, 0.5)
+        same = _shares(h) && h == h_prev
+        F_h = same ? F_prev : cdf_ad_safe(component, _held(h))
+        if primal(l) <= primal(dmin) || F_h < oftype(F_h, 0.5)
             val = _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
             p = convert(T, clamp(val, zero(val), one(val)))::T
             out[j] = convert(T, one(p) - p)::T
@@ -1138,12 +1143,12 @@ function uniform_window_ccdf(
             out[j] = convert(T, clamp(val, zero(val), one(val)))::T
             S_held = same && S_held
         else
-            S_h = same && S_held ? S_prev : _survival(component, h)
-            S_l = S_held && primal(l) == h_prev ? S_prev :
-                _survival(component, l)
-            F_l = primal(l) == h_prev ? F_prev : cdf_ad_safe(component, l)
+            meets = _shares(l) && l == h_prev
+            S_h = same && S_held ? S_prev : _survival(component, _held(h))
+            S_l = meets && S_held ? S_prev : _survival(component, _held(l))
+            F_l = meets ? F_prev : cdf_ad_safe(component, _held(l))
             between = _expectation_between(
-                component, pe, upe, l, h, F_l, F_h
+                component, pe, upe, _held(l), _held(h), F_l, F_h
             )
             val = (h * S_h - l * S_l + between) / w
             out[j] = convert(T, clamp(val, zero(val), one(val)))::T
