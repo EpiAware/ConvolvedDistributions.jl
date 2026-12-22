@@ -193,6 +193,20 @@ end
         @test agrees(ccdf(d, z), pdf(D, k) * ccdf(C, z + k) for k in ks)
     end
 
+    # A count plus point masses, counted in tenths.
+    masses = zip([1, 3, 17], [0.3, 0.3, 0.4])
+    D = Poisson(3.0)
+    d = convolved(D, DiscreteNonParametric([0.1, 0.3, 1.7], [0.3, 0.3, 0.4]))
+    for k in (15, 18, 22)
+        z = (10k + 1) / 10
+        above = sum(
+            pdf(D, j) * w for j in 0:200, (a, w) in masses
+                if 10j + a > 10k + 1
+        )
+        @test pdf(d, z) ≈ 0.3 * pdf(D, k)
+        @test ccdf(d, z) ≈ above
+    end
+
     # The log survival stays finite where the survival is tiny.
     d = convolved(NegativeBinomial(2.0, 0.3), LogNormal(0.5, 0.6))
     @test logccdf(d, 90.1) ≈ log(ccdf(d, 90.1))
