@@ -85,6 +85,8 @@ using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
     logccdf_ad_safe, safe_partype
 
+using PrecompileTools: @compile_workload, @setup_workload
+
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
 # `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
 import Statistics
@@ -193,5 +195,8 @@ include("TestUtils.jl")
 @static if VERSION >= v"1.11"
     include("public.jl")
 end
+
+# A precompile workload, last so that every method it calls exists.
+include("precompile.jl")
 
 end # module ConvolvedDistributions
