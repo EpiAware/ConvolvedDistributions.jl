@@ -472,10 +472,7 @@ const _CONVOLVED_TAIL = 1.0e-8
 # discrete lattice fold, the same class of union `_min2`/`_max2` guards
 # against.
 @noinline function _window_quantile(comp, p::Real)
-    # A component without its own `quantile` method would reach
-    # `Statistics.quantile(itr, p)` on a bare `quantile` call, so bracket the
-    # quantile through `cdf` instead; otherwise invert through `quantile`,
-    # rebuilding on primal parameters when the component has `params`.
+    # Rebuilt on primal parameters when the component has `params`.
     # A defective component's `cdf` levels off at its occurrence probability
     # `q`, so the quantile of the law conditional on occurrence is where the
     # `cdf` reaches `p * q`; without this the bracket never closes for large
@@ -484,7 +481,7 @@ const _CONVOLVED_TAIL = 1.0e-8
     pd = _primal_law(comp)
     T = _window_float(pd)
     level = _window_level(T, occ == 1 ? p : p * occ)
-    _has_own_quantile(comp, p) ||
+    _asks_quantile(comp) ||
         return _window_bound(cdf_bracket_quantile(pd, level), p, T)
     q = try
         float(quantile(pd, level))
@@ -524,38 +521,18 @@ function _window_level(::Type{T}, p) where {T <: Union{Float16, Float32}}
     return T(min(p, 1 - eps(T) / 2))
 end
 
-# Whether `quantile(comp, p)` resolves to a method other than the generic
-# `Statistics.quantile(itr, p)` fallback, which any duck type matches. The
-# method lookup (`which`, about 20 microseconds) cannot run inside a generated
-# function, so the answer is cached per type pair and refreshed when the world
-# counter moves, so a `quantile` method defined later is still seen. The
-# cached read is a few tens of nanoseconds and allocation free. Reads and
-# writes of the cache take `_OWN_QUANTILE_LOCK`, so concurrent callers are
-# safe. It is only called from `_window_quantile`, which every AD backend
-# treats as non-differentiable (ChainRulesCore `@non_differentiable`, Enzyme
-# `inactive`, Mooncake `@zero_derivative`), so no backend traces into it.
-const _OWN_QUANTILE_CACHE = Dict{Tuple{DataType, DataType}, Tuple{UInt, Bool}}()
-const _OWN_QUANTILE_LOCK = ReentrantLock()
-
-function _has_own_quantile(comp, p)::Bool
-    key = (typeof(comp), typeof(p))
-    world = Base.tls_world_age()
-    lock(_OWN_QUANTILE_LOCK)
-    hit = try
-        get(_OWN_QUANTILE_CACHE, key, nothing)
-    finally
-        unlock(_OWN_QUANTILE_LOCK)
-    end
-    hit !== nothing && hit[1] == world && return hit[2]
-    own = parentmodule(which(quantile, Tuple{key[1], key[2]})) !== Statistics
-    lock(_OWN_QUANTILE_LOCK)
-    try
-        _OWN_QUANTILE_CACHE[key] = (world, own)
-    finally
-        unlock(_OWN_QUANTILE_LOCK)
-    end
-    return own
-end
+# Whether to ask a law for its quantiles rather than search its `cdf`. Those of
+# Distributions.jl have a method of their own, if any law inside them does. Any
+# other type is searched, unless it has no `cdf`: a missing `quantile` method
+# cannot be seen by dispatch, as `Statistics.quantile` accepts anything.
+_asks_quantile(d) = !hasmethod(cdf, Tuple{typeof(d), Float64})
+_asks_quantile(d::UnivariateDistribution) =
+    parentmodule(typeof(d)) === Distributions
+_asks_quantile(d::Distributions.Truncated) = _asks_quantile(d.untruncated)
+_asks_quantile(d::Distributions.Censored) = _asks_quantile(d.uncensored)
+_asks_quantile(d::Distributions.AffineDistribution) = _asks_quantile(d.ρ)
+_asks_quantile(d::UnivariateMixture) =
+    all(_asks_quantile, Distributions.components(d))
 
 # Finite window bound from a primal quantile `q` at probability `p`.
 function _window_bound(q, p::Real, ::Type{T}) where {T}

@@ -146,39 +146,30 @@ end
     @test occurrence_probability(difference(y, y)) == 1.0
 end
 
-@testitem "_has_own_quantile is cheap, inferred and follows later definitions" begin
+@testitem "Only a law with quantiles of its own is asked for them" begin
     using Distributions, Test
-    using ConvolvedDistributions: _has_own_quantile
+    using ConvolvedDistributions: _asks_quantile
 
-    struct LateQuantile end
-    @test !_has_own_quantile(LateQuantile(), 0.5)
-    Distributions.quantile(::LateQuantile, p::Real) = p
-    @test _has_own_quantile(LateQuantile(), 0.5)
-    @test (@inferred _has_own_quantile(LateQuantile(), 0.5)) isa Bool
-end
+    struct CdfOnlyLaw <: ContinuousUnivariateDistribution end
+    Distributions.cdf(::CdfOnlyLaw, x::Real) = cdf(Exponential(), x)
+    struct QuantileOnlyDuck end
+    Distributions.quantile(::QuantileOnlyDuck, p::Real) = p
 
-@testitem "_has_own_quantile is safe to call from many tasks at once" begin
-    using Distributions, Test
-    using ConvolvedDistributions: _has_own_quantile
-
-    struct ThreadedOwn end
-    struct ThreadedBare end
-    Distributions.quantile(::ThreadedOwn, p::Real) = p
-
-    results = fetch.(
-        [
-            Threads.@spawn(
-                [
-                    (
-                        _has_own_quantile(ThreadedOwn(), 0.5),
-                        _has_own_quantile(ThreadedBare(), 0.5),
-                    )
-                        for _ in 1:2000
-                ]
-            ) for _ in 1:8
-        ]
+    asked = (
+        Gamma(2.0, 1.0), truncated(Gamma(2.0, 1.0); upper = 3.0),
+        2.0 * Gamma(2.0, 1.0) + 1.0, censored(Normal(), -1.0, 1.0),
+        MixtureModel([Normal(), Normal(3.0, 1.0)]), QuantileOnlyDuck(),
     )
-    @test all(all(==((true, false)), r) for r in results)
+    searched = (
+        CdfOnlyLaw(), truncated(CdfOnlyLaw(), 0.0, 3.0),
+        MixtureModel([CdfOnlyLaw(), CdfOnlyLaw()]),
+    )
+    for d in asked
+        @test @inferred(_asks_quantile(d))
+    end
+    for d in searched
+        @test !@inferred(_asks_quantile(d))
+    end
 end
 
 @testitem "A defective UnivariateDistribution gets a window at the conditional quantile" begin
