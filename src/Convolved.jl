@@ -89,8 +89,8 @@ struct Convolved{
         S <: Distributions.ValueSupport,
     } <:
     AbstractConvolvedDistribution{Distributions.Univariate, S}
-    "Tuple of independent component distributions to be summed."
-    components::C
+    "The tuple of independent component distributions to be summed, in a box."
+    box::Base.RefValue{C}
     "Solver method choosing the analytic vs numeric quadrature backend."
     method::M
 
@@ -102,7 +102,7 @@ struct Convolved{
         }
         _check_components(components)
         S = _components_support(components)
-        return new{C, typeof(method), S}(components, method)
+        return new{C, typeof(method), S}(Ref(components), method)
     end
 
     function Convolved(components::C, method::M) where {
@@ -110,9 +110,15 @@ struct Convolved{
         }
         _check_components(components)
         S = _components_support(components)
-        return new{C, M, S}(components, method)
+        return new{C, M, S}(Ref(components), method)
     end
 end
+
+# `d.components` reads the boxed tuple.
+function Base.getproperty(d::Convolved, s::Symbol)
+    return s === :components ? getfield(d, :box)[] : getfield(d, s)
+end
+Base.propertynames(::Convolved) = (:components, :method)
 
 const _DiscreteConvolved = Convolved{<:Tuple, <:AbstractSolverMethod, Discrete}
 

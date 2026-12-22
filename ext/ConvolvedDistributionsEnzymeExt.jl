@@ -3,7 +3,7 @@ module ConvolvedDistributionsEnzymeExt
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _panel_nodes,
-    _check_route, _check_strict
+    _check_route, _check_strict, GaussLegendre
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -64,5 +64,9 @@ EnzymeRules.inactive(::typeof(_panel_nodes), args...) = nothing
 # inactive so Enzyme does not compile the route resolution behind them.
 EnzymeRules.inactive(::typeof(_check_route), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_strict), args...) = nothing
+
+# A solver payload is constant data: its nodes and weights carry no tangent, so
+# Enzyme needs no shadow for it wherever a law holds one.
+EnzymeRules.inactive_type(::Type{<:GaussLegendre}) = true
 
 end
