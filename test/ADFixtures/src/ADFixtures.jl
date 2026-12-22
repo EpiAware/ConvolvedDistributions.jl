@@ -1083,6 +1083,31 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs_discrete),)
     )
 
+    # A law whose density is infinite at an end, for counts in the bulk and far
+    # in the tail.
+    _push!(
+        "Mixed Poisson rough Gamma law logpdf and cdf",
+        (θ, ks) -> begin
+            d = mixed(Poisson, Gamma(θ[1], θ[2]))
+            sum(k -> logpdf(d, k) + cdf(d, k), ks)
+        end,
+        [0.3, 5.0], (Constant([0, 2, 40]),)
+    )
+    # A duck-typed law gives only its density a derivative.
+    _push!(
+        "Mixed Poisson duck-typed rough Gamma law logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(Poisson, _DuckLaw(Gamma(θ[1], θ[2]))), k), ks
+        ),
+        [0.3, 5.0], (Constant([0, 2, 40]),)
+    )
+    _push!(
+        "Mixed Poisson rough Weibull law logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(Poisson, Weibull(θ[1], θ[2])), k), ks
+        ),
+        [0.5, 5.0], (Constant([0, 2, 40]),)
+    )
     # A law mixed over a callable: the Beta shapes of the success probability
     # reach the mass function through the callable.
     _push!(
