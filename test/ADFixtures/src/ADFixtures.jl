@@ -318,6 +318,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         copy(obs), (Constant(obs),)
     )
+    # The difference peaks inside its support, where the integral splits.
+    _push!(
+        "Convolved Gamma+Difference(LogNormal,LogNormal) heavy logcdf",
+        (θ, x) -> begin
+            # A small rule keeps the ReverseDiff tape small.
+            method = NumericSolver(GaussLegendre(; n = 6))
+            gap = difference(
+                LogNormal(θ[2], θ[3]), LogNormal(1.0, 3.0); method
+            )
+            logcdf(convolved(Gamma(θ[1], 2.0), gap; method), x)
+        end,
+        [2.5, 1.0, 3.0], (Constant(3.0),)
+    )
     # Convolved analytic moments: mean/var are the sums of the component
     # moments, so the gradient flows through each component's closed-form
     # `mean`/`var`. The `obs` context is unused but keeps the scenario shape
