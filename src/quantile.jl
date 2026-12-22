@@ -147,14 +147,19 @@ end
 function _first_reaching(level::F, target, a::Float64, b::Float64) where {F}
     la, lb = level(a), level(b)
     fa, fb = la - target, lb - target
+    tol = 1.0e-13 * abs(target)
     side = slow = bisections = 0
     while nextfloat(a) < b
-        b - a <= 1.0e-10 * abs(b) && lb - la <= 1.0e-13 * abs(target) && break
+        b - a <= 1.0e-10 * abs(b) && lb - la <= tol && break
         width = b - a
         x = NaN
         if slow < 2
-            # Kept off the ends, so that the far one closes in too.
-            margin = min(4 * eps(max(abs(a), abs(b))), width / 2)
+            # Kept off the ends by enough to move the level by half its
+            # tolerance, so that the far end closes in too.
+            margin = max(
+                4 * eps(max(abs(a), abs(b))), tol / 2 * width / (lb - la)
+            )
+            margin = min(margin, width / 2)
             x = clamp((fa * b - fb * a) / (fa - fb), a + margin, b - margin)
         end
         if !(a < x < b)
@@ -208,8 +213,9 @@ function _law_quantile(generic::F, d, components, p) where {F}
     return generic(d, components, p, d.method)
 end
 
-# Above this the quantile is found from the log survival, which resolves the
-# levels next to one.
+# Above this a continuous quantile is found from the log survival, which resolves
+# the levels next to one. A lattice law keeps the `cdf`, where a level equal to
+# one of its steps compares exactly.
 const _QUANTILE_UPPER = 0.9
 
 # The quantile of a law with no closed form, found on primal values so it
@@ -217,12 +223,12 @@ const _QUANTILE_UPPER = 0.9
 @noinline function _numeric_quantile(d, p::Real)
     level = Float64(primal(p))
     dp = primal_distribution(d)
+    lattice = _component_support(typeof(d)) === Discrete
     q = cdf_bracket_quantile(
-        dp, level; tail = level > _QUANTILE_UPPER ? :upper : :lower,
-        start = _quantile_start(dp, level)
+        dp, level; start = _quantile_start(dp, level),
+        tail = !lattice && level > _QUANTILE_UPPER ? :upper : :lower
     )
-    integer = _component_support(typeof(d)) === Discrete && isfinite(q)
-    return integer ? Int(q) : q
+    return lattice && isfinite(q) ? Int(q) : q
 end
 
 # Where to search from: the components' own quantiles combined.
