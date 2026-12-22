@@ -368,6 +368,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [1.5, 2.0], (Constant(cdf_obs),)
     )
+    # Separate scales that are equal at the test point, where the two laws merge
+    # into one.
+    _push!(
+        "Convolved Gamma+Gamma equal separate scales logcdf",
+        (θ, xs) -> sum(
+            x -> logcdf(
+                convolved(Gamma(θ[1], θ[2]), Gamma(θ[3], θ[4])), x
+            ),
+            xs
+        ),
+        [0.8, 2.0, 1.5, 2.0], (Constant(cdf_obs),)
+    )
     # Delays whose mean is far larger than the points, or overflows.
     _push!(
         "Convolved heavy tail+Uniform closed-form logccdf",

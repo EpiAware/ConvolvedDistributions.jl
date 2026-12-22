@@ -345,3 +345,35 @@ end
         @test cdf(convolved(Y, X), s) ≈ value rtol = 1.0e-10
     end
 end
+
+@testitem "The derivative in a shape that is a whole number" begin
+    using Distributions, ForwardDiff
+
+    # The density has no kink at zero there, but its derivative in the shape
+    # goes as the log. The references are closed forms: one `Gamma`, and the
+    # ratio of two `Gamma`s as a `Beta`.
+    n = NumericSolver()
+    slope(f, a; h = 1.0e-3) = (
+        8 * (f(a + h) - f(a - h)) - (f(a + 2 * h) - f(a - 2 * h))
+    ) / (12 * h)
+    orders = (
+        (verb, x, y) -> verb(x, y; method = n),
+        (verb, x, y) -> verb(y, x; method = n),
+    )
+    for a in (1.0, 2.0, 5.0), x in (0.5, 2.0, 5.0, 20.0), order in orders
+        for f in (pdf, cdf, logccdf)
+            law(t) = order(convolved, Gamma(t, 2.0), Gamma(1.3, 2.0))
+            @test ForwardDiff.derivative(t -> f(law(t), x), a) ≈
+                slope(t -> f(Gamma(t + 1.3, 2.0), x), a) atol = 1.0e-8
+        end
+    end
+    for a in (1.0, 2.0, 5.0), x in (0.5, 2.0, 5.0, 20.0)
+        share = x / (1 + x)
+        above(t) = ratio(Gamma(t, 1.0), Gamma(1.3, 1.0); method = n)
+        below(t) = ratio(Gamma(1.3, 1.0), Gamma(t, 1.0); method = n)
+        @test ForwardDiff.derivative(t -> cdf(above(t), x), a) ≈
+            slope(t -> cdf(Beta(t, 1.3), share), a) atol = 1.0e-8
+        @test ForwardDiff.derivative(t -> cdf(below(t), x), a) ≈
+            slope(t -> cdf(Beta(1.3, t), share), a) atol = 1.0e-8
+    end
+end
