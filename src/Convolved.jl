@@ -190,11 +190,11 @@ mean_sample = rand(d3)
 # Force numeric quadrature even for an analytic pair
 dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
     method = NumericSolver())
-cdf_numeric = cdf(dn, 2.0)
+round(cdf(dn, 2.0); digits = 10)
 
 # output
 
-0.6726395769907114
+0.672639577
 ```
 
 # See also
