@@ -11,8 +11,8 @@
 #   mapped through `r(t)`. Neither a component much narrower than the other
 #   nor a point far in the tail falls between the nodes, and the answer does
 #   not depend on the order of the components.
-# - Next to an end where a density diverges (a `Gamma` or `Weibull` shape below
-#   one), the integral runs over the log distance from that end, where a power
+# - Next to an end where a density diverges or has a kink (a `Gamma` or `Weibull`
+#   shape that is not a whole number), the integral runs over the log distance from that end, where a power
 #   law is a smooth exponential.
 # - The part of `C` cut off the window is added back as its mass times `K` at
 #   the cut.
@@ -81,7 +81,7 @@ _has_survival(d::ContinuousUnivariateDistribution) =
     isone(occurrence_probability(d))
 
 # ---------------------------------------------------------------------------
-# Component quantiles and divergent ends
+# Component quantiles and rough ends
 # ---------------------------------------------------------------------------
 
 # Levels whose quantiles set the panel widths. They step geometrically toward
@@ -90,7 +90,7 @@ const _MESH_LEVELS = (
     _CONVOLVED_TAIL, 1.0e-6, 1.0e-4, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99,
     1 - 1.0e-4, 1 - 1.0e-6, 1 - _CONVOLVED_TAIL,
 )
-const _QUARTILES = (6, 8)
+const _PERCENTILES = (4, 10)
 
 const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
 
@@ -105,22 +105,63 @@ _bounds_quantiles(comp) = _has_own_quantile(comp, 0.5) ||
     applicable(cdf, comp, 0.5)
 _bounds_quantiles(::AbstractConvolvedDistribution) = true
 
-# Whether a density diverges at the support end `s`, read from how fast the mass
-# next to it grows: mass `u^a` within `u` of the end has density `u^(a - 1)`.
-# A heavy lower tail, such as a wide `LogNormal`'s, also reads as `a < 1` and
-# also belongs on the log scale. `Exponential` and `Uniform` have `a = 1`.
-function _diverges_low(points, s)
-    isfinite(s) || return false
-    return _divergent_exponent(points[2] - s, points[3] - s)
+# Where `z` lies in the law: `-1` below both 1% points combined, `1` above both
+# 99% points combined, and `0` in the bulk between, by a union bound.
+function _side(op, z, cpts, rpts)
+    lo, hi = _PERCENTILES
+    z < _combined(op, cpts[lo], cpts[hi], rpts[lo]) && return -1
+    z > _combined(op, cpts[hi], cpts[lo], rpts[hi]) && return 1
+    return 0
 end
-function _diverges_high(points, s)
-    isfinite(s) || return false
-    n = length(points)
-    return _divergent_exponent(s - points[n - 1], s - points[n - 2])
+_combined(::_Sum, c, c_opposite, r) = r + c
+_combined(::_Gap, c, c_opposite, r) = r - c_opposite
+_combined(::_Scaled, c, c_opposite, r) = r * c
+function _combined(::_Quotient, c, c_opposite, r::T) where {T}
+    return c > 0 && c_opposite > 0 && r > 0 ? r / c_opposite : T(NaN)
 end
-function _divergent_exponent(near, far)
-    far > 0 || return false
-    return log(far / max(near, zero(near))) > log(1.0e-4 / 1.0e-6) / 0.999
+
+# In the bulk the outermost levels hold too little mass to need panels.
+_drop_tails(x::NTuple{N, T}, bulk::Bool) where {N, T} =
+    bulk ? ntuple(i -> 2 < i < N - 1 ? x[i] : T(NaN), Val(N)) : x
+
+# The exponent `a` of the mass `u^a` within a distance `u` of a support end
+# where that power law is not smooth, and `Inf` where linear panels do. The
+# density `u^(a - 1)` diverges for `a < 1` and has a kink for any other `a` that
+# is not an integer, until `a` is large enough for the kink to be negligible. It
+# is read from the quantiles by the end, so it needs no density there.
+_low_exponent(points, s) = _rough_exponent(points, s, 1)
+_high_exponent(points, s) = _rough_exponent(reverse(points), s, -1)
+function _rough_exponent(points, s::T, side) where {T}
+    isfinite(s) && !isnan(first(points)) || return T(Inf)
+    # Next to an end away from zero the innermost quantiles can round to it.
+    for i in 2:5
+        near, far = side * (points[i] - s), side * (points[i + 1] - s)
+        near > 1.0e4 * eps(abs(s)) || continue
+        a = T(log(_MESH_LEVELS[i + 1] / _MESH_LEVELS[i])) / log(far / near)
+        smooth = a > _SMOOTH_EXPONENT ||
+            abs(a - max(round(a), 1)) < T(0.01) * a
+        return smooth ? T(Inf) : a
+    end
+    return T(0.5)
+end
+const _SMOOTH_EXPONENT = 8.0
+
+# Where the density of a component has a kink inside its support, on primal
+# values. A sum has one where a support end of every part adds up, as in the
+# triangle of two `Uniform`s; a part with no finite end smooths them all out.
+_kinks(d) = ()
+function _kinks(d::Convolved)
+    sums = [0.0]
+    for c in d.components
+        edges = _edge_points(c)
+        sums = unique!([s + e for s in sums for e in edges])
+    end
+    return sums
+end
+_edge_points(c::Convolved) = _kinks(c)
+function _edge_points(c)
+    ends = (Float64(primal(minimum(c))), Float64(primal(maximum(c))))
+    return Float64[e for e in ends if isfinite(e)]
 end
 
 # ---------------------------------------------------------------------------
@@ -131,9 +172,9 @@ end
 #   anchor 0:  t = v
 #   anchor 1:  t = s + side * exp(v), `s` the support end of `C`
 #   anchor 2:  r = s + side * exp(v), `s` the support end of `R`
-# and the operation gives the other, so the distance from a divergent end is
+# and the operation gives the other, so the distance from a rough end is
 # never the difference of two nearly equal numbers. `cut` marks a run that
-# stops short of its divergent end. An unused run has no edges.
+# stops short of its rough end. An unused run has no edges.
 struct _Run{T}
     anchor::Int
     side::Int
@@ -156,12 +197,13 @@ struct _Mesh{T}
 end
 
 # Quantile gaps one panel may cover.
-const _GAPS_PER_PANEL = 2.0
+const _GAPS_PER_PANEL = 3.0
 # Panels in `v` are never wider than this on the log scale.
 const _LOG_PANEL = 4.0
-# The log scale stops this fraction of the smallest length of the integrand
-# short of the divergent end; the mass beyond is added in closed form.
-const _LOG_CUT = 1.0e-10
+# The log scale stops short of the rough end, and the mass beyond is added with
+# `K` held at the stop. For mass `u^a` that is in error by `u^(1 + a)`, which
+# this bounds, with `u` relative to the smallest length of the integrand.
+const _LOG_CUT_ERROR = 1.0e-12
 
 # The end of the longest panel from `p`, at most `q`, that the mesh points `x`
 # allow. A panel may cover `_GAPS_PER_PANEL` of the narrowest gap between points
@@ -233,7 +275,7 @@ end
 
 # Interior kinks of `R` and `C` are panel edges, so every panel is smooth.
 function _edges(x, y, kinks, lo::T, hi::T, cap = T(Inf)) where {T}
-    edges = T[lo]
+    edges = sizehint!(T[lo], 24)
     for k in kinks
         last(edges) < k < hi && _append_panels!(edges, x, y, T(k), cap)
     end
@@ -249,28 +291,26 @@ function _log_points(x::NTuple{N, T}, s, side) where {N, T}
 end
 _ordered(x::Tuple, increasing::Bool) = increasing ? x : reverse(x)
 
-# Smallest positive distance of the points `x` and `others` from `s`.
-function _nearest(s::T, side, x, others...) where {T}
-    u = T(Inf)
-    for v in x
+# Smallest positive distance from `s` of the points `x` and of `last`.
+function _nearest(s::T, side, x, last) where {T}
+    return minimum((x..., last)) do v
         d = side * (v - s)
-        d > 0 && (u = min(u, d))
+        d > 0 ? d : T(Inf)
     end
-    for v in others
-        d = side * (v - s)
-        d > 0 && (u = min(u, d))
-    end
-    return u
 end
 
 # A run on the log scale from the end `s`, over distances `[near, far]`. `x`
-# are the mesh points of the component that diverges there and `y` those of the
-# other, both as values of the anchored variable.
+# are the mesh points of the component with the rough end and `y` those of the
+# other, both as values of the anchored variable, and `scale` is the smallest
+# length the integrand has by `s`.
 function _log_run(
-        anchor, s::T, side, near::T, far::T, x, y, y_end, kinks
+        anchor, s::T, side, a::T, near::T, far::T, x, y, scale, kinks
     ) where {T}
-    scale = min(far, _nearest(s, side, y, y_end))
-    start = max(T(_LOG_CUT) * scale, 8 * eps(abs(s)), 2 * floatmin(T))
+    depth = T(_LOG_CUT_ERROR)^(1 / (1 + min(a, one(a))))
+    scale = min(far, scale)
+    # Next to an end away from zero, rounding `s + u` costs a rough density
+    # `eps(s) / u` of its value.
+    start = max(depth * scale, sqrt(eps(abs(s)) * scale), 2 * floatmin(T))
     start = min(max(near, start), far / 2)
     lx = _ordered(_log_points(x, s, side), side > 0)
     ly = _ordered(_log_points(y, s, side), side > 0)
@@ -286,73 +326,95 @@ end
         op::_PairOp, z::T, lo::T, hi::T, cpts, rpts,
         cends::NTuple{2, T}, rends::NTuple{2, T}, ckinks, rkinks
     ) where {T}
+    bulk = _side(op, z, cpts, rpts) == 0
+    cmesh, rmesh = _drop_tails(cpts, bulk), _drop_tails(rpts, bulk)
     up = _increasing(op, z)
     to_t(r) = _inverse(op, z, r)
     to_r(t) = _partner(op, z, t)
     # `R`'s points and ends as values of `t`, in increasing order.
-    rt = _ordered(map(to_t, rpts), up)
+    rt = _ordered(map(to_t, rmesh), up)
     rlow, rhigh = _ordered(map(to_t, rends), up)
-    kinks = sort!(T[T.(ckinks); T[to_t(k) for k in rkinks]])
+    kinks = _merged_points(T, ckinks, rkinks, to_t)
 
-    # An infinite end is cut past the bulk of `C`, and past the point where the
-    # kernel of `R` stops growing.
+    # An infinite end is cut past the bulk of `C`, and past where the kernel of
+    # `R` levels off.
     cut_low, cut_high = !isfinite(lo), !isfinite(hi)
-    q1, q3 = minmax(to_t(rpts[_QUARTILES[1]]), to_t(rpts[_QUARTILES[2]]))
-    a = cut_low ? _finite_min(first(cpts), q1) : lo
-    b = cut_high ? _finite_max(last(cpts), q3) : hi
+    r1, r2 = _finite_ends(rt)
+    a = cut_low ? _finite_min(_beyond(cpts...), r1) : lo
+    b = cut_high ? _finite_max(_beyond(reverse(cpts)...), r2) : hi
     none = _Run{T}()
     b > a || return _Mesh{T}(none, none, a, a, a, cut_low, cut_high)
 
-    # The divergent end, if any, by each end of the window. It may lie outside
-    # the window, but matters while it is closer than the window is wide.
-    near_low(s) = 0 <= a - s < b - a
-    near_high(s) = 0 <= s - b < b - a
-    r_low, r_high = _ordered(
-        (_diverges_low(rpts, rends[1]), _diverges_high(rpts, rends[2])), up
+    # The rough end, if any, by each end of the window. It may lie outside the
+    # window, but matters while it is closer than the window is wide.
+    c_ends = (_low_exponent(cpts, cends[1]), _high_exponent(cpts, cends[2]))
+    r_ends = _ordered(
+        (_low_exponent(rpts, rends[1]), _high_exponent(rpts, rends[2])), up
     )
-    c_low = _diverges_low(cpts, cends[1]) || op isa _Scaled
-    c_high = _diverges_high(cpts, cends[2])
-    nearest(c, r, gap_c, gap_r) =
-        c && (gap_c <= gap_r || !r) ? 1 : r ? 2 : 0
-    low = nearest(
-        c_low && near_low(cends[1]), r_low && near_low(rlow),
-        a - cends[1], a - rlow
-    )
-    high = nearest(
-        c_high && near_high(cends[2]), r_high && near_high(rhigh),
-        cends[2] - b, rhigh - b
-    )
+    # The operation puts a `Product`'s `r` at infinity where `t` is zero.
+    op isa _Scaled && (c_ends = (min(c_ends[1], one(T)), c_ends[2]))
+    function nearest(gap_c, a_c, gap_r, a_r)
+        c = isfinite(a_c) && 0 <= gap_c < b - a
+        r = isfinite(a_r) && 0 <= gap_r < b - a
+        return c && !(r && gap_r < gap_c) ? (1, a_c) : r ? (2, a_r) : (0, a_c)
+    end
+    low, a_low = nearest(a - cends[1], c_ends[1], a - rlow, r_ends[1])
+    high, a_high = nearest(cends[2] - b, c_ends[2], rhigh - b, r_ends[2])
 
     if low == high == 0
-        run = _Run{T}(0, 1, false, _edges(cpts, rt, kinks, a, b))
+        run = _Run{T}(0, 1, false, _edges(cmesh, rt, kinks, a, b))
         return _Mesh{T}(run, none, a, b, b, cut_low, cut_high)
     end
     mid = low == 0 ? a : high == 0 ? b : a + (b - a) / 2
-    function log_run(anchor, from, to, at_low)
+    # How close the other component comes to the rough end. In a tail, where the
+    # kernel can vary by orders of magnitude over the bulk of the component
+    # with that end, also how close its own bulk does.
+    function scale(own, other, other_end, s, side)
+        near = _nearest(s, side, other, other_end)
+        return bulk ? near : min(near, _nearest(s, side, (), own[side > 0 ? 6 : 8]))
+    end
+    function log_run(anchor, exponent, from, to, at_low)
         anchor == 0 && return none
         if anchor == 1
             s, y_end = at_low ? (cends[1], rlow) : (cends[2], rhigh)
             side = at_low ? 1 : -1
             return _log_run(
-                1, s, side, side * (from - s), side * (to - s),
-                cpts, rt, y_end, kinks
+                1, s, side, exponent, side * (from - s), side * (to - s),
+                cmesh, rt, scale(cpts, map(to_t, rpts), y_end, s, side), kinks
             )
         end
         # `r` moves with `t` or against it.
         side = at_low == up ? 1 : -1
         s = side > 0 ? rends[1] : rends[2]
-        ct = _ordered(map(to_r, cpts), up)
-        rk = sort!(T[T.(rkinks); T[to_r(k) for k in ckinks]])
+        y_end = to_r(at_low ? cends[1] : cends[2])
+        ct = _ordered(map(to_r, cmesh), up)
+        rk = _merged_points(T, rkinks, ckinks, to_r)
         return _log_run(
-            2, s, side, side * (to_r(from) - s), side * (to_r(to) - s),
-            rpts, ct, to_r(at_low ? cends[1] : cends[2]), rk
+            2, s, side, exponent,
+            side * (to_r(from) - s), side * (to_r(to) - s),
+            rmesh, ct, scale(rpts, map(to_r, cpts), y_end, s, side), rk
         )
     end
     return _Mesh{T}(
-        log_run(low, a, mid, true), log_run(high, b, mid, false),
+        log_run(low, a_low, a, mid, true), log_run(high, a_high, b, mid, false),
         a, b, mid, cut_low, cut_high
     )
 end
+
+# The points `x` and, through `f`, `y`, in increasing order.
+function _merged_points(::Type{T}, x, y, f::F) where {T, F}
+    points = T[]
+    for v in x
+        push!(points, v)
+    end
+    for v in y
+        push!(points, f(T(v)))
+    end
+    return sort!(points)
+end
+
+# Two more gaps past the outermost point, about four more decades of mass.
+_beyond(outermost, next, rest...) = outermost + 2 * (outermost - next)
 
 _finite_min(a, b) = isfinite(b) ? min(a, b) : a
 _finite_max(a, b) = isfinite(b) ? max(a, b) : a
@@ -383,6 +445,10 @@ function _pair_integral(
     a, b = T(tlo), T(thi)
     up = _increasing(op, primal(z))
     t1, t2 = _ordered((T(_inverse(op, z, r1)), T(_inverse(op, z, r2))), up)
+    if op isa _Quotient && iszero(primal(z))
+        # `r` is zero whatever `t` is.
+        t1, t2 = _within_support(R, zero(z)) ? (T(-Inf), T(Inf)) : (b, b)
+    end
     lo, hi = _max2(a, t1), _min2(b, t2)
     # Where `R` is past its support the kernel is constant, so that part of the
     # branch contributes its mass.
@@ -451,19 +517,24 @@ function _run_integral(
         acc += quad(integrand, T(edges[i]), i == n - 1 ? v1 : T(edges[i + 1]))
     end
     run.cut || return acc
-    # The mass between the divergent end and the cut.
+    # What lies between the rough end and the stop: the mass of the component
+    # with the rough end, times the other factor there.
     t, r, slope = _locate(op, z, s, anchor, side, v0)
     if anchor == 1
-        mass = side > 0 ? _mass_below(C, t) - _mass_below(C, from) :
-            _mass_above(C, t) - _mass_above(C, from)
-        return acc + _kernel(q, op, R, t, r) * mass
+        return acc + _kernel(q, op, R, t, r) * _mass_between(C, side, from, t)
     end
-    q isa _Density || return acc
-    r0 = _partner(op, z, from)
-    mass = side > 0 ? _mass_below(R, r) - _mass_below(R, r0) :
-        _mass_above(R, r) - _mass_above(R, r0)
-    return acc + mass * pdf_ad_safe(C, t) * _density_weight(op, t) *
-        _inverse_slope(op, z, r)
+    r0 = T(_partner(op, z, from))
+    other = pdf_ad_safe(C, t) * _inverse_slope(op, z, r)
+    q isa _Density || return acc +
+        _kernel(q, op, R, t, r) * other * abs(r - r0)
+    return acc + _mass_between(R, side, r0, r) * _density_weight(op, t) * other
+end
+
+# Mass between a point at or by the lower (`side > 0`) or upper support end and
+# `t` further in.
+function _mass_between(d, side, near, t)
+    return side > 0 ? _mass_below(d, t) - _mass_below(d, near) :
+        _mass_above(d, t) - _mass_above(d, near)
 end
 
 _run_end(d, side) = side > 0 ? minimum(d) : maximum(d)
@@ -481,9 +552,121 @@ end
     return log(side * ((anchor == 1 ? t : T(_partner(op, z, t))) - s))
 end
 
+# ---------------------------------------------------------------------------
+# The laws
+# ---------------------------------------------------------------------------
+
+# The operation of a law, its integration component `C` and the other, `R`.
+function _pair(d::Convolved)
+    rest = _rest_distribution(d.components[1:(end - 1)], d.method)
+    return _Sum(), d.components[end], rest
+end
+_pair(d::Difference) = (_Gap(), d.y, d.x)
+_pair(d::Product) = (_Scaled(), d.y, d.x)
+_pair(d::Ratio) = (_Quotient(), d.y, d.x)
+
 # The panel rule of a law's solver payload.
-_panel_rule(d) = _panel_rule(d.method.solver, _native_quadrature(d))
-function _panel_rule(solver, native::Bool)
-    return (g, a, b) -> native ? gl_integrate(g, a, b, _PANEL_GL) :
-        integrate(solver, g, a, b)
+struct _PanelRule{S}
+    solver::S
+end
+(rule::_PanelRule{Nothing})(g::G, a, b) where {G} = gl_integrate(g, a, b, _PANEL_GL)
+(rule::_PanelRule)(g::G, a, b) where {G} = integrate(rule.solver, g, a, b)
+_panel_rule(solver) = _PanelRule(solver)
+_panel_rule(::GaussLegendre{_DEFAULT_NODES}) = _PanelRule(nothing)
+
+# The mesh points of a law's pair, for a point of type `Z`.
+function _law_points(d, ::Type{Z}) where {Z}
+    _, C, R = _pair(d)
+    return _pair_points(C, R, _small_float(float(promote_type(Z, safe_partype(d)))))
+end
+
+function _law_integral(q::_Quantity, d, z, points)
+    op, C, R = _pair(d)
+    quad = _panel_rule(d.method.solver)
+    return _pair_integral(q, op, quad, C, R, z, minimum(C), maximum(C), points)
+end
+# A denominator on both sides of zero splits there: `R <= z t` turns into
+# `R >= z t` for a negative `t`.
+function _law_integral(q::_Quantity, d::Ratio, z, points)
+    op, C, R = _pair(d)
+    quad = _panel_rule(d.method.solver)
+    lo, hi = minimum(C), maximum(C)
+    result = zero(_quad_float(typeof(z)))
+    if hi > 0
+        result += _pair_integral(q, op, quad, C, R, z, _max2(lo, zero(lo)), hi, points)
+    end
+    if lo < 0
+        result += _pair_integral(
+            _opposite(q), op, quad, C, R, z, lo, _min2(hi, zero(hi)), points
+        )
+    end
+    return result
+end
+_opposite(::_Density) = _Density()
+_opposite(::_Below) = _Above()
+_opposite(::_Above) = _Below()
+
+# The density, the CDF and the survival by quadrature. Past `_NEAR_ONE` a
+# probability is found from its complement, which keeps the digits that rounding
+# towards one loses and keeps the CDF monotone.
+const _NEAR_ONE = 0.99
+
+function _complemented(q, allowed::Bool, d, z, points)
+    allowed || return _law_integral(q, d, z, points)
+    side = _side(first(_pair(d)), primal(z), points.c, points.r)
+    if side != (q isa _Below ? 1 : -1)
+        p = _law_integral(q, d, z, points)
+        primal(p) > _NEAR_ONE || return p
+    end
+    return 1 - _law_integral(_opposite(q), d, z, points)
+end
+
+function _numeric_pdf(d, z::Real, points = _law_points(d, typeof(z)))
+    T = _quad_float(typeof(z))
+    isnan(z) && return _narrow(_quad_eltype(d, z), T(NaN))
+    minimum(d) < z < maximum(d) || return _narrow(_quad_eltype(d, z), zero(T))
+    f = _law_integral(_Density(), d, z, points)
+    return _narrow(_quad_eltype(d, z), max(f, zero(f)))
+end
+
+function _numeric_cdf(d, z::Real, points = _law_points(d, typeof(z)))
+    T = _quad_float(typeof(z))
+    isnan(z) && return _narrow(_quad_eltype(d, z), T(NaN))
+    z <= minimum(d) && return _narrow(_quad_eltype(d, z), zero(T))
+    z >= maximum(d) &&
+        return _narrow(_quad_eltype(d, z), _occ_as(T, occurrence_probability(d)))
+    p = _complemented(_Below(), _survives(d), d, z, points)
+    return _narrow(_quad_eltype(d, z), clamp(p, zero(p), one(p)))
+end
+
+function _numeric_ccdf(d, z::Real)
+    T = _quad_float(typeof(z))
+    isnan(z) && return _narrow(_quad_eltype(d, z), T(NaN))
+    z <= minimum(d) && return _narrow(_quad_eltype(d, z), one(T))
+    z >= maximum(d) && return _narrow(_quad_eltype(d, z), zero(T))
+    points = _law_points(d, typeof(z))
+    p = _complemented(_Above(), true, d, z, points)
+    return _narrow(_quad_eltype(d, z), clamp(p, zero(p), one(p)))
+end
+
+# Whether the survival of `d` can be integrated directly: quadrature is its
+# route, and both components are proper laws with a survival of their own. The
+# survival of any other law is `1 - cdf`.
+function _survives(d)
+    _, C, R = _pair(d)
+    return _has_survival(C) && _has_survival(R)
+end
+
+_route_ccdf(d, z) = _survives(d) ? _numeric_ccdf(d, z) : 1 - _cdf_route(d, z)
+
+function _route_logcdf(d, z)
+    p = _cdf_route(d, z)
+    primal(p) > _NEAR_ONE && _survives(d) && return log1p(-_numeric_ccdf(d, z))
+    return p <= 0 ? oftype(float(p), -Inf) : log(p)
+end
+
+function _route_logccdf(d, z)
+    p = _route_ccdf(d, z)
+    primal(p) > _NEAR_ONE && return log1p(-_cdf_route(d, z))
+    return p <= 0 ? oftype(float(p), -Inf) : log(p)
 end

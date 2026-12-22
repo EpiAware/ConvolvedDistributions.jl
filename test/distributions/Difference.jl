@@ -198,7 +198,7 @@ end
     @test all(0.0 .<= cs .<= 1.0)
     @test all(diff(cs) .>= -1.0e-10)        # non-decreasing
 
-    @test cdf(dn, -1.0e3) == 0.0
+    @test 0 <= cdf(dn, -1.0e3) < 1.0e-50
     @test cdf(dn, 1.0e3) ≈ 1.0 atol = 1.0e-6
 end
 

@@ -286,11 +286,9 @@ end
         cdf_bracket_quantile(Gamma(2.0, 1.5), p; tail = :upper) atol = 1.0e-8
 end
 
-@testitem "Windows and panel breaks of a Float32 convolution are Float32" begin
+@testitem "The quadrature mesh of Float32 laws is Float32" begin
     using Distributions, Test
-    using ConvolvedDistributions: _window_quantile, _finite_window
-    using ConvolvedDistributions: _panel_breaks, _cdf_point_window
-    using ConvolvedDistributions: _pdf_point_window
+    using ConvolvedDistributions: _window_quantile, _mesh_points, _law_points
 
     g = Gamma(2.0f0, 1.0f0)
     l = LogNormal(0.5f0, 0.5f0)
@@ -308,25 +306,16 @@ end
         quantile(Normal(1.0, 0.5), 1 - eps(Float32) / 2) rtol = 1.0e-5
     @test @inferred(_window_quantile(Gamma(2.0, 1.0), 0.5)) isa Float64
 
-    # An unbounded Float32 window is finite and Float32.
-    lo, hi = @inferred _finite_window(n, -Inf32, Inf32)
-    @test lo isa Float32 && hi isa Float32
-    @test isfinite(lo) && isfinite(hi) && lo < hi
-    @test @inferred(_finite_window(n, 0.0f0, 1.0f0)) === (0.0f0, 1.0f0)
-
-    # Per-point windows and panel breaks stay Float32 for a Float32 point.
-    for (last_comp, rest) in ((l, g), (n, g))
-        @test all(isa.(_cdf_point_window(last_comp, rest, 3.0f0), Float32))
-        @test all(isa.(_pdf_point_window(last_comp, rest, 3.0f0), Float32))
+    @test all(isa.(@inferred(_mesh_points(g, Float32)), Float32))
+    for law in (
+            convolved(l, g), difference(l, g), product(l, g), ratio(n, l),
+        )
+        @test all(isa.(@inferred(_law_points(law, Float32)).c, Float32))
+        # A Float64 point or law keeps a Float64 mesh.
+        @test all(isa.(_law_points(law, Float64).c, Float64))
     end
-    lo, hi, _ = _cdf_point_window(l, g, 3.0f0)
-    @test @inferred(_panel_breaks(l, lo, hi)) isa Vector{Float32}
-
-    # A Float64 point or Float64 law keeps Float64 windows.
-    @test all(isa.(_cdf_point_window(l, g, 3.0), Float64))
-    w = _cdf_point_window(LogNormal(0.5, 0.5), Gamma(2.0, 1.0), 3.0f0)
-    @test all(isa.(w, Float64))
-    @test _panel_breaks(LogNormal(0.5, 0.5), 0.0, 5.0) isa Vector{Float64}
+    mixed_widths = convolved(l, Gamma(2.0, 1.0))
+    @test all(isa.(_law_points(mixed_widths, Float32).c, Float64))
 end
 
 @testitem "A Float32 convolution agrees with Float64 to single precision" begin
@@ -348,36 +337,6 @@ end
         @test cdf(t32, x) isa Float32
         @test cdf(t32, x) ≈ cdf(t64, Float64(x)) rtol = 5.0e-4 atol = 1.0f-6
     end
-end
-
-@testitem "Difference, Product and Ratio windows of Float32 laws are Float32" begin
-    using Distributions, Test
-    using ConvolvedDistributions: _difference_window, _product_mass_window
-    using ConvolvedDistributions: _product_pdf_window, _product_cdf_window
-    using ConvolvedDistributions: _ratio_x_window, _ratio_y_branches
-
-    g = Gamma(2.0f0, 1.0f0)
-    g3 = Gamma(3.0f0, 1.0f0)
-    n = Normal(1.0f0, 0.5f0)
-    n2 = Normal(3.0f0, 0.5f0)
-    z = 1.5f0
-
-    dd = difference(g, g3; method = NumericSolver())
-    @test all(isa.(@inferred(_difference_window(dd, Float32)), Float32))
-    @test all(isa.(_difference_window(dd), Float64))
-
-    pd = product(g, g3; method = NumericSolver())
-    @test all(isa.(@inferred(_product_mass_window(pd, Float32)), Float32))
-    @test all(isa.(@inferred(_product_pdf_window(pd, z)), Float32))
-    @test all(isa.(@inferred(_product_cdf_window(pd, z)), Float32))
-    @test all(isa.(_product_mass_window(pd), Float64))
-    @test all(isa.(_product_pdf_window(pd, 1.5), Float64))
-
-    rd = ratio(n, n2; method = NumericSolver())
-    @test all(isa.(@inferred(_ratio_x_window(rd, Float32)), Float32))
-    neg, pos = _ratio_y_branches(rd, Float32)
-    @test all(isa.(neg, Float32)) && all(isa.(pos, Float32))
-    @test all(isa.(_ratio_x_window(rd), Float64))
 end
 
 @testitem "Float32 difference, product and ratio agree with Float64" begin
@@ -411,9 +370,6 @@ end
 
 @testitem "The batched Float32 convolution stays Float32 end to end" begin
     using Distributions, Test
-    using ConvolvedDistributions: _window_union, _cdf_point_window
-    using ConvolvedDistributions: _convolved_quadrature_composite
-    using ConvolvedDistributions: _convolution_cdf
 
     g = Gamma(2.0f0, 1.0f0)
     l = LogNormal(0.3f0, 0.5f0)
@@ -431,13 +387,4 @@ end
     @test cdf(d32, x) ≈ map(xi -> cdf(d32, xi), x) rtol = 1.0f-4
     @test cdf(d64, Float64.(x)) isa Vector{Float64}
     @test cdf(d32, Float64.(x)) isa Vector{Float64}
-
-    # The shared panel grid and its quadrature are Float32.
-    wins = map(xi -> _cdf_point_window(l, g, xi), x)
-    L, U = @inferred _window_union(wins)
-    @test L isa Float32 && U isa Float32
-    raw = @inferred _convolved_quadrature_composite(
-        l, g, _convolution_cdf, x, wins, L, U
-    )
-    @test raw isa Vector{Float32}
 end

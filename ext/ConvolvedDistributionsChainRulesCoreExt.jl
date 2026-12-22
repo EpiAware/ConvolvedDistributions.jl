@@ -3,7 +3,7 @@ module ConvolvedDistributionsChainRulesCoreExt
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_by_bracket
+    _quantile_by_bracket, _mesh_points, _pair_mesh, _kinks
 using ChainRulesCore: ChainRulesCore
 
 # The quadrature-window endpoint is a non-differentiable hyperparameter
@@ -42,5 +42,12 @@ ChainRulesCore.@non_differentiable _adaptive_breaks(::Any, ::Any, ::Any, ::Any)
 # of the primal bounds.
 ChainRulesCore.@non_differentiable _cf_nodes(::Any, ::Any)
 ChainRulesCore.@non_differentiable _cf_tables(::Any, ::Any)
+
+# The quadrature mesh of a pair is laid out on primal values.
+ChainRulesCore.@non_differentiable _mesh_points(::Any, ::Any)
+ChainRulesCore.@non_differentiable _pair_mesh(
+    ::Any, ::Any, ::Any, ::Any, ::Any, ::Any, ::Any, ::Any, ::Any, ::Any
+)
+ChainRulesCore.@non_differentiable _kinks(::Any)
 
 end

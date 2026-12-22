@@ -5,13 +5,16 @@
 # its partial expectation, `partial_expectation` below; the shared
 # arithmetic is `uniform_window_cdf`.
 
-# Survival function for the tail arithmetic. `ccdf_ad_safe(::Gamma)` has a 1e-16
-# absolute floor that zeroes the far upper tail, so a `Gamma` reads it from the
-# accurate `logccdf_ad_safe`; every other family's `ccdf_ad_safe` is accurate in
-# the tail and is kept (the generic `logccdf` of some, such as `LogLogistic`,
-# is `log(1 - cdf)` and would lose it).
+# Survival function for the tail arithmetic. `ccdf_ad_safe` is `1 - cdf` for a
+# `Gamma` and the families that forward to it, so a small value comes from the
+# accurate `logccdf_ad_safe` instead. Every other family's `ccdf_ad_safe` is
+# accurate in the tail and is kept (the generic `logccdf` of some, such as
+# `LogLogistic`, is `log(1 - cdf)` and would lose it).
 _survival(component, t) = ccdf_ad_safe(component, t)
-_survival(component::Gamma, t) = exp(logccdf_ad_safe(component, t))
+function _survival(component::Union{Gamma, Chisq, Erlang}, t)
+    p = ccdf_ad_safe(component, t)
+    return primal(p) > 1.0e-3 ? p : exp(logccdf_ad_safe(component, t))
+end
 
 @doc "
 

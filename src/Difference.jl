@@ -348,54 +348,6 @@ function _difference_window(d::Difference, ::Type{T} = Float64) where {T}
     return lo, hi
 end
 
-# Numeric difference density:
-#   f_Z(z) = ∫ f_X(z + y) f_Y(y) dy   over y ∈ support(Y).
-# The quadrature is quantile-panelled on Y (`_panel_integrate`, shared
-# with Convolved) so a heavy-tailed Y cannot stretch the window away
-# from the integrand's mass.
-function _difference_numeric_pdf(d::Difference, z::Real)
-    return _narrow(_quad_eltype(d, z), _difference_numeric_pdf_impl(d, z))
-end
-
-function _difference_numeric_pdf_impl(d::Difference, z::Real)
-    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
-
-    lower, upper = _difference_window(d, _small_float(_quad_eltype(d, z)))
-    upper <= lower && return zero(_quad_float(typeof(z)))
-
-    result = _solver_integrate(
-        d,
-        y -> pdf_ad_safe(d.x, z + y) * pdf_ad_safe(d.y, y),
-        lower, upper, d.y
-    )
-    return max(result, zero(result))
-end
-
-# Numeric difference CDF:
-#   F_Z(z) = P(X - Y ≤ z) = ∫ F_X(z + y) f_Y(y) dy   over y ∈ support(Y),
-# quantile-panelled on Y like the density above.
-function _difference_numeric_cdf(d::Difference, z::Real)
-    return _narrow(_quad_eltype(d, z), _difference_numeric_cdf_impl(d, z))
-end
-
-function _difference_numeric_cdf_impl(d::Difference, z::Real)
-    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(_quad_float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
-
-    lower, upper = _difference_window(d, _small_float(_quad_eltype(d, z)))
-    upper <= lower && return zero(_quad_float(typeof(z)))
-
-    result = _solver_integrate(
-        d,
-        y -> cdf_ad_safe(d.x, z + y) * pdf_ad_safe(d.y, y),
-        lower, upper, d.y
-    )
-    return clamp(result, zero(result), one(result))
-end
-
 # ---------------------------------------------------------------------------
 # Exact discrete lattice cross-correlation
 # ---------------------------------------------------------------------------
@@ -484,7 +436,7 @@ function _difference_mixed_pdf(::Val{2}, d::Difference, z::Real)
     )
 end
 function _difference_mixed_pdf(::Nothing, d::Difference, z::Real)
-    return _difference_numeric_pdf(d, z)
+    return _numeric_pdf(d, z)
 end
 
 function _difference_mixed_cdf(::Val{1}, d::Difference, z::Real)
@@ -514,23 +466,23 @@ function _difference_mixed_cdf(::Val{2}, d::Difference, z::Real)
     return clamp(result, zero(result), one(result))
 end
 function _difference_mixed_cdf(::Nothing, d::Difference, z::Real)
-    return _difference_numeric_cdf(d, z)
+    return _numeric_cdf(d, z)
 end
 
 # Dispatch on the `Discrete` type parameter selects the exact lattice
 # fold; `is_exact` (`src/interface.jl`) keys off the same
 # `_exact_discrete_route` predicate, so reported and executed exactness
 # cannot drift.
-_difference_pdf_route(d::Difference, z::Real) = _difference_numeric_pdf(d, z)
-_difference_pdf_route(d::_DiscreteDifference, z::Real) =
+_pdf_route(d::Difference, z::Real) = _numeric_pdf(d, z)
+_pdf_route(d::_DiscreteDifference, z::Real) =
     _difference_lattice_pdf(d, z)
-_difference_cdf_route(d::Difference, z::Real) = _difference_numeric_cdf(d, z)
-_difference_cdf_route(d::_DiscreteDifference, z::Real) =
+_cdf_route(d::Difference, z::Real) = _numeric_cdf(d, z)
+_cdf_route(d::_DiscreteDifference, z::Real) =
     _difference_lattice_cdf(d, z)
 
 # Mixed route: more specific than the bare `Difference` method
 # above, so it wins for any `Continuous`-typed pair.
-function _difference_pdf_route(d::_MixedableDifference, z::Real)
+function _pdf_route(d::_MixedableDifference, z::Real)
     return _difference_mixed_pdf(
         _mixed_slot(
             _component_support(typeof(d.x)),
@@ -538,7 +490,7 @@ function _difference_pdf_route(d::_MixedableDifference, z::Real)
         ), d, z
     )
 end
-function _difference_cdf_route(d::_MixedableDifference, z::Real)
+function _cdf_route(d::_MixedableDifference, z::Real)
     return _difference_mixed_cdf(
         _mixed_slot(
             _component_support(typeof(d.x)),

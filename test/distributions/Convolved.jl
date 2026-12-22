@@ -403,45 +403,19 @@ end
     @test logpdf(da, xs) ≈ [logpdf(da, x) for x in xs] atol = 1.0e-10
 end
 
-@testitem "Convolved batched cdf does a single solve" begin
+@testitem "Convolved batched quadrature matches the scalar methods" begin
     using Distributions
 
-    # This batch deliberately spans a wide range (16x), the hardest case
-    # for a shared quadrature grid: the batched path must match the scalar
-    # per-point windows even here.
     d = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-    xs = collect(0.5:0.25:8.0)
-    @test cdf(d, xs) ≈ [cdf(d, x) for x in xs] rtol = 1.0e-9
-end
-
-@testitem "Convolved batched quadrature matches scalar windows (#29)" begin
-    using Distributions
-
-    # The batched numeric path integrates every point over its own
-    # scalar-path window (shared composite panels + per-point end
-    # corrections), so batched and scalar log densities agree far inside
-    # the documented ~1e-8 bound even for wide batches, where the old
-    # single shared window drifted to ~2e-3 in the tails.
-    d = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-
-    # The issue #29 example batch.
-    xs = [1.0, 2.0, 3.0, 5.0]
-    @test logpdf(d, xs) ≈ [logpdf(d, x) for x in xs] atol = 1.0e-9
-
-    # Wide batches (16x and 40x spans), the old worst case.
-    for xs in (collect(0.5:0.25:8.0), collect(0.5:0.5:20.0))
-        lp = logpdf(d, xs)
-        ls = [logpdf(d, x) for x in xs]
-        @test maximum(abs.(lp .- ls)) < 1.0e-8
-        @test cdf(d, xs) ≈ [cdf(d, x) for x in xs] atol = 1.0e-9
-        @test pdf(d, xs) ≈ [pdf(d, x) for x in xs] rtol = 1.0e-8
+    d3 = convolved(
+        Gamma(2.0, 1.0), Gamma(1.5, 2.0), LogNormal(0.5, 0.4);
+        method = NumericSolver()
+    )
+    for (law, xs) in ((d, collect(0.5:0.5:20.0)), (d3, [2.0, 6.0, 15.0]))
+        @test logpdf(law, xs) ≈ [logpdf(law, x) for x in xs] rtol = 1.0e-13
+        @test cdf(law, xs) ≈ [cdf(law, x) for x in xs] rtol = 1.0e-13
+        @test pdf(law, xs) ≈ [pdf(law, x) for x in xs] rtol = 1.0e-13
     end
-
-    # Three components: the recursive numeric kernel takes the same
-    # per-point-window batched path.
-    d3 = convolved(Gamma(2.0, 1.0), Gamma(1.5, 2.0), LogNormal(0.5, 0.4))
-    xs3 = [2.0, 4.0, 6.0, 10.0, 15.0]
-    @test logpdf(d3, xs3) ≈ [logpdf(d3, x) for x in xs3] atol = 1.0e-8
 end
 
 @testitem "Convolved batched AD wrt parameters (#43)" begin
