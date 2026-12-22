@@ -61,7 +61,7 @@ import Base: minimum, maximum
 using Distributions: Distributions, UnivariateDistribution,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
     DiscreteNonParametric, UnivariateMixture,
-    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
+    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chi, Chisq,
     Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy,
     LogLogistic, LogNormal,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
