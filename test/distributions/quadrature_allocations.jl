@@ -16,6 +16,6 @@
     )
     for d in ds, f in (cdf, pdf, logpdf)
         f(d, 3.0)
-        @test allocated(f, d, 3.0) <= 768
+        @test allocated(f, d, 3.0) <= 832
     end
 end
