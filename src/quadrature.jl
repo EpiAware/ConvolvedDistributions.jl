@@ -511,7 +511,8 @@ end
     function scale(own, other, other_end, s, side)
         near = _nearest(s, side, other, other_end)
         quartile = own[side > 0 ? 6 : 8]
-        return bulk ? near : min(near, _nearest(s, side, (), quartile))
+        return bulk && isfinite(near) ? near :
+            min(near, _nearest(s, side, (), quartile))
     end
     function log_run(anchor, exponent, from, to, at_low)
         anchor == 0 && return none
@@ -701,8 +702,8 @@ function _window_integral(
         two && (to = T(_fixed(mesh.mid)))
         result += _run_integral(q, op, quad, C, R, z, run, ends, from, to)
     end
-    mesh.cut_low && (result += _at(q, op, R, z, lo) * cdf_ad_safe(C, lo))
-    mesh.cut_high && (result += _at(q, op, R, z, hi) * _mass_above(C, hi))
+    mesh.cut_low && (result += _at(q, op, R, z, lo) * _tail_mass(q, C, 1, lo))
+    mesh.cut_high && (result += _at(q, op, R, z, hi) * _tail_mass(q, C, -1, hi))
     return result
 end
 
@@ -750,7 +751,7 @@ function _run_integral(
     # with the rough end, times the other factor there.
     t, r, slope = _locate(op, z, s, anchor, side, v0)
     if anchor == 1
-        return acc + _kernel(q, op, R, t, r) * _mass_between(C, side, from, t)
+        return acc + _kernel(q, op, R, t, r) * _end_mass(q, C, side, from, t)
     end
     r0 = T(_partner(op, z, from))
     other = pdf_ad_safe(C, t) * _inverse_slope(op, z, r)
@@ -758,6 +759,11 @@ function _run_integral(
         _kernel(q, op, R, t, r) * other * abs(r - r0)
     return acc + _mass_between(R, side, r0, r) * _density_weight(op, t) * other
 end
+
+# Mass beyond the stop by a rough end, and beyond the cut of an infinite one.
+_end_mass(q, C, side, near, t) = _mass_between(C, side, near, t)
+_tail_mass(q, C, side, t) =
+    side > 0 ? cdf_ad_safe(C, t) : _mass_above(C, t)
 
 # Mass between `near`, by the lower (`side > 0`) or upper end of the support,
 # and `t` further in. At the end itself there is none, and it is not evaluated:
@@ -918,3 +924,62 @@ function _route_logccdf(d, z)
     primal(p) > _NEAR_ONE && return log1p(-_cdf_route(d, z))
     return p <= 0 ? oftype(float(p), -Inf) : log(p)
 end
+
+# ---------------------------------------------------------------------------
+# The expectation of a function
+# ---------------------------------------------------------------------------
+
+# `E[g(X)]` as the sum of `X` and a component that is everywhere, with `g` for
+# its kernel. `points` are places between which `g` changes, as the mesh points
+# of a component are for its CDF, and `NaN` where there are none.
+struct _Expected{G} <: _Quantity
+    g::G
+end
+_kernel(q::_Expected, op, R, t, r) = q.g(t)
+_saturated(::_Expected, R, above::Bool) = 0.0
+struct _Everywhere end
+Base.minimum(::_Everywhere) = -Inf
+Base.maximum(::_Everywhere) = Inf
+
+# A law that is not a `Distribution` need only have a differentiable density.
+# Its masses are found on primal values. The derivative of the one by a rough
+# end is that of the power law through the density at two points, and that of
+# the mass beyond the cut of an infinite end is negligible.
+function _end_mass(q::_Expected, C, side, near, t)
+    C isa UnivariateDistribution && return _mass_between(C, side, near, t)
+    u = side * (t - near)
+    f(v) = pdf_ad_safe(C, near + side * v)
+    law = u * f(u) / (1 + log(f(2 * u) / f(u)) / log(2))
+    return law * _primal_ratio(C, side, near, t, law)
+end
+function _tail_mass(q::_Expected, C, side, t)
+    C isa UnivariateDistribution &&
+        return side > 0 ? cdf_ad_safe(C, t) : _mass_above(C, t)
+    return _primal_tail(C, side, t)
+end
+@noinline _primal_ratio(C, side, near, t, law) = Float64(
+    _mass_between(_primal_law(C), side, primal(near), primal(t)) /
+        primal(law)
+)
+@noinline _primal_tail(C, side, t) = Float64(
+    side > 0 ? cdf(_primal_law(C), primal(t)) :
+        _mass_above(_primal_law(C), primal(t))
+)
+
+function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
+    x = _expectation_points(X, points)
+    return _pair_integral(
+        _Expected(g), _Sum(), _PanelRule(nothing), X, _Everywhere(), 0.0,
+        minimum(X), maximum(X), x
+    )
+end
+@noinline function _expectation_points(X, points)
+    x = _mesh_points(X, Float64)
+    none = (Inf, Inf)
+    return _PairPoints{Float64}(
+        # The other component is `r = -t`.
+        x, map(-, reverse(points)), _mesh_powers(X, x), none,
+        _peak_powers(X, x), none
+    )
+end
+const _NO_POINTS = map(_ -> NaN, _MESH_LEVELS)
