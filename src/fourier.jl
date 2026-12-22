@@ -156,6 +156,10 @@ end
 # The default route for a sum it suits: Fourier inversion where its error is
 # small beside the value, and quadrature in the tails, where it is not.
 function _auto_fourier(generic::F, d, components, x::Real, method) where {F}
+    # The tables of a leaf with no closed characteristic function are worth
+    # building for a batch, or for a sum that quadrature would nest more deeply.
+    _all_analytic_cf(d) || _additive_leaf_count(d) > 3 ||
+        return generic(d, components, x, NumericSolver(method.solver))
     value = generic(d, components, x, _auto_fourier_solver(d))
     return _fourier_or_numeric(generic, d, components, x, method, value)
 end
