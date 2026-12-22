@@ -52,7 +52,9 @@ end
     gt = Gamma(2.5, 2.0)
     ip = Gamma(3.0, 1.5)
     si_auto = convolved(gt, difference(ip, ip))
-    si_fourier = convolved(gt, difference(ip, ip); method = FourierSolver())
+    si_fourier = convolved(
+        gt, difference(ip, ip); method = FourierSolver(; n = 2048)
+    )
     si_quad = convolved(
         gt, difference(ip, ip);
         method = NumericSolver(ConvolvedDistributions.GaussLegendre(; n = 96))
