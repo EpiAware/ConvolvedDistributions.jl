@@ -139,7 +139,8 @@ end
         reference < 1.0e-14 && return value < 1.0e-13
         return isapprox(value, reference; rtol = 1.0e-9)
     end
-    for (D, ks) in lattice, C in others, z in (-30.4, -8.2, 0.6, 5.1, 24.9, 48.3)
+    points = (-30.4, -8.2, 0.6, 5.1, 24.9, 48.3)
+    for (D, ks) in lattice, C in others, z in points
         for d in (convolved(D, C), convolved(C, D))
             @test agrees(pdf(d, z), pdf(D, k) * pdf(C, z - k) for k in ks)
             @test agrees(cdf(d, z), pdf(D, k) * cdf(C, z - k) for k in ks)

@@ -121,7 +121,8 @@ end
 function _look(seen::_Seen, q, d, slot, D, C, z, position, (bottom, top))
     isfinite(position) || return seen
     k = floor(Int, clamp(position, bottom, top))
-    value = Float64(_fold_value(q, d, slot, C, _fold_argument(d, slot, z, k), k))
+    c = _fold_argument(d, slot, z, k)
+    value = Float64(_fold_value(q, d, slot, C, c, k))
     isfinite(value) || return seen
     return _Seen(
         max(seen.largest, pdf(D, k) * value), max(seen.height, value),
