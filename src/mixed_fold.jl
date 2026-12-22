@@ -120,7 +120,7 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     reach = 10 * (t1 - t0 + 1)
     last = Int(min(top, seen.hi + reach))
     first = Int(max(bottom, seen.lo - reach))
-    t1 = _first_in(t1, last, k -> !(_mass_above(D, k) > negligible))
+    t1 = _first_in(t1, last, k -> !(_count_above(D, k) > negligible))
     t0 = -_first_in(-t0, -first, k -> !(cdf(D, -k - 1) > negligible))
     # Terms on the side of `C`'s support where nothing is read are all zero.
     counts(k) = _fold_counts(q, d, slot, C, _fold_argument(d, slot, C, zp, k))
@@ -128,6 +128,10 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     t1 = -_first_in(-t1, -t0 + 1, k -> counts(-k))
     return t0, t1
 end
+
+# A duck-typed count need not define `ccdf`.
+_count_above(D, k) = _mass_above(D, k)
+_count_above(D::UnivariateDistribution, k) = ccdf(D, k)
 
 # Levels of `C` at which `_fold_range` looks for the largest term, when the
 # middle of `D` has none above `_FOLD_BULK`.
@@ -173,7 +177,7 @@ end
 
 # The effective lattice window of `D`: its support, with an unbounded end
 # clamped at its `_CONVOLVED_TAIL` quantile. `float` keeps the pair type-stable.
-function _mixed_discrete_window(D::UnivariateDistribution)
+function _mixed_discrete_window(D)
     dmin = minimum(D)
     dmax = maximum(D)
     lo = isfinite(dmin) ? float(dmin) :
