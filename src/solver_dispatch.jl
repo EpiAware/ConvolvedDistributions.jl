@@ -223,7 +223,8 @@ function _convolved_analytic_arm(
     ) where {
         F, G,
     }
-    length(components) == 1 && return direct(components[1], x)
+    length(components) == 1 &&
+        return _evaluate(direct, d, components[1], x)
     terms = _sum_terms(components...)
     if length(terms) > length(components)
         return generic(Convolved(terms, method), terms, x, method)
@@ -241,7 +242,7 @@ function _convolved_analytic_arm(
         end
         return generic(d, components, x, NumericSolver(method.solver))
     end
-    length(reduced) == 1 && return direct(reduced[1], x)
+    length(reduced) == 1 && return _evaluate(direct, d, reduced[1], x)
     # `d2` is transient: built to continue the fold on `reduced`, never
     # queried for its evaluation path.
     d2 = Convolved(reduced, method)
@@ -829,7 +830,7 @@ function _difference_analytic_arm(
         end
         return generic(d, components, x, NumericSolver(method.solver))
     end
-    return direct(resolved, x)
+    return _evaluate(direct, d, resolved, x)
 end
 
 @doc "
@@ -1155,7 +1156,7 @@ function _product_analytic_arm(
     resolved = product_pair(components[1], components[2])
     resolved === nothing &&
         return generic(d, components, x, NumericSolver(method.solver))
-    return direct(resolved, x)
+    return _evaluate(direct, d, resolved, x)
 end
 
 @doc "
@@ -1460,7 +1461,7 @@ function _ratio_analytic_arm(
     resolved = ratio_pair(components[1], components[2])
     resolved === nothing &&
         return generic(d, components, x, NumericSolver(method.solver))
-    return direct(resolved, x)
+    return _evaluate(direct, d, resolved, x)
 end
 
 @doc "
@@ -1780,7 +1781,7 @@ function _compound_analytic_arm(
     resolved = compound_pair(components[1], components[2])
     resolved === nothing &&
         return generic(d, components, x, NumericSolver(method.solver))
-    return direct(resolved, x)
+    return _evaluate(direct, d, resolved, x)
 end
 
 @doc "

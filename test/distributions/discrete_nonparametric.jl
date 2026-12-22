@@ -94,13 +94,44 @@ end
     # Atoms in a dense run each within `tol` of their neighbour must not
     # chain transitively into a single group when their total span exceeds
     # `tol`.
-    step = 0.6 * sqrt(eps(Float64))
+    step = 40 * eps(Float64)
     xs = [1.0 + k * step for k in 0:5]
     ws = fill(1.0 / length(xs), length(xs))
     merged = ConvolvedDistributions._merge_atoms(xs, ws)
     @test length(support(merged)) == 3
     @test probs(merged) ≈ [2 / 6, 2 / 6, 2 / 6]
     @test sum(probs(merged)) ≈ 1.0
+end
+
+@testitem "DiscreteNonParametric sums tell rounding from a real difference" begin
+    using Distributions
+    atoms(xs) = DiscreteNonParametric(xs, fill(1 / length(xs), length(xs)))
+
+    # `0.1 + 0.2` is not `0.3` in floating point, but it is the same point.
+    d = convolved(atoms([0.1, 0.2]), atoms([0.1, 0.2]))
+    @test pdf(d, 0.3) ≈ 0.5
+    @test logpdf(d, 0.3) ≈ log(0.5)
+    @test pdf(d, [0.2, 0.3, 0.4]) ≈ [0.25, 0.5, 0.25]
+    @test cdf(d, 0.3) ≈ 0.75
+    @test ccdf(d, 0.3) ≈ 0.25
+    @test pdf(d, 0.3 + 1.0e-9) == 0
+    @test cdf(d, 0.3 - 1.0e-9) ≈ 0.25
+    @test pdf(difference(atoms([1.1, 2.3]), atoms([1.0, 2.0])), 0.1) ≈ 0.25
+    @test cdf(difference(atoms([1.1, 2.3]), atoms([1.0, 2.0])), 0.1) ≈ 0.5
+    @test pdf(product(atoms([0.1, 0.7]), atoms([3.0, 5.0])), 0.3) ≈ 0.25
+    @test pdf(ratio(atoms([0.3, 0.7]), atoms([0.1, 1.0])), 3.0) ≈ 0.25
+    @test quantile(d, 0.5) ≈ 0.3
+    three = convolved(atoms([0.1, 0.2]), atoms([0.1, 0.2]), atoms([0.3]))
+    @test pdf(three, 0.6) ≈ 0.5
+
+    # Points far smaller than the largest one are still apart.
+    d = convolved(
+        DiscreteNonParametric([1.0, 2.0, 2.0e8], [0.4, 0.4, 0.2]),
+        atoms([0.0, 1.0])
+    )
+    @test pdf.(d, 1:3) ≈ [0.2, 0.4, 0.2]
+    small = atoms([1.0e-5, 2.0e-5])
+    @test cdf(product(small, small), 1.5e-10) ≈ 0.25
 end
 
 @testitem "DiscreteNonParametric collapse folds n-ary and nests" setup = [AtomCases] begin

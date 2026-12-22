@@ -19,12 +19,22 @@ function _mixed_slot(d::Union{Convolved, Difference, Product})
     return _mixed_slot(_fold_pair(d))
 end
 
-_fold_argument(::Convolved, ::Val, z, k) = z - k
-_fold_argument(::Difference, ::Val{1}, z, k) = k - z
-_fold_argument(::Difference, ::Val{2}, z, k) = z + k
-_fold_argument(::Product, ::Val, z, k) = z / k
+_fold_inverse(::Convolved, ::Val, z, k) = z - k
+_fold_inverse(::Difference, ::Val{1}, z, k) = k - z
+_fold_inverse(::Difference, ::Val{2}, z, k) = z + k
+_fold_inverse(::Product, ::Val, z, k) = z / k
 
-# The lattice position at which `C` takes the value `c`: `_fold_argument`
+# The point of `C` to read for the lattice point `k`. A point of a discrete `C`
+# that rounding moved off an atom is put back on it.
+_fold_argument(d, slot, C, z, k) = _fold_inverse(d, slot, z, k)
+function _fold_argument(d, slot, C::DiscreteUnivariateDistribution, z, k)
+    c = _fold_inverse(d, slot, z, k)
+    # Subtracting loses digits relative to its terms, and dividing does not.
+    largest = d isa Product ? abs(c) : max(abs(z), abs(k))
+    return _nearby_atom(C, c, largest)
+end
+
+# The lattice position at which `C` takes the value `c`: `_fold_inverse`
 # solved for `k`.
 _fold_position(::Convolved, ::Val, z, c) = z - c
 _fold_position(::Difference, ::Val{1}, z, c) = z + c
@@ -99,7 +109,7 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     t1 = _first_in(t1, last, k -> !(ccdf(D, k) > negligible))
     t0 = -_first_in(-t0, -first, k -> !(cdf(D, -k - 1) > negligible))
     # Terms on the side of `C`'s support where nothing is read are all zero.
-    counts(k) = _fold_counts(q, d, slot, C, _fold_argument(d, slot, zp, k))
+    counts(k) = _fold_counts(q, d, slot, C, _fold_argument(d, slot, C, zp, k))
     t0 = _first_in(t0, t1 + 1, counts)
     t1 = -_first_in(-t1, -t0 + 1, k -> counts(-k))
     return t0, t1
@@ -121,7 +131,7 @@ end
 function _look(seen::_Seen, q, d, slot, D, C, z, position, (bottom, top))
     isfinite(position) || return seen
     k = floor(Int, clamp(position, bottom, top))
-    c = _fold_argument(d, slot, z, k)
+    c = _fold_argument(d, slot, C, z, k)
     value = Float64(_fold_value(q, d, slot, C, c, k))
     isfinite(value) || return seen
     return _Seen(
@@ -160,13 +170,10 @@ function _mixed_discrete_window(D::UnivariateDistribution)
     return lo, hi
 end
 
-# Whether the density at `z` is zero without summing. At an end of the support
-# a continuous `C` has no mass, but a discrete `C` has an atom to evaluate.
-function _mixed_pdf_outside(d, z::Real, C)
-    (z < minimum(d) || z > maximum(d)) && return true
-    C isa DiscreteUnivariateDistribution && return false
-    return z == minimum(d) || z == maximum(d)
-end
+# Whether the density at `z` is zero without summing. A discrete `C` can have an
+# atom at an end of the support, which rounding can put just outside `z`.
+_mixed_pdf_outside(d, z::Real, C) = z <= minimum(d) || z >= maximum(d)
+_mixed_pdf_outside(d, z::Real, C::DiscreteUnivariateDistribution) = false
 
 # Whether `y` lies inside the support of `C`, on primal values.
 function _within_support(C, y)
@@ -195,7 +202,7 @@ function _fold(q::_Quantity, d, slot::Val, z, t0::Int, t1::Int)
     D, C = _split_mixed(slot, _fold_pair(d))
     return _lattice_sum(t0, t1) do k
         pdf_ad_safe(D, k) *
-            _fold_value(q, d, slot, C, _fold_argument(d, slot, z, k), k)
+            _fold_value(q, d, slot, C, _fold_argument(d, slot, C, z, k), k)
     end
 end
 
@@ -206,7 +213,7 @@ function _mixed_pdf(slot::Val, d, z::Real)
     _mixed_pdf_outside(d, z, C) && return zero(float(typeof(z)))
     t0, t1 = _fold_range(_Density(), d, slot, z)
     t0, t1 = _restrict_to_support(
-        k -> _within_support(C, _fold_argument(d, slot, z, k)), t0, t1
+        k -> _within_support(C, _fold_argument(d, slot, C, z, k)), t0, t1
     )
     return _fold(_Density(), d, slot, z, t0, t1)
 end
@@ -214,7 +221,9 @@ end
 _mixed_cdf(::Nothing, d, z::Real) = _numeric_cdf(d, z)
 function _mixed_cdf(slot::Val, d, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
+    _, C = _split_mixed(slot, _fold_pair(d))
+    z < minimum(d) && !(C isa DiscreteUnivariateDistribution) &&
+        return zero(float(typeof(z)))
     z >= maximum(d) &&
         return _occ_as(float(typeof(z)), occurrence_probability(d))
     p = _fold(_Below(), d, slot, z, _fold_range(_Below(), d, slot, z)...)

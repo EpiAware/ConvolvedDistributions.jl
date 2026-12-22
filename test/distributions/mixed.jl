@@ -110,6 +110,43 @@ end
     end
 end
 
+@testitem "Mixed fold: rounding does not move a point off a mass" setup = [MixedCases] begin
+    # Everything is counted in tenths, which are not exact in binary, so the
+    # masses at and below a point are known without rounding.
+    tenths, weights = [1, 3, 17], [0.3, 0.3, 0.4]
+    A = DiscreteNonParametric(tenths ./ 10, weights)
+    D = truncated(Poisson(3.0); lower = 1, upper = 40)
+    operations = (
+        (convolved(D, A), (k, a) -> 10k + a),
+        (convolved(A, D), (k, a) -> 10k + a),
+        (convolved(D, truncated(A; upper = 2.0)), (k, a) -> 10k + a),
+        (difference(D, A), (k, a) -> 10k - a),
+        (difference(A, D), (k, a) -> a - 10k),
+        (product(D, A), (k, a) -> k * a),
+        (product(A, D), (k, a) -> k * a),
+    )
+    for (d, value) in operations
+        masses = Dict{Int, Float64}()
+        for k in 1:40, (a, w) in zip(tenths, weights)
+            v = value(k, a)
+            masses[v] = get(masses, v, 0.0) + pdf(D, k) * w
+        end
+        for v in (value(k, a) for k in 1:9, a in tenths)
+            z = v / 10
+            below = sum(p for (u, p) in masses if u <= v)
+            @test pdf(d, z) ≈ masses[v] atol = 1.0e-7
+            @test cdf(d, z) ≈ below atol = 1.0e-7
+            # Just beside the mass, on either side of it.
+            for step in (-1.0e-9, 1.0e-9)
+                @test pdf(d, z + step) == 0
+            end
+            @test cdf(d, z - 1.0e-9) ≈ below - masses[v] atol = 1.0e-7
+            @test cdf(d, z + 1.0e-9) ≈ below atol = 1.0e-7
+        end
+    end
+    @test cdf(convolved(D, Dirac(0.1)), 3.1) ≈ cdf(D, 3)
+end
+
 @testitem "Difference mixed fold: Monte Carlo sanity check" setup = [MixedCases] begin
     using Random
 
