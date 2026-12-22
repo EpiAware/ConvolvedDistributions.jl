@@ -6,7 +6,7 @@ using ConvolvedDistributions: _window_quantile,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
     _check_component, _numeric_quantile, _mesh_points, _pair_mesh,
     _kinks,
-    _fixed
+    _fixed, _tail_edges, _sum_range, _has_own_method
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -106,5 +106,10 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any, Any}
+
+# Where to integrate or sum a moment, and which laws have one.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_tail_edges), Any, Any, Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_sum_range), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_has_own_method), Any, Any}
 
 end

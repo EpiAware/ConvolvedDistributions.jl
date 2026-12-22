@@ -469,8 +469,8 @@ const _CONVOLVED_TAIL = 1.0e-8
     pd = _primal_law(comp)
     T = _window_float(pd)
     level = _window_level(T, occ == 1 ? p : p * occ)
-    _has_own_method(quantile, comp, p) ||
-        return _window_bound(cdf_bracket_quantile(pd, level), p, T)
+    searched = pd isa _TruncatedDiscrete || !_has_own_method(quantile, comp, p)
+    searched && return _window_bound(cdf_bracket_quantile(pd, level), p, T)
     q = try
         float(quantile(pd, level))
     catch e
@@ -478,6 +478,12 @@ const _CONVOLVED_TAIL = 1.0e-8
     end
     return _window_bound(q, p, T)
 end
+
+# `quantile` of a truncated law on the integers converts the ends of its support
+# to `Int`, which throws for an infinite one.
+const _TruncatedDiscrete = Distributions.Truncated{
+    <:UnivariateDistribution, Discrete,
+}
 
 # The primal law of a component, or the component itself when it names no
 # parameters to rebuild from: a duck type is refused with an `ArgumentError`,
@@ -519,7 +525,7 @@ end
 const _OWN_METHOD_CACHE = Dict{Tuple{DataType, DataType}, Tuple{UInt, Bool}}()
 const _OWN_METHOD_LOCK = ReentrantLock()
 
-function _has_own_method(f, args...)::Bool
+function _has_own_method(f::F, args::Vararg{Any, N})::Bool where {F, N}
     key = (typeof(f), typeof(args))
     world = Base.tls_world_age()
     lock(_OWN_METHOD_LOCK)

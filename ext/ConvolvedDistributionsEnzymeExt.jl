@@ -4,6 +4,7 @@ using ConvolvedDistributions: _window_quantile,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _pair_mesh, _kinks, _fixed,
+    _tail_edges, _sum_range, _has_own_method,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
     _numeric_quantile
@@ -80,5 +81,10 @@ EnzymeRules.inactive(::typeof(_fixed), args...) = nothing
 # inactive so Enzyme does not compile the route resolution behind them.
 EnzymeRules.inactive(::typeof(_check_route), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_strict), args...) = nothing
+
+# Where to integrate or sum a moment, and which laws have one.
+EnzymeRules.inactive(::typeof(_tail_edges), args...) = nothing
+EnzymeRules.inactive(::typeof(_sum_range), args...) = nothing
+EnzymeRules.inactive(::typeof(_has_own_method), args...) = nothing
 
 end

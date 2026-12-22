@@ -4,7 +4,7 @@ using ConvolvedDistributions: _window_quantile,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
     _numeric_quantile, _mesh_points, _pair_mesh, _kinks,
-    _fixed
+    _fixed, _tail_edges, _sum_range, _has_own_method
 using ChainRulesCore: ChainRulesCore
 
 # The quadrature-window endpoint is a non-differentiable hyperparameter
@@ -47,5 +47,10 @@ ChainRulesCore.@non_differentiable _pair_mesh(
 ChainRulesCore.@non_differentiable _kinks(::Any)
 ChainRulesCore.@non_differentiable _fixed(::Any)
 ChainRulesCore.@non_differentiable _fixed(::Any, ::Any)
+
+# Where to integrate or sum a moment, and which laws have one.
+ChainRulesCore.@non_differentiable _tail_edges(::Any, ::Any, ::Any)
+ChainRulesCore.@non_differentiable _sum_range(::Any)
+ChainRulesCore.@non_differentiable _has_own_method(::Any, ::Any...)
 
 end

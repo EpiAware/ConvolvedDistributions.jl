@@ -86,7 +86,7 @@ using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     logccdf_ad_safe, safe_partype
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
-# `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
+# `Statistics.quantile`, the generic fallback `_has_own_method` excludes
 import Statistics
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
 

@@ -23,14 +23,16 @@ end
 
 # A law truncated below only: its survival is that of the law inside relative to
 # the survival at the bound. `Distributions` takes it as `1 - cdf`.
-const _LowerTruncated = Distributions.Truncated{
-    <:UnivariateDistribution, Continuous, <:Real, <:Real, Nothing,
-}
+const _LowerTruncated{S} = Distributions.Truncated{
+    <:UnivariateDistribution, S, <:Real, <:Real, Nothing,
+} where {S <: Union{Continuous, Discrete}}
 _survival(d::_LowerTruncated, t) = exp(_log_survival(d, t))
 _log_survival(d, t) = logccdf_ad_safe(d, t)
 function _log_survival(d::_LowerTruncated, t)
-    at_bound = logccdf_ad_safe(d.untruncated, d.lower)
-    primal(t) <= primal(d.lower) && return zero(at_bound)
+    # A discrete law keeps an atom at the bound.
+    below = d isa DiscreteUnivariateDistribution ? ceil(d.lower) - 1 : d.lower
+    at_bound = logccdf_ad_safe(d.untruncated, below)
+    primal(t) <= primal(below) && return zero(at_bound)
     return logccdf_ad_safe(d.untruncated, t) - at_bound
 end
 

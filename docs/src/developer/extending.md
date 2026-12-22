@@ -54,10 +54,10 @@ The mesh is found on values stripped of AD wrappers, so it is a constant on ever
 **Clamped probability outputs.**
 `cdf` values are clamped to `[0, 1]`, `pdf` values to non-negative, and `logpdf` returns `-Inf` outside the support and for non-positive densities, so quadrature noise never produces an invalid probability.
 
-**Exact moments where they exist.**
+**Moments from the components.**
 The functions `mean`, `var`, and `std` use the exact algebra of the operation, not quadrature.
 That means sums of component moments for `Convolved`, differences and sums for `Difference`, and the laws of total expectation and total variance for `Compound`.
-A component without an analytic moment errors from its own `mean`/`var`; there is no numeric fallback.
+Ask for each component's moment with `component_moment(mean, c)`, which integrates it for a law that has none, such as most truncated laws.
 
 **Support, sampling, and element type.**
 The functions `minimum` and `maximum` combine the component supports under the operation.
@@ -300,7 +300,7 @@ ConvolvedDistributions.occurrence_probability(d::Shifted) =
 - [ ] Analytic fast path by dispatch plus an AD-safe numeric fallback (and, if `Discrete`-typed, the exact discrete fold), with clamped `cdf`/`pdf`
 - [ ] The full log family (`logcdf`, `ccdf`, `logccdf`), with the survival computed directly rather than as `1 - cdf`
 - [ ] Include the new file after `src/Convolved.jl`, which owns the shared window helpers (`_window_quantile`, `_CONVOLVED_TAIL`, `_min2`/`_max2`)
-- [ ] Exact analytic moments where the operation admits them
+- [ ] Moments from the components' own, through `component_moment`, where the operation admits them
 - [ ] A correct `cdf`, which `quantile` inverts
 - [ ] Docstrings in the house style (`@doc` blocks, `# Examples`, `# See also`)
 - [ ] Export the verb; mark the type `public` in `src/public.jl`

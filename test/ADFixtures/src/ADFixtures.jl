@@ -27,7 +27,7 @@ using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
-    Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
+    Uniform, Weibull, censored, truncated, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -990,6 +990,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             obs
         ),
         [2.5, 2.0], (Constant(obs), Constant(LogNormal(1.6, 0.5)))
+    )
+
+    # Moments with no closed form, integrated from the CDF. The truncation points
+    # are parameters, so the ends of the integrals move.
+    _push!(
+        "Component moments of truncated and censored laws",
+        (θ, w) -> begin
+            t = truncated(LogNormal(θ[1], θ[2]); upper = θ[3])
+            l = truncated(Gamma(θ[2], θ[1]); lower = w)
+            c = censored(Gamma(θ[2], θ[1]), w, θ[3])
+            d = convolved(t, l, c)
+            mean(d) + var(d)
+        end,
+        [0.5, 0.7, 2.5], (Constant(0.4),)
     )
 
     # The mgf of a sum with a LogNormal component, integrated numerically.
