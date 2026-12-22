@@ -364,8 +364,9 @@ function _log_run(
     scale = min(far, scale)
     # Next to an end away from zero, rounding `s + u` costs a rough density
     # `eps(s) / u` of its value.
-    start = max(depth * scale, sqrt(eps(abs(s)) * scale), 2 * floatmin(T))
-    start = min(max(near, start), far / 2)
+    cut = max(depth * scale, sqrt(eps(abs(s)) * scale), 2 * floatmin(T))
+    # A window that starts beyond the cut starts where it does.
+    start = max(near, min(cut, far / 2))
     lx = _ordered(_log_points(x, s, side), side > 0)
     ly = _ordered(_log_points(y, s, side), side > 0)
     vs = sort!(T[log(side * (k - s)) for k in kinks if side * (k - s) > 0])

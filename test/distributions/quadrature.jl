@@ -209,3 +209,42 @@ end
         @test ForwardDiff.gradient(f, θ) ≈ reference rtol = 1.0e-6
     end
 end
+
+@testitem "A delay with an upper end is accurate wherever its ends fall" begin
+    using Distributions
+    using Integrals: IntegralProblem, QuadGKJL, solve
+
+    # The reference integrates over the quantile scale of one delay, split where
+    # the other reaches an end of its support.
+    function total(X, Y, s)
+        ends = filter(isfinite, [minimum(Y), maximum(Y)])
+        breaks = sort(unique([0.0; cdf.(X, s .- ends); 1.0]))
+        f(u, _) = cdf(Y, s - quantile(X, u))
+        return sum(zip(breaks, breaks[2:end])) do piece
+            solve(IntegralProblem(f, piece), QuadGKJL(); reltol = 1.0e-10).u
+        end
+    end
+    short = truncated(Gamma(0.3, 2.0); upper = 3.0)
+    late = truncated(Gamma(2.0, 1.5), 1.0, 6.0)
+    pairs = (
+        (Beta(0.4, 0.6), Exponential(2.0)), (Beta(0.5, 0.5), Exponential(2.0)),
+        (Beta(0.5, 0.5), Beta(1.0, 1.0)), (Beta(0.4, 0.6), Beta(2.0, 3.0)),
+        (Beta(0.4, 0.6), late), (short, Beta(0.5, 0.5)),
+        (short, LogNormal(1.0, 0.5)), (late, Gamma(0.3, 2.0)),
+        (Uniform(0.0, 2.0), short),
+    )
+    for (X, Y) in pairs
+        top = maximum(X) + (isfinite(maximum(Y)) ? maximum(Y) : 4.0)
+        for s in range(0.0, top; length = 40)[2:(end - 1)]
+            exact = total(X, Y, s)
+            for d in (convolved(X, Y), convolved(Y, X))
+                @test cdf(d, s) ≈ exact atol = 1.0e-8
+                @test ccdf(d, s) ≈ 1 - exact atol = 1.0e-8
+            end
+        end
+        # Just past the middle of the first support, the far end is nearer than
+        # the window is wide.
+        s = minimum(X) + minimum(Y) + 0.502 * (maximum(X) - minimum(X))
+        @test cdf(convolved(X, Y), s) ≈ total(X, Y, s) atol = 1.0e-8
+    end
+end
