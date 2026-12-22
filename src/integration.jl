@@ -252,7 +252,7 @@ end
 # the shadow of the memory it returns is that memory, so a value loaded from it
 # would have itself as its derivative.
 @noinline _fixed(x::AbstractFloat) = x
-@noinline _fixed(edges::Vector{<:AbstractFloat}, i::Int) = edges[i]
+@noinline _fixed(x::Array{<:AbstractFloat}, i::Int) = x[i]
 
 # Interior split points of an adaptive quadrature over `[lower, upper]`, found
 # on primal values; the Integrals.jl extension adds the method for `QuadGKJL`. A

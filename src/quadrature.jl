@@ -194,6 +194,7 @@ const _SMOOTH_POWER = 8.0
 # Where the density of a component has a kink inside its support, on primal
 # values. A sum has one where a support end of every part adds up, as in the
 # triangle of two `Uniform`s; a part with no finite end smooths them all out.
+# No backend differentiates this, so the nested comprehension is safe.
 _kinks(d) = ()
 function _kinks(d::Convolved)
     sums = [0.0]
@@ -251,10 +252,11 @@ const _LOG_PANEL = 4.0
 const _LOG_CUT_ERROR = 1.0e-12
 
 # The end of the longest panel from `p`, at most `q`, that the mesh points `x`
-# allow. A panel may cover `_GAPS_PER_PANEL` of the narrowest gap between points
-# that it overlaps, and more of it the further it is outside the points.
-function _panel_end(x::_MeshPoints{T}, p::T, q::T) where {T}
-    k = T(_GAPS_PER_PANEL)
+# allow. A panel may cover `k` of the narrowest gap between points that it
+# overlaps, and more of it the further it is outside the points.
+function _panel_end(
+        x::_MeshPoints{T}, p::T, q::T, k = T(_GAPS_PER_PANEL)
+    ) where {T}
     first_x = last_x = first_gap = last_gap = T(NaN)
     @inbounds for i in 1:(length(x) - 1)
         a, b = x[i], x[i + 1]

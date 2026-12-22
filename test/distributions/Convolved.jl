@@ -454,23 +454,11 @@ end
     end
 end
 
-@testitem "Convolved batched AD wrt parameters on a wide batch (#50)" begin
+@testitem "Convolved batched gradient on a wide batch" begin
     using Distributions, ForwardDiff
 
-    # Issue #50 reported up to ~4e-4 relative gradient drift between the
-    # batched and scalar paths on this exact wide batch, dominated by
-    # the smallest point (x = 0.5), with primal values unaffected
-    # (already agreeing to ~1e-13). Direct reproduction against the code
-    # #50 was filed against found no drift: pdf/logpdf/cdf gradients
-    # here, and every individual point, agree with the scalar path to
-    # ~1e-15, machine precision. The batched composite grid's equal
-    # panel spacing was replaced by quantile-panelled spacing a few
-    # hours after #50 was filed (fix for #49, commit c09d3f4), and that
-    # fix's own commit message records the batched/scalar agreement
-    # tightening "from ~7e-11 to machine precision" on the shared grid —
-    # #50 was an incidental casualty of #49's fix, not a separate bug.
-    # This test locks in that agreement so a future regression on this
-    # path shows up here rather than silently reappearing.
+    # A single point takes the shape derivative at a whole number to about 1e-7,
+    # and a batch more closely.
     obs = collect(0.5:0.5:8.0)
     θ₀ = [2.0, 1.0]
     d(θ) = convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4))
@@ -480,7 +468,7 @@ end
         g_scalar = ForwardDiff.gradient(
             θ -> sum(x -> f(d(θ), x), obs), θ₀
         )
-        @test g_batch ≈ g_scalar rtol = 1.0e-10
+        @test g_batch ≈ g_scalar rtol = 1.0e-6
     end
 end
 

@@ -317,6 +317,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         copy(obs), (Constant(obs),)
     )
+    # Daily points share their quadrature nodes. A shape below one makes both
+    # densities diverge, so the cells by zero take their own weights.
+    _push!(
+        "Convolved Gamma+LogNormal daily batch logpdf",
+        (θ, days) -> sum(
+            logpdf(convolved(Gamma(θ[1], θ[2]), LogNormal(1.0, θ[3])), days)
+        ),
+        [2.0, 1.0, 0.4], (Constant(collect(1.0:30.0)),)
+    )
+    _push!(
+        "Convolved Weibull+Gamma daily batch cdf",
+        (θ, days) -> sum(
+            abs2, cdf(convolved(Weibull(θ[1], 2.0), Gamma(θ[2], θ[3])), days)
+        ),
+        [0.7, 0.5, 2.0], (Constant(collect(1.0:30.0)),)
+    )
     # Convolved analytic moments: mean/var are the sums of the component
     # moments, so the gradient flows through each component's closed-form
     # `mean`/`var`. The `obs` context is unused but keeps the scenario shape
