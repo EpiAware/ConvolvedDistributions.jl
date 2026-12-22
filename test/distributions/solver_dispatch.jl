@@ -996,3 +996,36 @@ end
         ) == quantile(ref, p)
     end
 end
+
+@testitem "Separate parameters that agree each keep their gradient" begin
+    using Distributions
+    import ForwardDiff
+    using ConvolvedDistributions: convolve_pair
+
+    # Two laws with the same scale, or success probability, sum to one law. The
+    # limit as separate parameters come together is the reference.
+    pairs = (
+        (Gamma, 2.0, Gamma, 3.0, 2.0, 0.5),
+        (Gamma, 4.0, Gamma, 1.5, 2.0, 20.0),
+        (NegativeBinomial, 2.5, NegativeBinomial, 1.5, 0.3, 3),
+        (Binomial, 4, Binomial, 7, 0.3, 3),
+    )
+    for (A, n, B, m, p, x) in pairs
+        @test convolve_pair(A(n, p), B(m, p)) isa A
+        logprob(q) = logpdf(convolved(A(n, q[1]), B(m, q[2])), x)
+        same = ForwardDiff.gradient(logprob, [p, p])
+        near = ForwardDiff.gradient(logprob, [p - 1.0e-6, p + 1.0e-6])
+        @test same ≈ near rtol = 1.0e-5
+    end
+
+    waits(q) = logcdf(convolved(Exponential(q[1]), Exponential(q[2])), 1.5)
+    same = ForwardDiff.gradient(waits, [2.0, 2.0])
+    @test same[1] ≈ same[2]
+    near = ForwardDiff.gradient(waits, [2.0 - 1.0e-6, 2.0 + 1.0e-6])
+    @test same ≈ near rtol = 1.0e-5
+
+    # Reference values by quadrature over the two components.
+    delays(q) = logcdf(convolved(Gamma(0.3, q[1]), Gamma(0.5, q[2])), 0.5)
+    same = ForwardDiff.gradient(delays, [2.0, 2.0])
+    @test same ≈ [-0.130191, -0.216986] atol = 1.0e-6
+end

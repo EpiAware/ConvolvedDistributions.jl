@@ -191,6 +191,35 @@ function _rough_power(a)
 end
 const _SMOOTH_POWER = 8.0
 
+# At a whole number the density has no kink, but its derivative in the shape
+# goes as `u^(a - 1) log(u)`. Panels that shrink tenfold toward the end resolve
+# that, down to where the mass `u^a` is negligible.
+const _SHAPE_PANELS = 6
+function _shape_edges(d, points::_MeshPoints{T}, powers) where {T}
+    edges = T[]
+    _has_shape(d) && !isnan(points[7]) || return edges
+    ends = (T(primal(minimum(d))), T(primal(maximum(d))))
+    for (s, a, side) in zip(ends, powers, (1, -1))
+        a < 4.5 && isinf(_rough_power(a)) || continue
+        width = side * (points[7] - s)
+        for k in 1:cld(_SHAPE_PANELS, round(Int, a))
+            push!(edges, s + side * width / 10^k)
+        end
+    end
+    return edges
+end
+# The families whose shape is the power at an end of the support.
+_has_shape(d) = false
+_has_shape(
+    ::Union{Gamma, Chisq, Chi, Weibull, Beta, BetaPrime, FDist, LogLogistic}
+) = true
+_has_shape(d::Distributions.Truncated) = _has_shape(d.untruncated)
+_has_shape(d::Distributions.AffineDistribution) = _has_shape(d.ρ)
+_has_shape(d::UnivariateMixture) = any(_has_shape, components(d))
+_has_shape(d::Convolved) = any(_has_shape, d.components)
+_has_shape(d::Union{Difference, Product, Ratio}) =
+    _has_shape(d.x) || _has_shape(d.y)
+
 # Where the density of a component has a kink inside its support, on primal
 # values. A sum has one where a support end of every part adds up, as in the
 # triangle of two `Uniform`s; a part with no finite end smooths them all out.
@@ -384,7 +413,7 @@ end
 # The mesh over the window `[lo, hi]` of `t`, on primal values. `cpts` and
 # `rpts` are the mesh points of `C` and `R`, `cends` and `rends` their support
 # ends, `cpowers` and `rpowers` the powers there, and `ckinks` and `rkinks`
-# their interior kinks.
+# the other places where a panel has to end.
 @noinline function _pair_mesh(
         op::_PairOp, z::T, lo::T, hi::T, cpts, rpts,
         cends::NTuple{2, T}, rends::NTuple{2, T}, cpowers, rpowers,
@@ -490,17 +519,24 @@ _finite_max(a, b) = isfinite(b) ? max(a, b) : a
 # Evaluation
 # ---------------------------------------------------------------------------
 
-# The mesh points of a pair and the powers at its ends, found once and shared by
-# a batch of points.
+# The mesh points of a pair, the powers at its ends and the other places a panel
+# has to end, found once and shared by a batch of points.
 struct _PairPoints{T}
     c::_MeshPoints{T}
     r::_MeshPoints{T}
     cpowers::NTuple{2, T}
     rpowers::NTuple{2, T}
+    cedges::Vector{T}
+    redges::Vector{T}
 end
 @noinline function _pair_points(C, R, ::Type{T}) where {T}
     c, r = _mesh_points(C, T), _mesh_points(R, T)
-    return _PairPoints{T}(c, r, _end_powers(C, c), _end_powers(R, r))
+    cpowers, rpowers = _end_powers(C, c), _end_powers(R, r)
+    return _PairPoints{T}(
+        c, r, cpowers, rpowers,
+        append!(_shape_edges(C, c, cpowers), _kinks(C)),
+        append!(_shape_edges(R, r, rpowers), _kinks(R))
+    )
 end
 
 # ∫ K(r(t)) f_C(t) dt over `t` in the branch `[tlo, thi]` of `C`'s support, for
@@ -535,7 +571,7 @@ function _pair_integral(
         op, P(primal(z)), P(primal(lo)), P(primal(hi)), points.c, points.r,
         (P(primal(minimum(C))), P(primal(maximum(C)))),
         (P(primal(r1)), P(primal(r2))), points.cpowers, points.rpowers,
-        _kinks(C), _kinks(R)
+        points.cedges, points.redges
     )
     mesh.high > mesh.low || return result
     mesh.cut_low && (lo = T(_fixed(mesh.low)))
