@@ -145,9 +145,14 @@ function _auto_fourier(
         generic::F, d, components, xs::AbstractVector, method
     ) where {F}
     values = generic(d, components, xs, _auto_fourier_solver(d))
-    return map(xs, values) do x, value
-        _fourier_or_numeric(generic, d, components, x, method, value)
+    # A closure over the law and the constant points is refused by strict Enzyme.
+    out = similar(values)
+    for i in eachindex(xs, values)
+        out[i] = _fourier_or_numeric(
+            generic, d, components, xs[i], method, values[i]
+        )
     end
+    return out
 end
 function _fourier_or_numeric(
         generic::F, d, components, x, method, value
