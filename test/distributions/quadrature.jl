@@ -94,6 +94,31 @@ end
     )
 end
 
+@testitem "Quadrature follows a power-law tail" setup = [ExactPairs] begin
+    # The survival of a Cauchy from its angle, exact far out.
+    struct ExactCauchy
+        scale::Float64
+    end
+    exact_ccdf(d::ExactCauchy, z) = atan(d.scale, z) / π
+    exact_cdf(d::ExactCauchy, z) = atan(d.scale, -z) / π
+    exact_pdf(d::ExactCauchy, z) = d.scale / (π * (z^2 + d.scale^2))
+
+    points = (-1.0e4, -1.0, 0.0, 0.5, 30.0, 1.0e6)
+    for (a, b) in ((1.0, 1.0), (1.0, 20.0), (1.0e-3, 1.0))
+        x, y = Cauchy(0.0, a), Cauchy(0.0, b)
+        for verb in (convolved, difference)
+            check_exact(
+                numeric(verb, x, y), ExactCauchy(a + b), points; rtol = 1.0e-6
+            )
+        end
+    end
+    check_exact(
+        numeric(product, LogNormal(0.0, 6.0), LogNormal(0.0, 2.0)),
+        LogNormal(0.0, sqrt(40.0)), exp.((-30.0, -3.0, 0.0, 10.0, 40.0));
+        rtol = 1.0e-6
+    )
+end
+
 @testitem "Quadrature resolves a component much narrower than the other" setup = [ExactPairs] begin
     for (narrow, wide) in ((1.0e-3, 1.0), (1.0e-6, 1.0), (1.0, 1.0e4))
         x, y = Normal(0.0, narrow), Normal(1.0, wide)
@@ -182,5 +207,141 @@ end
             (exact(θ + step) - exact(θ - step)) / 2h
         end
         @test ForwardDiff.gradient(f, θ) ≈ reference rtol = 1.0e-6
+    end
+end
+
+@testitem "A delay with an upper end is accurate wherever its ends fall" begin
+    using Distributions
+    using Integrals: IntegralProblem, QuadGKJL, solve
+
+    # The reference integrates over the quantile scale of one delay, split where
+    # the other reaches an end of its support.
+    function total(X, Y, s)
+        ends = filter(isfinite, [minimum(Y), maximum(Y)])
+        breaks = sort(unique([0.0; cdf.(X, s .- ends); 1.0]))
+        f(u, _) = cdf(Y, s - quantile(X, u))
+        return sum(zip(breaks, breaks[2:end])) do piece
+            solve(IntegralProblem(f, piece), QuadGKJL(); reltol = 1.0e-10).u
+        end
+    end
+    short = truncated(Gamma(0.3, 2.0); upper = 3.0)
+    late = truncated(Gamma(2.0, 1.5), 1.0, 6.0)
+    pairs = (
+        (Beta(0.4, 0.6), Exponential(2.0)), (Beta(0.5, 0.5), Exponential(2.0)),
+        (Beta(0.5, 0.5), Beta(1.0, 1.0)), (Beta(0.4, 0.6), Beta(2.0, 3.0)),
+        (Beta(0.4, 0.6), late), (short, Beta(0.5, 0.5)),
+        (short, LogNormal(1.0, 0.5)), (late, Gamma(0.3, 2.0)),
+        (Uniform(0.0, 2.0), short),
+    )
+    for (X, Y) in pairs
+        top = maximum(X) + (isfinite(maximum(Y)) ? maximum(Y) : 4.0)
+        for s in range(0.0, top; length = 40)[2:(end - 1)]
+            exact = total(X, Y, s)
+            for d in (convolved(X, Y), convolved(Y, X))
+                @test cdf(d, s) ≈ exact atol = 1.0e-8
+                @test ccdf(d, s) ≈ 1 - exact atol = 1.0e-8
+            end
+        end
+        # Just past the middle of the first support, the far end is nearer than
+        # the window is wide.
+        s = minimum(X) + minimum(Y) + 0.502 * (maximum(X) - minimum(X))
+        @test cdf(convolved(X, Y), s) ≈ total(X, Y, s) atol = 1.0e-8
+    end
+end
+
+@testitem "A delay much shorter than a tilted window keeps its survival" begin
+    using Distributions
+    using ConvolvedDistributions: GaussLegendre
+    import ForwardDiff
+
+    # A window on [0, 1] with density proportional to `exp(r x)`, as a growing
+    # epidemic gives the primary event.
+    struct TiltedWindow{T <: Real} <: ContinuousUnivariateDistribution
+        r::T
+    end
+    Base.minimum(::TiltedWindow) = 0.0
+    Base.maximum(::TiltedWindow) = 1.0
+    Distributions.params(d::TiltedWindow) = (d.r,)
+    Distributions.pdf(d::TiltedWindow, x::Real) =
+        insupport(d, x) ? d.r * exp(d.r * x) / expm1(d.r) : zero(d.r * x)
+    Distributions.logpdf(d::TiltedWindow, x::Real) = log(pdf(d, x))
+    Distributions.cdf(d::TiltedWindow, x::Real) =
+        expm1(d.r * clamp(x, 0, 1)) / expm1(d.r)
+    Distributions.insupport(::TiltedWindow, x::Real) = 0 <= x <= 1
+
+    # The survival past the window, where the delay changes by `exp(λ)` over it.
+    exact(λ, r, x) = -λ * x + log(r / expm1(r)) + r + λ +
+        log1p(-exp(-(r + λ))) - log(r + λ)
+    for λ in (5.0, 20.0, 50.0, 100.0, 200.0), x in (1.0, 1.5, 2.0),
+            solver in (GaussLegendre(), GaussLegendre(; n = 8))
+        method = AnalyticalSolver(solver)
+        f((λ, r)) = logccdf(
+            convolved(Exponential(1 / λ), TiltedWindow(r); method), x
+        )
+        θ = [λ, 0.5]
+        @test f(θ) ≈ exact(λ, 0.5, x) atol = 1.0e-10
+        @test ForwardDiff.gradient(f, θ) ≈
+            ForwardDiff.gradient(q -> exact(q..., x), θ) rtol = 1.0e-10
+    end
+end
+
+@testitem "Quadrature handles delays with no mean and steep ends" begin
+    using Distributions
+
+    # Survival and CDF by tanh-sinh quadrature at 40 digits.
+    references = (
+        (
+            LogLogistic(3.0, 0.5), 0.3, 7.0,
+            0.9926781773787, 0.007321822621292,
+        ),
+        (
+            LogLogistic(3.0, 0.5), 20.0, 1.0,
+            0.2817425564352, 0.7182574435648,
+        ),
+        (
+            LogLogistic(3.0, 0.5), 10000.0, 7.0,
+            0.01702854552952, 0.9829714544705,
+        ),
+        (
+            InverseGamma(0.5, 2.0), 0.3, 7.0,
+            0.9999987419755, 1.258024482867e-6,
+        ),
+        (
+            InverseGamma(0.5, 2.0), 20.0, 1.0,
+            0.3494120129874, 0.6505879870126,
+        ),
+        (
+            InverseGamma(0.5, 2.0), 10000.0, 7.0,
+            0.01595942044881, 0.9840405795512,
+        ),
+        (
+            InverseGamma(0.99, 2.0), 0.3, 7.0,
+            0.9999937326991, 6.267300864063e-6,
+        ),
+        (
+            InverseGamma(0.99, 2.0), 20.0, 1.0,
+            0.1001897571773, 0.8998102428227,
+        ),
+        (
+            InverseGamma(0.99, 2.0), 10000.0, 7.0,
+            0.0002187505189976, 0.999781249481,
+        ),
+    )
+    for (delay, x, w, above, below) in references
+        window = Uniform(0.0, w)
+        for d in (convolved(delay, window), convolved(window, delay))
+            @test ccdf(d, x) ≈ above rtol = 1.0e-9
+            @test cdf(d, x) ≈ below rtol = 1.0e-9
+        end
+    end
+
+    # CDF by adaptive quadrature over the log of the odds of the split.
+    X, Y = Weibull(0.2, 1.0), InverseGamma(0.5, 2.0)
+    values = (
+        (0.608, 0.0046648914459726), (0.61799950663382, 0.0049728417079556),
+    )
+    for (s, value) in values
+        @test cdf(convolved(X, Y), s) ≈ value rtol = 1.0e-10
+        @test cdf(convolved(Y, X), s) ≈ value rtol = 1.0e-10
     end
 end

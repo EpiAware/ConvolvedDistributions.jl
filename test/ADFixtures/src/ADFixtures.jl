@@ -368,6 +368,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [1.5, 2.0], (Constant(cdf_obs),)
     )
+    # Delays whose mean is far larger than the points, or overflows.
+    _push!(
+        "Convolved heavy tail+Uniform closed-form logccdf",
+        (θ, xs) -> begin
+            window = Uniform(0.0, 1.0)
+            delays = (
+                LogNormal(θ[1], θ[2]), LogNormal(θ[1], 5 * θ[2]),
+                Weibull(θ[3], θ[1]), Distributions.Pareto(θ[4], θ[1]),
+                Distributions.InverseGamma(θ[4], θ[1]),
+            )
+            sum(d -> sum(x -> logccdf(convolved(d, window), x), xs), delays)
+        end,
+        [1.5, 9.0, 0.05, 1.2], (Constant([3.0, 20.0, 1.0e4]),)
+    )
     # The uniform-window mass of a `Convolved` delay that has no closed form,
     # at an observation of 0 and at positive ones. The delay's parameter type
     # comes from `partype`, which has to carry the `Dual` or tracked parameter.
@@ -994,11 +1008,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
-    # A nested convolution under the default solver: three leaves, so the
-    # default `AnalyticalSolver` arm picks the Fourier route, and the
-    # `LogNormal` location moves the quantile panel breaks of its
-    # characteristic-function quadrature. Value and gradient match the
-    # `NumericSolver` route (see the tail-accuracy test items).
+    # A nested convolution under the default solver, regrouped as a window plus
+    # two delays.
     _push!(
         "Convolved Uniform+(Gamma+LogNormal) nested default cdf",
         (θ, obs) -> sum(
@@ -1010,6 +1021,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), obs
         ),
         [0.5], (Constant(obs),)
+    )
+
+    # A window plus two delays with diverging densities, from the lower tail to
+    # the upper. The window ends move with a parameter.
+    _push!(
+        "Convolved Uniform+(Weibull+Gamma) rough logcdf, logccdf and logpdf",
+        (θ, obs) -> begin
+            delays = convolved(Weibull(θ[1], θ[2]), Gamma(θ[3], θ[2]))
+            d = convolved(Uniform(θ[4], 1.5 + θ[4]), delays)
+            sum(x -> logcdf(d, x) + logccdf(d, x) + logpdf(d, x), obs)
+        end,
+        [0.6, 2.0, 0.5, 0.1], (Constant([0.4, 3.0, 40.0]),)
     )
 
     # A heterogeneous component tuple, a plain family next to a `Difference`,

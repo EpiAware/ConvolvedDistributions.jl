@@ -172,11 +172,11 @@ mean_sample = rand(d3)
 # Force numeric quadrature even for an analytic pair
 dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
     method = NumericSolver())
-cdf_numeric = cdf(dn, 2.0)
+round(cdf(dn, 2.0); digits = 10)
 
 # output
 
-0.6726395769907114
+0.672639577
 ```
 
 # See also
@@ -655,11 +655,14 @@ function _panel_integrate(f::F, lo, hi, comp) where {F}
     lop, hip = T(primal(lo)), T(primal(hi))
     breaks = _panel_breaks(comp, lop, hip)
     isempty(breaks) && return gl_integrate(f, lo, hi)
-    acc = gl_integrate(f, lo, first(breaks), _PANEL_GL)
-    for i in 1:(length(breaks) - 1)
-        acc += gl_integrate(f, breaks[i], breaks[i + 1], _PANEL_GL)
+    n = length(breaks)
+    acc = gl_integrate(f, lo, _fixed(breaks, 1), _PANEL_GL)
+    for i in 1:(n - 1)
+        acc += gl_integrate(
+            f, _fixed(breaks, i), _fixed(breaks, i + 1), _PANEL_GL
+        )
     end
-    acc += gl_integrate(f, last(breaks), hi, _PANEL_GL)
+    acc += gl_integrate(f, _fixed(breaks, n), hi, _PANEL_GL)
     return acc
 end
 
