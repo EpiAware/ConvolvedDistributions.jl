@@ -169,23 +169,30 @@ _window_quantile(d::_StoredSum, p::Real) = _window_quantile(d.law, p)
 _end_powers(d::_StoredSum, points) = _end_powers(d.law, points)
 _kinks(d::_StoredSum) = _kinks(d.law)
 _edge_points(d::_StoredSum) = _edge_points(d.law)
+_has_shape(d::_StoredSum) = _has_shape(d.law)
+occurrence_probability(d::_StoredSum) = occurrence_probability(d.law)
 
-# A long sum as nested sums of two, with those `level` or more down stored for
-# points up to `z`. For one point that is two levels, where a sum is evaluated at
-# every pair of nodes; for a batch it is one.
-_store_inner(d, z, level::Val = Val(2)) = d
-function _store_inner(d::Convolved, z, level::Val{L} = Val(2)) where {L}
-    length(d.components) > 2^L || return d
+# A long sum as nested sums of two, with the inner ones stored for points up to
+# `z`. For one point those are the sums two levels down, which are evaluated at
+# every pair of nodes, and for a batch also those one level down.
+_store_inner(d, z) = d
+function _store_inner(d::Convolved, z)
+    length(d.components) > 4 || return d
+    a, b = _halves(d.components)
     top = primal(z) - primal(minimum(d))
-    return _nested_sum(d.components, d.method, top, level)
+    parts = (_store_halves(a, d.method, top), _store_halves(b, d.method, top))
+    return Convolved(parts, d.method)
 end
-_nested_sum(c::Tuple{Any}, method, top, ::Val{L}) where {L} = c[1]
-function _nested_sum(c::Tuple, method, top, ::Val{L}) where {L}
+function _store_inner(d::Convolved, zs::AbstractVector)
+    length(d.components) > 2 && length(zs) > 3 || return d
+    last_z = maximum(z -> isfinite(z) ? primal(z) : -Inf, zs)
+    return _store_halves(d.components, d.method, last_z - primal(minimum(d)))
+end
+_store_halves(c::Tuple{Any}, method, top) = c[1]
+function _store_halves(c::Tuple, method, top)
     a, b = _halves(c)
-    next = Val(L - 1)
-    law = Convolved(
-        (_nested_sum(a, method, top, next), _nested_sum(b, method, top, next)),
-        method
-    )
-    return L > 0 ? law : _StoredSum(law, top)
+    return Convolved((_stored(a, method, top), _stored(b, method, top)), method)
 end
+_stored(c::Tuple{Any}, method, top) = c[1]
+_stored(c::Tuple, method, top) =
+    _StoredSum(_store_halves(c, method, top), top)

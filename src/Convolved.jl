@@ -1248,8 +1248,7 @@ end
 # the quadrature nodes; any other point is integrated as in the scalar method.
 function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
     T = _batched_eltype(d, x)
-    length(x) > 3 &&
-        (d = _store_inner(d, maximum(z -> isfinite(z) ? z : -Inf, x), Val(1)))
+    d = _store_inner(d, x)
     points = _law_points(d, T)
     _shares_nodes(d, x) && return _batch_cdf(d, map(T, x), points)
     return map(xi -> _numeric_cdf(d, T(xi), points), x)
@@ -1257,8 +1256,7 @@ end
 
 function _convolved_numeric_pdf_batched(d::Convolved, x::AbstractVector{<:Real})
     T = _batched_eltype(d, x)
-    length(x) > 3 &&
-        (d = _store_inner(d, maximum(z -> isfinite(z) ? z : -Inf, x), Val(1)))
+    d = _store_inner(d, x)
     points = _law_points(d, T)
     _shares_nodes(d, x) && return _batch_pdf(d, map(T, x), points)
     return map(xi -> _numeric_pdf(d, T(xi), points), x)
