@@ -511,7 +511,8 @@ end
     function scale(own, other, other_end, s, side)
         near = _nearest(s, side, other, other_end)
         quartile = own[side > 0 ? 6 : 8]
-        return bulk ? near : min(near, _nearest(s, side, (), quartile))
+        return bulk && isfinite(near) ? near :
+            min(near, _nearest(s, side, (), quartile))
     end
     function log_run(anchor, exponent, from, to, at_low)
         anchor == 0 && return none
@@ -918,3 +919,37 @@ function _route_logccdf(d, z)
     primal(p) > _NEAR_ONE && return log1p(-_cdf_route(d, z))
     return p <= 0 ? oftype(float(p), -Inf) : log(p)
 end
+
+# ---------------------------------------------------------------------------
+# The expectation of a function
+# ---------------------------------------------------------------------------
+
+# `E[g(X)]` as the sum of `X` and a component that is everywhere, with `g` for
+# its kernel. `points` are places between which `g` changes, as the mesh points
+# of a component are for its CDF, and `NaN` where there are none.
+struct _Expected{G} <: _Quantity
+    g::G
+end
+_kernel(q::_Expected, op, R, t, r) = q.g(t)
+_saturated(::_Expected, R, above::Bool) = 0.0
+struct _Everywhere end
+Base.minimum(::_Everywhere) = -Inf
+Base.maximum(::_Everywhere) = Inf
+
+function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
+    x = _expectation_points(X, points)
+    return _pair_integral(
+        _Expected(g), _Sum(), _PanelRule(nothing), X, _Everywhere(), 0.0,
+        minimum(X), maximum(X), x
+    )
+end
+@noinline function _expectation_points(X, points)
+    x = _mesh_points(X, Float64)
+    none = (Inf, Inf)
+    return _PairPoints{Float64}(
+        # The other component is `r = -t`.
+        x, map(-, reverse(points)), _mesh_powers(X, x), none,
+        _peak_powers(X, x), none
+    )
+end
+const _NO_POINTS = map(_ -> NaN, _MESH_LEVELS)

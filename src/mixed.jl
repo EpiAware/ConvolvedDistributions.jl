@@ -171,13 +171,41 @@ end
 # a tangent through the median.
 _median_parameter(law) = _window_quantile(law, 0.5)
 
-# `E[g(family(p))]` over the parameter law, on the quantile panels of the law
-# between its 1e-12 and 1 - 1e-12 quantiles (its support where bounded).
-function _mix(g, d::Mixed)
-    lo, hi = _fourier_leaf_bounds(d.law)
-    integrand(p) = g(d.family(p)) * pdf_ad_safe(d.law, p)
-    return _panel_integrate(integrand, lo, hi, d.law)
+const _MixedPoisson = Mixed{Type{Poisson}}
+
+# `E[g(family(p))]` over the parameter law. For the mass or CDF at `x`, `g`
+# changes where the CDF at `x` does.
+_mix(g, d::Mixed) = _expectation(p -> g(d.family(p)), d.law, _NO_POINTS)
+_mix(g, d::Mixed, x) =
+    _expectation(p -> g(d.family(p)), d.law, _family_points(d, x))
+
+# The parameters at which the CDF of the family at `x` passes each mesh level,
+# in increasing order. For a `Poisson` they are the quantiles of a `Gamma`.
+@noinline function _family_points(d::_MixedPoisson, x)
+    k = floor(Float64(primal(x)))
+    k >= 0 || return _NO_POINTS
+    return _mesh_points(Gamma(k + 1, 1.0), Float64)
 end
+@noinline function _family_points(d::Mixed, x)
+    lo, hi = _fourier_leaf_bounds(d.law)
+    applicable(cdf, d.family(lo), x) || return _NO_POINTS
+    below(p) = Float64(primal(cdf(d.family(p), primal(x))))
+    falls = below(lo) > below(hi)
+    # A law that spans many orders of magnitude is searched on the log scale.
+    to, from = lo >= 0 && hi > 100 * lo ?
+        (p -> log(max(p, floatmin())), exp) : (identity, identity)
+    points = map(_MESH_LEVELS) do level
+        a, b = to(lo), to(hi)
+        for _ in 1:_FAMILY_STEPS
+            m = (a + b) / 2
+            (below(from(m)) > level) == falls ? (a = m) : (b = m)
+        end
+        return from((a + b) / 2)
+    end
+    return issorted(points) ? points : reverse(points)
+end
+# Bisections for each point, which only has to place a panel.
+const _FAMILY_STEPS = 16
 
 _representative(d::Mixed) = d.family(_median_parameter(d.law))
 
@@ -193,21 +221,29 @@ function Distributions.var(d::Mixed)
     second_moment = _mix(m -> var(m) + mean(m)^2, d)
     return second_moment - mean(d)^2
 end
-const _MixedPoisson = Mixed{Type{Poisson}}
 Distributions.mean(d::_MixedPoisson) = mean(d.law)
 Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
 
 function Distributions.pdf(d::Mixed, x::Real)
     insupport(d, x) || return zero(float(safe_partype(d.law)))
-    return max(_mix(m -> pdf(m, x), d), zero(float(safe_partype(d.law))))
+    return max(_mix(m -> pdf(m, x), d, x), zero(float(safe_partype(d.law))))
 end
 function Distributions.logpdf(d::Mixed, x::Real)
     insupport(d, x) || return float(safe_partype(d.law))(-Inf)
     return log(pdf(d, x))
 end
+# A `Poisson` with a `Gamma` rate is a `NegativeBinomial`.
+const _GammaPoisson = Mixed{Type{Poisson}, <:Gamma}
+function _count_law(d::_GammaPoisson)
+    r, θ = params(d.law)
+    return NegativeBinomial(r, inv(1 + θ); check_args = false)
+end
+Distributions.pdf(d::_GammaPoisson, x::Real) = exp(logpdf(d, x))
+Distributions.logpdf(d::_GammaPoisson, x::Real) =
+    logpdf_ad_safe(_count_law(d), x)
 function Distributions.cdf(d::Mixed, x::Real)
     one_ = one(float(safe_partype(d.law)))
-    return clamp(_mix(m -> cdf(m, x), d), zero(one_), one_)
+    return clamp(_mix(m -> cdf(m, x), d, x), zero(one_), one_)
 end
 
 # `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
