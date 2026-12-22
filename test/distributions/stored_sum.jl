@@ -39,7 +39,8 @@ end
     exact = Gamma(sum(shapes), 1.0)
     points = [0.01, 0.3, 2.0, 5.7, 12.0, 30.0, 60.0]
     for shift in 0:4
-        d = numeric(map(a -> Gamma(a, 1.0), circshift(collect(shapes), shift))...)
+        order = circshift(collect(shapes), shift)
+        d = numeric(map(a -> Gamma(a, 1.0), order)...)
         for x in points
             @test pdf(d, x) ≈ pdf(exact, x) rtol = 1.0e-10
             @test cdf(d, x) ≈ cdf(exact, x) rtol = 1.0e-10
@@ -112,7 +113,8 @@ end
         # A shape next to a whole number has a harder derivative.
         long(a) = f(numeric(Gamma(a, 1.0), rest...), x)
         exact(a) = f(Gamma(a + others, 1.0), x)
-        @test ForwardDiff.derivative(long, 1.6) ≈ slope(exact, 1.6) rtol = 1.0e-8
+        @test ForwardDiff.derivative(long, 1.6) ≈
+            slope(exact, 1.6) rtol = 1.0e-8
         point(t) = f(numeric(Gamma(1.6, 1.0), rest...), t)
         @test ForwardDiff.derivative(point, x) ≈
             slope(t -> f(Gamma(1.6 + others, 1.0), t), x) rtol = 1.0e-8

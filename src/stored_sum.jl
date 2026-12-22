@@ -1,8 +1,8 @@
-# A long sum by quadrature is an integral over two shorter ones, each an integral
-# over two shorter still. A sum two levels down is evaluated at every pair of
-# nodes above it, so it is stored: its log density, log CDF and log survival are
-# Chebyshev series on panels over the log of the distance from its lower end,
-# where a rough end is a straight line.
+# A long sum by quadrature is an integral over two shorter ones, each an
+# integral over two shorter still. A sum two levels down is evaluated at every
+# pair of nodes above it, so it is stored: its log density, log CDF and log
+# survival are Chebyshev series on panels over the log of the distance from its
+# lower end, where a rough end is a straight line.
 
 const _STORED_NODES = 16
 # Panels a stored sum may have; one that needs more is evaluated directly.
@@ -73,15 +73,15 @@ _law_logccdf(law, t) = log(max(_survival(law, t), floatmin(Float64)))
     while length(edges) > 1 && !counts(last(edges))
         pop!(edges)
     end
-    edges = _refined(plain, low, edges)
-    n = length(edges)
+    refined = _refined(plain, low, edges)
+    n = length(refined)
     1 < n <= length(empty) || return empty, 0
-    return ntuple(i -> i <= n ? edges[i] : Inf, Val(length(empty))), n - 1
+    return ntuple(i -> i <= n ? refined[i] : Inf, Val(length(empty))), n - 1
 end
 
-# The quantiles of a sum do not show a narrow part next to a wide one, nor a kink
-# that is not a corner. A panel whose last coefficients are not negligible splits
-# in two. Edges past the allowed number mean that the sum is not stored.
+# The quantiles of a sum do not show a narrow part next to a wide one, nor a
+# kink that is not a corner. A panel whose last coefficients are not negligible
+# splits in two. Edges past the allowed number mean that the sum is not stored.
 function _refined(plain, low, edges)
     out = [first(edges)]
     left = reverse(edges[2:end])
@@ -170,6 +170,9 @@ _end_powers(d::_StoredSum, points) = _end_powers(d.law, points)
 _kinks(d::_StoredSum) = _kinks(d.law)
 _edge_points(d::_StoredSum) = _edge_points(d.law)
 _has_shape(d::_StoredSum) = _has_shape(d.law)
+_has_peak(d::_StoredSum) = _has_peak(d.law)
+_peaks(d::_StoredSum) = _peaks(d.law)
+_peak_powers(d::_StoredSum, points) = _peak_powers(d.law, points)
 occurrence_probability(d::_StoredSum) = occurrence_probability(d.law)
 
 # A long sum as nested sums of two, with the inner ones stored for points up to

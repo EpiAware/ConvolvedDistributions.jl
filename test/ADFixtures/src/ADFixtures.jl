@@ -332,6 +332,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             abs2, cdf(convolved(Weibull(θ[1], 2.0), Gamma(θ[2], θ[3])), days)
         ),
         [0.7, 0.5, 2.0], (Constant(collect(1.0:30.0)),)
+    )
     # The difference peaks inside its support, where the integral splits.
     _push!(
         "Convolved Gamma+Difference(LogNormal,LogNormal) heavy logcdf",
