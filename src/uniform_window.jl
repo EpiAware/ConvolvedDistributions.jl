@@ -13,7 +13,12 @@
 _survival(component, t) = ccdf_ad_safe(component, t)
 function _survival(component::Union{Gamma, Chisq, Erlang}, t)
     p = ccdf_ad_safe(component, t)
-    return primal(p) > 1.0e-3 ? p : exp(logccdf_ad_safe(component, t))
+    primal(p) > 1.0e-3 && return p
+    # The log form is slow far past the point where the survival underflows. It
+    # is below `t` times the density there.
+    tp = primal(t)
+    log(tp) + logpdf(primal_distribution(component), tp) < -750 && return p
+    return exp(logccdf_ad_safe(component, t))
 end
 
 @doc "
