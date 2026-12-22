@@ -209,13 +209,7 @@ function _convolved_analytic_arm(
     length(components) == 1 && return direct(components[1], x)
     reduced = _collapse_analytic_pair(components)
     if reduced === nothing
-        generic === convolved_quantile &&
-            return generic(d, components, x, NumericSolver(method.solver))
-        windowed = _windowed_sum(components, method)
-        windowed === nothing || return generic(
-            windowed, windowed.components, x, NumericSolver(method.solver)
-        )
-        if _should_auto_fourier(d, method)
+        if generic !== convolved_quantile && _should_auto_fourier(d, method)
             return generic(d, components, x, _auto_fourier_solver(d))
         end
         return generic(d, components, x, NumericSolver(method.solver))
