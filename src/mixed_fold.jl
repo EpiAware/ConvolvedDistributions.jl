@@ -20,10 +20,20 @@ function _mixed_slot(d::Union{Convolved, Difference, Product})
     return _mixed_slot(_fold_pair(d))
 end
 
-_fold_argument(::Convolved, ::Val, z, k) = z - k
-_fold_argument(::Difference, ::Val{1}, z, k) = k - z
-_fold_argument(::Difference, ::Val{2}, z, k) = z + k
-_fold_argument(::Product, ::Val, z, k) = z / k
+_fold_inverse(::Convolved, ::Val, z, k) = z - k
+_fold_inverse(::Difference, ::Val{1}, z, k) = k - z
+_fold_inverse(::Difference, ::Val{2}, z, k) = z + k
+_fold_inverse(::Product, ::Val, z, k) = z / k
+
+# The point of `C` to read for the lattice point `k`. A point of a discrete `C`
+# that rounding moved off an atom is put back on it.
+_fold_argument(d, slot, C, z, k) = _fold_inverse(d, slot, z, k)
+function _fold_argument(d, slot, C::DiscreteUnivariateDistribution, z, k)
+    c = _fold_inverse(d, slot, z, k)
+    # Subtracting loses digits relative to its terms, and dividing does not.
+    largest = d isa Product ? abs(c) : max(abs(z), abs(k))
+    return _nearby_atom(C, c, largest)
+end
 
 # `D - C <= z` is `C >= k - z`, so a discrete minuend reads the upper tail, with
 # the atom of a discrete `C` at `k - z` itself.
@@ -63,13 +73,10 @@ function _mixed_discrete_window(D::UnivariateDistribution)
     return lo, hi
 end
 
-# Whether the density at `z` is zero without summing. At an end of the support
-# a continuous `C` has no mass, but a discrete `C` has an atom to evaluate.
-function _mixed_pdf_outside(d, z::Real, C)
-    (z < minimum(d) || z > maximum(d)) && return true
-    C isa DiscreteUnivariateDistribution && return false
-    return z == minimum(d) || z == maximum(d)
-end
+# Whether the density at `z` is zero without summing. A discrete `C` can have an
+# atom at an end of the support, which rounding can put just outside `z`.
+_mixed_pdf_outside(d, z::Real, C) = z <= minimum(d) || z >= maximum(d)
+_mixed_pdf_outside(d, z::Real, C::DiscreteUnivariateDistribution) = false
 
 # Whether `y` lies inside the support of `C`, on primal values.
 function _within_support(C, y)
@@ -100,27 +107,28 @@ function _mixed_pdf(slot::Val, d, z::Real)
     _mixed_pdf_outside(d, z, C) && return zero(float(typeof(z)))
     t0, t1 = _fold_lattice(d, D)
     t0, t1 = _restrict_to_support(
-        k -> _within_support(C, _fold_argument(d, slot, z, k)), t0, t1
+        k -> _within_support(C, _fold_argument(d, slot, C, z, k)), t0, t1
     )
     t1 < t0 && return zero(float(typeof(z)))
     return _lattice_sum(t0, t1) do k
         pdf_ad_safe(D, k) *
-            _fold_density(d, C, _fold_argument(d, slot, z, k), k)
+            _fold_density(d, C, _fold_argument(d, slot, C, z, k), k)
     end
 end
 
 _mixed_cdf(::Nothing, d, z::Real) = _numeric_cdf(d, z)
 function _mixed_cdf(slot::Val, d, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
+    D, C = _split_mixed(slot, _fold_pair(d))
+    z < minimum(d) && !(C isa DiscreteUnivariateDistribution) &&
+        return zero(float(typeof(z)))
     z >= maximum(d) &&
         return _occ_as(float(typeof(z)), occurrence_probability(d))
-    D, C = _split_mixed(slot, _fold_pair(d))
     t0, t1 = _fold_lattice(d, D)
     t1 < t0 && return zero(float(typeof(z)))
     result = _lattice_sum(t0, t1) do k
         pdf_ad_safe(D, k) *
-            _fold_below(d, slot, C, _fold_argument(d, slot, z, k))
+            _fold_below(d, slot, C, _fold_argument(d, slot, C, z, k))
     end
     return clamp(result, zero(result), one(result))
 end
