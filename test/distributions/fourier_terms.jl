@@ -68,3 +68,18 @@ end
         @test value != Inf
     end
 end
+
+@testitem "One point of a three-delay sum is cheap and matches a batch" begin
+    using Distributions
+
+    # A serial interval: a generation time plus the difference of two
+    # incubation periods, whose characteristic function is not closed form.
+    incubation = LogNormal(1.6, 0.5)
+    d = convolved(Gamma(2.5, 2.0), difference(incubation, incubation))
+    xs = [-15.0, -3.0, 3.0, 20.0]
+    for f in (cdf, pdf, logpdf)
+        @test f.(d, xs) ≈ f(d, xs) rtol = 1.0e-6
+        f(d, 3.0)
+        @test (@allocated f(d, 3.0)) < 100_000
+    end
+end
