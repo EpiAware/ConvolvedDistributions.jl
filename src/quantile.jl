@@ -377,6 +377,8 @@ function quantile_by_optimisation end
 
 Called as `quantile_initial_guess(d, p)`, gives an `initial_guess` for
 [`quantile_by_optimisation`](@ref), as a length-1 vector.
+It serves only that function: a method for your own law does not change where
+`quantile` searches.
 
 It has a method for each law of the package, and throws an `ArgumentError` for a
 `p` outside `[0, 1]`.
