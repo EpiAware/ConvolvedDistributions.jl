@@ -574,32 +574,6 @@ end
     return resize!(breaks, n)
 end
 
-# Quantile-panelled scalar quadrature: integrate `f` over `[lo, hi]` by
-# splitting the window at the integration component's quantile breaks
-# and applying the `_PANEL_GL` rule per panel, so node density follows
-# the component's mass even when a heavy tail stretches the window
-#. The interior breaks are primal constants (see
-# `_panel_breaks`); the outermost panels keep the live `lo`/`hi`
-# endpoints, so gradient flow through the window bounds matches the old
-# single-window rule. A window with no interior breaks (within one
-# quantile band, or in a far tail) falls back to the single-window
-# `_CONVOLVED_GL` rule unchanged.
-function _panel_integrate(f::F, lo, hi, comp) where {F}
-    T = _small_float(promote_type(typeof(primal(lo)), typeof(primal(hi))))
-    lop, hip = T(primal(lo)), T(primal(hi))
-    breaks = _panel_breaks(comp, lop, hip)
-    isempty(breaks) && return gl_integrate(f, lo, hi)
-    n = length(breaks)
-    acc = gl_integrate(f, lo, _fixed(breaks, 1), _PANEL_GL)
-    for i in 1:(n - 1)
-        acc += gl_integrate(
-            f, _fixed(breaks, i), _fixed(breaks, i + 1), _PANEL_GL
-        )
-    end
-    acc += gl_integrate(f, _fixed(breaks, n), hi, _PANEL_GL)
-    return acc
-end
-
 # `q` (an occurrence probability) as the working float type `T`: the mass a
 # defective law's cdf saturates at. A plain `Float64` is converted to `T` so
 # `Float32` routes keep one concrete type; an AD number (a defective

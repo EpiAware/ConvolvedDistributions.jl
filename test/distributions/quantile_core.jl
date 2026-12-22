@@ -76,3 +76,15 @@ end
         s -> quantile(convolved(Poisson(s), Geometric(0.3)), 0.5), 2.0
     ) == 0
 end
+
+@testitem "cdf_bracket_quantile next to an end with an infinite density" begin
+    using Distributions
+    using ConvolvedDistributions: cdf_bracket_quantile
+
+    for a in (0.1, 0.2, 0.7), p in (1.0e-8, 1.0e-4, 0.1, 0.9)
+        @test cdf_bracket_quantile(Gamma(a, 5.0), p) ≈
+            quantile(Gamma(a, 5.0), p) rtol = 1.0e-8
+        @test cdf_bracket_quantile(Beta(a, 2.0), p) ≈
+            quantile(Beta(a, 2.0), p) rtol = 1.0e-8
+    end
+end
