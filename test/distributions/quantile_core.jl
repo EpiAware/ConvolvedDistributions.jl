@@ -37,14 +37,42 @@ end
     @test_throws ArgumentError quantile(d, NaN)
 end
 
-@testitem "numeric quantile is a constant to automatic differentiation" begin
+@testitem "numeric quantile has the derivative of the inverse cdf" begin
     using Distributions
-    using ForwardDiff
+    using ForwardDiff: derivative
 
-    # The quantile is found on primal values, so a derivative through it is
-    # zero rather than the implicit-function derivative.
-    f(μ) = quantile(convolved(Gamma(4.0, 1.5), LogNormal(μ, 0.4)), 0.5)
-    d = convolved(Gamma(4.0, 1.5), LogNormal(0.5, 0.4))
-    @test f(0.5) ≈ quantile(d, 0.5)
-    @test ForwardDiff.derivative(f, 0.5) == 0
+    # Central differences of the quantile itself, to fourth order.
+    function difference_quotient(f, x; h = 1.0e-3)
+        near, far = f(x + h) - f(x - h), f(x + 2h) - f(x - 2h)
+        return (8near - far) / 12h
+    end
+    atoms = DiscreteNonParametric([0.5, 2.0], [0.4, 0.6])
+    laws = (
+        s -> convolved(Gamma(2.0, s), LogNormal(0.5, 0.5)),
+        s -> difference(Gamma(2.0, s), LogNormal(0.5, 0.5)),
+        s -> product(Gamma(2.0, s), LogNormal(0.5, 0.5)),
+        s -> ratio(Gamma(2.0, s), LogNormal(0.5, 0.5)),
+        s -> compound(Poisson(2s), Exponential(1.0)),
+        s -> convolved(Poisson(2s), Normal(0.0, 1.0)),
+        s -> convolved(atoms, Weibull(1.5, s)),
+    )
+    for law in laws, p in (0.3, 0.7, 0.95)
+        q(s) = quantile(law(s), p)
+        @test derivative(q, 1.0) ≈ difference_quotient(q, 1.0) rtol = 1.0e-6
+    end
+
+    # In `p` it is one over the density, far into both tails too.
+    d = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.5))
+    for p in (1.0e-8, 0.5, 1 - 1.0e-8)
+        @test derivative(u -> quantile(d, u), p) ≈ 1 / pdf(d, quantile(d, p))
+    end
+
+    # An end of the support, an atom and a sum of counts do not move.
+    @test derivative(u -> quantile(d, u), 0.0) == 0
+    @test derivative(
+        s -> quantile(compound(Poisson(s), Exponential(1.0)), 0.1), 1.0
+    ) == 0
+    @test derivative(
+        s -> quantile(convolved(Poisson(s), Geometric(0.3)), 0.5), 2.0
+    ) == 0
 end

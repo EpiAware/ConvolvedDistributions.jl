@@ -104,3 +104,7 @@ public get_dist, get_dist_recursive, observed_distribution,
 # `logccdf_ad_safe`, `pdf_ad_safe`, plus the tape-strip pair `primal` /
 # `primal_distribution`). Wrapper packages extend those names by depending
 # on EpiAwareADTools directly; they are deliberately not re-exported here.
+
+# The Nelder-Mead inversion and its starting point. The method is in the
+# Optimization extension.
+public quantile_by_optimisation, quantile_initial_guess

@@ -1007,6 +1007,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.4, 1.5, 2.0], (Constant([3.0, 40.0]),)
     )
+    # A quantile found by a search, which has the derivative of its inverse.
+    _push!(
+        "Convolved Gamma+LogNormal numeric quantile",
+        (θ, ps) -> sum(ps) do p
+            quantile(convolved(Gamma(θ[1], θ[2]), LogNormal(θ[3], 0.5)), p)
+        end,
+        [2.0, 1.0, 0.5], (Constant([0.1, 0.5, 0.95]),)
+    )
+    _push!(
+        "Point masses+Weibull numeric quantile",
+        (θ, ps) -> sum(ps) do p
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[1], 1 - θ[1]])
+            quantile(convolved(atoms, Weibull(θ[2], θ[3])), p)
+        end,
+        [0.4, 1.5, 2.0], (Constant([0.1, 0.5, 0.95]),)
+    )
     # The thinning closed form: the gradient flows through `Poisson(λ q)`.
     _push!(
         "Compound Poisson∘Bernoulli thinning analytical",

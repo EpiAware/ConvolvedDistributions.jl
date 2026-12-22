@@ -64,5 +64,10 @@ const QA_CONFIG = (
             triggers = ("Integrals",),
             prefixes = ("ConvolvedDistributions", "Integrals"),
         ),
+        (;
+            name = :ConvolvedDistributionsOptimizationExt,
+            triggers = ("Optimization", "OptimizationOptimJL"),
+            prefixes = ("ConvolvedDistributions",),
+        ),
     ),
 )

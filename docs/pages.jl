@@ -49,6 +49,7 @@ pages = [
             "ChainRulesCore + Mooncake" => "extensions/mooncake.md",
             "Enzyme" => "extensions/enzyme.md",
             "Integrals" => "extensions/integrals.md",
+            "Optimization + OptimizationOptimJL" => "extensions/optimization.md",
         ],
     ],
     "Benchmarks" => [

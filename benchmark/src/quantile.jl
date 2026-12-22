@@ -36,4 +36,13 @@ let
     SUITE["Quantile"]["Product numeric"]["median"] = @benchmarkable quantile(
         $prod_numeric, 0.5
     )
+
+    SUITE["Quantile"]["Convolved numeric"]["upper tail"] =
+        @benchmarkable quantile($conv_numeric, 1 - 1.0e-6)
+
+    # The search on its own, for a law whose `cdf` costs little.
+    SUITE["Quantile"]["cdf_bracket_quantile"] = BenchmarkGroup()
+    SUITE["Quantile"]["cdf_bracket_quantile"]["Gamma"] = @benchmarkable begin
+        ConvolvedDistributions.cdf_bracket_quantile($(Gamma(2.5, 1.7)), 0.55)
+    end
 end

@@ -4,7 +4,7 @@ using ConvolvedDistributions: _window_quantile, _fold_range,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
-    _check_component, _numeric_quantile, _mesh_points, _end_powers,
+    _check_component, _quantile_search, _mesh_points, _end_powers,
     _pair_points, _pair_mesh,
     _kinks, _fixed
 using Mooncake: Mooncake
@@ -77,7 +77,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # The numeric quantile is found on primal values and carries no gradient, and
 # its root-finding loop would otherwise be recorded call by call.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_numeric_quantile), Any, Any,
+    typeof(_quantile_search), Any, Any,
 }
 
 # `_adaptive_breaks` runs the adaptive QuadGK search on primal values only:

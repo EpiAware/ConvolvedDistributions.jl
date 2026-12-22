@@ -287,7 +287,7 @@ end
 
 function quantile(d::_AtomMixture, p::Real)
     _validate_quantile_p(p)
-    return cdf_bracket_quantile(primal_distribution(d), p)
+    return _numeric_quantile(d, p)
 end
 
 # --- two finite atom sets ---------------------------------------------------

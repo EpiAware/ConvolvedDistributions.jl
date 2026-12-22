@@ -484,13 +484,147 @@ end
     end
 end
 
-@testitem "The package has no solver dependency" begin
-    using TOML
+@testitem "quantile_initial_guess validates p before building a guess" begin
+    # `quantile_initial_guess` is a public hook, so it is called
+    # directly as well as through `quantile`. Its own
+    # `_validate_quantile_p` is what a direct caller meets, and it is
+    # the behaviour an override is documented to preserve, so exercise
+    # it without going through `quantile`. Every method builds its
+    # guess from a component's `quantile(comp, p)`, and `Gamma`'s own
+    # `quantile` throws for a bad `p` with a different error (a
+    # `DomainError` from `log`, or a `p + q must equal one`
+    # `ArgumentError` for `NaN`), so the message asserted below can only
+    # come from the guard.
+    using ConvolvedDistributions: quantile_initial_guess
+    using Distributions
 
-    project = TOML.parsefile(
-        joinpath(pkgdir(ConvolvedDistributions), "Project.toml")
+    x = Gamma(2.0, 1.0)
+    y = Gamma(3.0, 2.0)
+    guesses = (
+        convolved(x, y), difference(x, y), product(x, y), ratio(x, y),
+        compound(Poisson(2.0), x),
     )
-    for section in ("deps", "weakdeps", "extensions")
-        @test !any(contains("Optimization"), keys(project[section]))
+
+    for d in guesses, bad in (-0.1, 1.1, NaN)
+        err = try
+            quantile_initial_guess(d, bad)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test contains(sprint(showerror, err), "p must be in [0, 1]")
     end
+end
+
+@testitem "quantile_by_optimisation public API" begin
+    using ConvolvedDistributions: quantile_by_optimisation
+    using Distributions, Optimization, OptimizationOptimJL
+
+    # Works directly on any UnivariateDistribution, not only the
+    # Convolved/Difference/Product family -- this is the shared entry
+    # point other EpiAware packages reuse instead of their own copy of
+    # the same solve (#112).
+    d = Normal(2.0, 1.5)
+    for p in (0.1, 0.5, 0.9)
+        q = quantile_by_optimisation(d, p, [2.0])
+        @test q ≈ quantile(d, p) atol = 1.0e-4
+    end
+
+    # Boundary shortcuts return the support ends exactly.
+    du = Uniform(1.0, 2.0)
+    @test quantile_by_optimisation(du, 0.0, [1.5]) == 1.0
+    @test quantile_by_optimisation(du, 1.0, [1.5]) == 2.0
+
+    # `postprocess` is applied to the solved value before it is
+    # returned, e.g. to snap it onto a discrete grid.
+    q_raw = quantile_by_optimisation(d, 0.5, [2.0])
+    q_rounded = quantile_by_optimisation(
+        d, 0.5, [2.0]; postprocess = x -> round(x; digits = 1)
+    )
+    @test q_rounded == round(q_raw; digits = 1)
+
+    # Out-of-range p throws, naming the offending value.
+    err = try
+        quantile_by_optimisation(d, 1.5, [2.0])
+        nothing
+    catch caught
+        caught
+    end
+    @test err isa ArgumentError
+    @test occursin("1.5", err.msg)
+
+    # NaN p is rejected by default (check_nan = true).
+    @test_throws ArgumentError quantile_by_optimisation(d, NaN, [2.0])
+
+    # check_nan = false leaves ordinary p values unaffected; it only
+    # widens what the NaN-specific check above rejects.
+    @test quantile_by_optimisation(d, 0.5, [2.0]; check_nan = false) ≈
+        quantile(d, 0.5) atol = 1.0e-4
+
+    # check_nan = false with an actual NaN p skips validation, but the
+    # solve has no meaningful objective and must error at the
+    # convergence check rather than return a value.
+    @test_throws ErrorException quantile_by_optimisation(
+        d, NaN, [2.0]; check_nan = false
+    )
+end
+
+@testitem "quantile_initial_guess public hook" begin
+    using ConvolvedDistributions: quantile_initial_guess
+    using Distributions
+
+    p = 0.3
+
+    # Matches the historical formula for each type.
+    dcv = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+    @test quantile_initial_guess(dcv, p) ==
+        [sum(c -> float(quantile(c, p)), dcv.components)]
+
+    # Difference/Product use a Normal-approximation guess from `d`'s own
+    # total mean/variance, which tracks the root well for a heavy-tailed
+    # or differently-scaled pair.
+    ddf = difference(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
+    @test quantile_initial_guess(ddf, p) ==
+        [mean(ddf) + std(ddf) * quantile(Normal(), p)]
+
+    dpr = product(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
+    dpr_guess = mean(dpr) + std(dpr) * quantile(Normal(), p)
+    @test quantile_initial_guess(dpr, p) ==
+        [max(dpr_guess, nextfloat(float(minimum(dpr))))]
+
+    drt = ratio(Gamma(3.0, 1.0), LogNormal(0.2, 0.3))
+    @test quantile_initial_guess(drt, p) ==
+        [float(quantile(drt.x, p)) / float(quantile(drt.y, 1 - p))]
+
+    # Compound uses the same Normal-approximation guess as
+    # Difference/Product, from its own exact mean/variance, clamped
+    # onto its support.
+    dcp = compound(Poisson(3.0), Gamma(2.0, 1.0))
+    dcp_guess = mean(dcp) + std(dcp) * quantile(Normal(), p)
+    @test quantile_initial_guess(dcp, p) == [max(dcp_guess, 0.0)]
+end
+
+@testitem "quantile_by_optimisation solver and solve_kwargs" begin
+    using ConvolvedDistributions: quantile_by_optimisation
+    using Distributions, Optimization, OptimizationOptimJL
+    # OptimizationOptimJL does not export `NelderMead`, so it is named
+    # explicitly here, matching ext/ConvolvedDistributionsOptimizationExt.jl.
+    using OptimizationOptimJL: Optim, NelderMead
+
+    d = Normal(2.0, 1.5)
+    p = 0.3
+
+    # `atol`, `rtol` and `maxiters` set the tolerances and the iteration limit
+    # of the solve.
+    q = quantile_by_optimisation(
+        d, p, [2.0]; maxiters = 500, rtol = 1.0e-6, atol = 1.0e-6
+    )
+    @test q ≈ quantile(d, p) atol = 1.0e-4
+
+    # A non-default `solver` is used for the solve: NelderMead with fixed
+    # (rather than adaptive) step parameters still converges.
+    fixed_nm = NelderMead(parameters = Optim.FixedParameters())
+    q_solver = quantile_by_optimisation(d, p, [2.0]; solver = fixed_nm)
+    @test q_solver ≈ quantile(d, p) atol = 1.0e-4
 end
