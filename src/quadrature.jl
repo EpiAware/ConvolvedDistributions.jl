@@ -620,7 +620,7 @@ function _pair_integral(
     # One piece between each two peaks.
     at_c, at_r = _peaks_or_ends(C), _peaks_or_ends(R)
     from = lo
-    while true
+    while primal(from) < primal(hi)
         to = hi
         for i in 1:2
             isfinite(points.cpeaks[i]) || continue
@@ -638,9 +638,9 @@ function _pair_integral(
         result += _window_integral(
             q, op, quad, C, R, z, from, to, piece, points
         )
-        primal(to) < primal(hi) || return result
         from = to
     end
+    return result
 end
 
 # The ends of a window: where the rough ends of `C` and `R` are, live, each as a
@@ -681,7 +681,7 @@ _is_peak(powers, at, i) = isfinite(powers[i]) &&
 _replace((a, b)::NTuple{2, T}, i, x) where {T} =
     i == 1 ? (T(x), b) : (a, T(x))
 
-# The integral over the window `[lo, hi]`, whose density is rough only at `ends`.
+# The integral over the window `[lo, hi]`, with rough ends only at `ends`.
 function _window_integral(
         q, op, quad::F, C, R, z, lo::T, hi::T, ends, points::_PairPoints{P}
     ) where {F, T, P}
@@ -698,9 +698,8 @@ function _window_integral(
         isempty(run.edges) && continue
         two = !isempty(mesh.from_low.edges) && !isempty(mesh.from_high.edges)
         from, to = at_low ? (lo, hi) : (hi, lo)
-        result += _run_integral(
-            q, op, quad, C, R, z, run, ends, from, two ? T(_fixed(mesh.mid)) : to
-        )
+        two && (to = T(_fixed(mesh.mid)))
+        result += _run_integral(q, op, quad, C, R, z, run, ends, from, to)
     end
     mesh.cut_low && (result += _at(q, op, R, z, lo) * cdf_ad_safe(C, lo))
     mesh.cut_high && (result += _at(q, op, R, z, hi) * _mass_above(C, hi))
