@@ -117,6 +117,16 @@ end
     @test_throws ArgumentError quantile(dd, NaN)
 end
 
+@testitem "A quantile of counts ends for a level next to one" begin
+    using Distributions
+    d = convolved(Poisson(5.0), Geometric(0.3))
+    p = prevfloat(1.0)
+    q = quantile(d, p)
+    @test q isa Int
+    @test ccdf(d, q) <= 1 - p < ccdf(d, q - 1)
+    @test quantile(d, 1.0) == Inf
+end
+
 @testitem "Difference quantile on a lattice unbounded on both sides" begin
     using Distributions
 

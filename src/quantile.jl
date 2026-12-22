@@ -216,7 +216,8 @@ end
 
 # Above this a continuous quantile is found from the log survival, which
 # resolves the levels next to one. A lattice law keeps the `cdf`, where a level
-# equal to one of its steps compares exactly.
+# equal to one of its steps compares exactly, unless the `cdf` rounds to below
+# the level however far out.
 const _QUANTILE_UPPER = 0.9
 
 # The quantile of a law with no closed form. A law on the integer lattice has an
@@ -232,11 +233,13 @@ end
     level = Float64(primal(p))
     dp = primal_distribution(d)
     lattice = _component_support(typeof(d)) === Discrete
-    q = cdf_bracket_quantile(
-        dp, level; start = _quantile_start(dp, level),
-        tail = !lattice && level > _QUANTILE_UPPER ? :upper : :lower
+    search(tail) = cdf_bracket_quantile(
+        dp, level; start = _quantile_start(dp, level), tail
     )
-    return lattice && isfinite(q) ? Int(q) : q
+    lattice || return search(level > _QUANTILE_UPPER ? :upper : :lower)
+    q = search(:lower)
+    isfinite(q) || (q = search(:upper))
+    return isfinite(q) ? Int(q) : q
 end
 
 # `q` with the derivative of the quantile. From `cdf(d, q) = p` that is
