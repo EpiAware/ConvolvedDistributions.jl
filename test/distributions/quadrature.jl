@@ -455,3 +455,50 @@ end
         @test ccdf(convolved(generation, gap), x) ≈ 1 - p atol = 1.0e-7
     end
 end
+
+@testitem "Serial intervals for the usual incubation periods" begin
+    using Distributions
+
+    # References by a trapezoid rule over the normal scores of the two
+    # incubation periods, for the CDF at 3, 6 and -3.
+    generation = Gamma(2.5, 2.0)
+    references = (
+        Gamma(0.5, 6.0) => (0.3608589363, 0.6056723912, 0.0824090168),
+        Gamma(0.9, 5.0) => (0.3776196860, 0.5846684968, 0.1082002201),
+        Exponential(5.0) => (0.3827326237, 0.5792600146, 0.1183241044),
+        Weibull(0.8, 5.0) => (0.3929582199, 0.5732807402, 0.1528138291),
+        LogNormal(1.6, 0.5) => (0.3527709610, 0.6067802093, 0.0501883019),
+    )
+    points = (3.0, 6.0, -3.0)
+    for (incubation, values) in references, (x, p) in zip(points, values)
+        gap = difference(incubation, incubation)
+        for d in (convolved(generation, gap), convolved(gap, generation))
+            @test cdf(d, x) ≈ p atol = 1.0e-9
+            @test ccdf(d, x) ≈ 1 - p atol = 1.0e-9
+        end
+    end
+end
+
+@testitem "The order of the parts does not matter" begin
+    using Distributions
+
+    delays = (
+        Gamma(0.5, 6.0), Gamma(1.0, 2.0), Gamma(2.5, 2.0), Exponential(5.0),
+        Weibull(0.8, 5.0), Weibull(2.0, 3.0), LogNormal(1.6, 0.5),
+        LogNormal(0.5, 1.2), InverseGamma(3.0, 8.0), Uniform(0.0, 2.0),
+        Beta(2.0, 3.5), Normal(3.0, 2.0), Pareto(2.5, 1.0),
+    )
+    n = NumericSolver()
+    parts = (
+        delays...,
+        difference(Gamma(0.5, 6.0), Exponential(5.0); method = n),
+        difference(LogNormal(1.6, 0.5), Weibull(0.8, 5.0); method = n),
+    )
+    for i in eachindex(parts), j in 1:(i - 1), x in (-3.0, 0.5, 4.0, 15.0)
+        d = convolved(parts[i], parts[j]; method = n)
+        swapped = convolved(parts[j], parts[i]; method = n)
+        for f in (cdf, ccdf, pdf)
+            @test f(d, x) ≈ f(swapped, x) atol = 1.0e-8
+        end
+    end
+end
