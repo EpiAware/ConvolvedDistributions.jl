@@ -38,7 +38,7 @@ public GaussLegendre, integrate, gl_integrate, is_default_payload
 # distribution family plugs its `partial_expectation` into.
 public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
     convolved_pdf, convolved_logpdf, convolved_quantile,
-    convolved_minimum, uniform_window_cdf, uniform_window_ccdf,
+    uniform_window_cdf, uniform_window_ccdf,
     partial_expectation, upper_partial_expectation,
     exponential_moment_transform, tilted_window_cdf,
     tilted_window_logcdf, tilted_window_ccdf, tilted_window_pdf
