@@ -191,6 +191,41 @@ function _rough_power(a)
 end
 const _SMOOTH_POWER = 8.0
 
+# At a whole number the density has no kink, but its derivative in the shape
+# goes as `u^(a - 1) log(u)`. Panels that shrink tenfold toward the end resolve
+# that, down to where the mass `u^a` is negligible. Each `a` has this many.
+const _SHAPE_PANELS = (6, 2, 1, 1)
+# These edges and the interior `kinks`, where a panel has to end.
+function _panel_stops(kinks, points::_MeshPoints{T}, ends, powers) where {T}
+    stops = T[]
+    append!(stops, kinks)
+    for (s, a, side) in zip(ends, powers, (1, -1))
+        a < 4.5 && isinf(_rough_power(a)) || continue
+        width = side * (points[7] - s)
+        for k in 1:_SHAPE_PANELS[round(Int, a)]
+            push!(stops, s + side * width / T(10)^k)
+        end
+    end
+    return stops
+end
+# The powers at the ends, with `Inf` for a whole number that is not a shape.
+function _mesh_powers(d, points)
+    powers = _end_powers(d, points)
+    _has_shape(d) && return powers
+    return map(a -> isinf(_rough_power(a)) ? oftype(a, Inf) : a, powers)
+end
+# The families whose shape is the power at an end of the support.
+_has_shape(d) = false
+_has_shape(
+    ::Union{Gamma, Chisq, Chi, Weibull, Beta, BetaPrime, FDist, LogLogistic}
+) = true
+_has_shape(d::Distributions.Truncated) = _has_shape(d.untruncated)
+_has_shape(d::Distributions.AffineDistribution) = _has_shape(d.ρ)
+_has_shape(d::UnivariateMixture) = any(_has_shape, components(d))
+_has_shape(d::Convolved) = any(_has_shape, d.components)
+_has_shape(d::Union{Difference, Product, Ratio}) =
+    _has_shape(d.x) || _has_shape(d.y)
+
 # Where the density of a component has a kink inside its support, on primal
 # values. A sum has one where a support end of every part adds up, as in the
 # triangle of two `Uniform`s; a part with no finite end smooths them all out.
@@ -399,7 +434,9 @@ end
     # `R`'s points and ends as values of `t`, in increasing order.
     rt = _ordered(map(to_t, rmesh), up)
     rlow, rhigh = _ordered(map(to_t, rends), up)
-    kinks = _merged_points(T, ckinks, rkinks, to_t)
+    cstops = _panel_stops(ckinks, cpts, cends, cpowers)
+    rstops = _panel_stops(rkinks, rpts, rends, rpowers)
+    kinks = _merged_points(T, cstops, rstops, to_t)
 
     # An infinite end is cut past the bulk of `C`, and past where the kernel of
     # `R` levels off.
@@ -452,7 +489,7 @@ end
         s = side > 0 ? rends[1] : rends[2]
         y_end = to_r(at_low ? cends[1] : cends[2])
         ct = _ordered(map(to_r, cmesh), up)
-        rk = _merged_points(T, rkinks, ckinks, to_r)
+        rk = _merged_points(T, rstops, cstops, to_r)
         return _log_run(
             2, s, side, exponent,
             side * (to_r(from) - s), side * (to_r(to) - s),
@@ -489,7 +526,8 @@ _finite_max(a, b) = isfinite(b) ? max(a, b) : a
 # ---------------------------------------------------------------------------
 
 # The mesh points of a pair and the powers at its ends, found once and shared by
-# a batch of points.
+# a batch of points. It holds no vector, so that strict Enzyme takes a closure
+# over it.
 struct _PairPoints{T}
     c::_MeshPoints{T}
     r::_MeshPoints{T}
@@ -498,7 +536,7 @@ struct _PairPoints{T}
 end
 @noinline function _pair_points(C, R, ::Type{T}) where {T}
     c, r = _mesh_points(C, T), _mesh_points(R, T)
-    return _PairPoints{T}(c, r, _end_powers(C, c), _end_powers(R, r))
+    return _PairPoints{T}(c, r, _mesh_powers(C, c), _mesh_powers(R, r))
 end
 
 # ∫ K(r(t)) f_C(t) dt over `t` in the branch `[tlo, thi]` of `C`'s support, for
