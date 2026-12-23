@@ -46,7 +46,6 @@ function Distributions.cdf(d::_TiltedWindow, z::Real)
     return u <= 0 ? zero(F) : u >= w ? one(F) : F
 end
 Distributions.ccdf(d::_TiltedWindow, z::Real) = cdf(_mirror(d), -z)
-_asks_quantile(::_TiltedWindow) = true
 function Distributions.quantile(d::_TiltedWindow, p::Real)
     v = d.r * (d.b - d.a)
     abs(v) < 1.0e-8 && return d.a + p * (d.b - d.a)
