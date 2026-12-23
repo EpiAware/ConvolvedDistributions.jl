@@ -156,8 +156,8 @@ function _search_range(q::_Quantity, d, slot::Val, z)
     return t0, t1, seen.largest, clamp(seen.at, t0, max(t0, t1))
 end
 
-# Where what is read from `C` has settled at its limit, zero or one, at an end of
-# the range, a term is that limit times the mass of `D`, and `C` is not
+# Where what is read from `C` has settled at its limit, zero or one, at an end
+# of the range, a term is that limit times the mass of `D`, and `C` is not
 # evaluated. Beside a count that varies far more than `C` that is most terms.
 function _settled_fold(q::_Quantity, d, slot::Val, z)
     t0, t1, s0, s1 = _settled_range(q, d, slot, z)
@@ -199,7 +199,7 @@ _is_settled(::_Density, d, slot, C, c, k, limit, negligible) =
     pdf(C, c) <= negligible &&
     1.0e3 * min(cdf(C, c), _mass_above(C, c)) <= negligible
 
-# What the value read from `C` tends to as the count goes down and as it goes up.
+# What the value read from `C` tends to as the count goes down and up.
 _limits(::_Density, d, slot) = 0, 0
 _limits(::_Below, d, slot) = 1, 0
 _limits(::_Above, d, slot) = 0, 1
