@@ -976,6 +976,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [2.0, 1.5, 0.2], (Constant([1.3, 5.2]),)
     )
+    # Most values of the count put the delay past its bulk.
+    _push!(
+        "Convolved Poisson+Gamma mixed fold with a large count",
+        (θ, xs) -> sum(xs) do x
+            d = convolved(Poisson(θ[1]), Gamma(θ[2], θ[3]))
+            logpdf(d, x) + logcdf(d, x) + logccdf(d, x)
+        end,
+        [80.0, 2.5, 1.2], (Constant([70.3, 95.0]),)
+    )
     _push!(
         "Difference and Product of a Poisson+Exponential numerical",
         (θ, xs) -> sum(xs) do x
