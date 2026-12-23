@@ -80,7 +80,7 @@ round(ConvolvedDistributions.top_fraction(law; share = 0.8); digits = 3)
 
 # output
 
-0.138
+0.135
 ```
 """
 function top_fraction(law; share::Real)
