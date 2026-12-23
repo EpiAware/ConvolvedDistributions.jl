@@ -578,6 +578,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 3.0, -0.3], (Constant(cdf_obs),)
     )
+    # The window of the first point starts exactly at the shift of the delay.
+    _push!(
+        "Convolved shifted Gamma+Uniform ccdf at the shift",
+        (θ, xs) -> sum(
+            x -> ccdf(
+                convolved(
+                    θ[1] + Gamma(θ[2], 1.0), Uniform(θ[3], θ[3] + θ[4])
+                ), x
+            ),
+            xs
+        ),
+        [0.5, 2.0, 0.5, 1.0], (Constant([2.0, 3.0]),)
+    )
     # The second point is the end of the window exactly.
     _push!(
         "Convolved tilted_window_ccdf quadrature window end",
