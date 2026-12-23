@@ -404,7 +404,7 @@ function convolved_ccdf(
         x::Real, method::AnalyticalSolver
     )
     return _convolved_analytic_arm(
-        convolved_ccdf, _survival, d, components, x,
+        convolved_ccdf, ccdf_ad_safe, d, components, x,
         method
     )
 end
@@ -926,7 +926,7 @@ function difference_ccdf(
         z::Real, method::AnalyticalSolver
     )
     return _difference_analytic_arm(
-        difference_ccdf, _survival, d, components, z,
+        difference_ccdf, ccdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1235,7 +1235,7 @@ function product_ccdf(
         z::Real, method::AnalyticalSolver
     )
     return _product_analytic_arm(
-        product_ccdf, _survival, d, components, z,
+        product_ccdf, ccdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1537,7 +1537,10 @@ function ratio_ccdf(
         d::Ratio, components::Tuple,
         z::Real, method::AnalyticalSolver
     )
-    return _ratio_analytic_arm(ratio_ccdf, _survival, d, components, z, method)
+    return _ratio_analytic_arm(
+        ratio_ccdf, ccdf_ad_safe, d, components, z,
+        method
+    )
 end
 
 function ratio_ccdf(

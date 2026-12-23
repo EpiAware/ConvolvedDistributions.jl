@@ -5,22 +5,6 @@
 # its partial expectation, `partial_expectation` below; the shared
 # arithmetic is `uniform_window_cdf`.
 
-# Survival function for the tail arithmetic. `ccdf_ad_safe` is `1 - cdf` for a
-# `Gamma` and the families that forward to it, so a small value comes from the
-# accurate `logccdf_ad_safe` instead. Every other family's `ccdf_ad_safe` is
-# accurate in the tail and is kept (the generic `logccdf` of some, such as
-# `LogLogistic`, is `log(1 - cdf)` and would lose it).
-_survival(component, t) = ccdf_ad_safe(component, t)
-function _survival(component::Union{Gamma, Chisq, Erlang}, t)
-    p = ccdf_ad_safe(component, t)
-    primal(p) > 1.0e-3 && return p
-    # The log form is slow far past the point where the survival underflows. It
-    # is below `t` times the density there.
-    tp = primal(t)
-    log(tp) + logpdf(primal_distribution(component), tp) < -750 && return p
-    return exp(logccdf_ad_safe(component, t))
-end
-
 @doc "
 
     uniform_window_cdf(component, window, x, partial_expectation)
@@ -547,7 +531,7 @@ upper_partial_expectation(component::LogNormal) =
 
 function upper_partial_expectation(component::Weibull)
     k, λ = shape(component), scale(component)
-    above = _weibull_expectation(k, λ, _survival, logccdf_ad_safe)
+    above = _weibull_expectation(k, λ, ccdf_ad_safe, logccdf_ad_safe)
     return t -> t <= 0 ? λ * SpecialFunctions.gamma(1 + inv(k)) :
         above((t / λ)^k)
 end
@@ -1026,11 +1010,11 @@ function uniform_window_ccdf(
         return convert(T, one(p) - p)::T
     end
     if _narrow_window(h, w)
-        val = _window_mean(u -> _survival(component, u), l, h)
+        val = _window_mean(u -> ccdf_ad_safe(component, u), l, h)
         return convert(T, clamp(val, zero(val), one(val)))::T
     end
-    S_h = _survival(component, h)
-    S_l = _survival(component, l)
+    S_h = ccdf_ad_safe(component, h)
+    S_l = ccdf_ad_safe(component, l)
     between = _expectation_between(
         component, partial_expectation, upper_partial_expectation, l, h,
         cdf_ad_safe(component, l), F_h
@@ -1139,13 +1123,13 @@ function uniform_window_ccdf(
             out[j] = convert(T, one(p) - p)::T
             S_held = same && S_held
         elseif _narrow_window(h, w)
-            val = _window_mean(u -> _survival(component, u), l, h)
+            val = _window_mean(u -> ccdf_ad_safe(component, u), l, h)
             out[j] = convert(T, clamp(val, zero(val), one(val)))::T
             S_held = same && S_held
         else
             meets = _shares(l) && l == h_prev
-            S_h = same && S_held ? S_prev : _survival(component, _held(h))
-            S_l = meets && S_held ? S_prev : _survival(component, _held(l))
+            S_h = same && S_held ? S_prev : ccdf_ad_safe(component, _held(h))
+            S_l = meets && S_held ? S_prev : ccdf_ad_safe(component, _held(l))
             F_l = meets ? F_prev : cdf_ad_safe(component, _held(l))
             between = _expectation_between(
                 component, pe, upe, _held(l), _held(h), F_l, F_h
@@ -1419,7 +1403,7 @@ function convolved_pdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_pdf(_with_masses(component), x, window)
+    return _uniform_window_pdf(component, x, window)
 end
 
 # Mirrored component order. `component` ranges over every
@@ -1450,8 +1434,7 @@ function convolved_pdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    delay = _with_masses(component)
-    return _at_each(_uniform_window_pdf, delay, x, window)
+    return _at_each(_uniform_window_pdf, component, x, window)
 end
 
 function convolved_pdf(
@@ -1490,7 +1473,7 @@ function convolved_logpdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_logpdf(_with_masses(component), x, window)
+    return _uniform_window_logpdf(component, x, window)
 end
 
 # Mirrored component order, with the same `(Uniform, Uniform)`
@@ -1519,8 +1502,7 @@ function convolved_logpdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    delay = _with_masses(component)
-    return _at_each(_uniform_window_logpdf, delay, x, window)
+    return _at_each(_uniform_window_logpdf, component, x, window)
 end
 
 function convolved_logpdf(

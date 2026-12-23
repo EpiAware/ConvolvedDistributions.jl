@@ -11,7 +11,7 @@ _masses(d::Distributions.Censored{<:ContinuousUnivariateDistribution}) = (
 _lower_mass(d, ::Nothing) = ()
 _lower_mass(d, x) = ((x, cdf_ad_safe(d, x)),)
 _upper_mass(d, ::Nothing) = ()
-_upper_mass(d, x) = ((x, _survival(d, x)),)
+_upper_mass(d, x) = ((x, ccdf_ad_safe(d, x)),)
 _masses(d::Distributions.AffineDistribution) =
     map(((x, m),) -> (d.μ + d.σ * x, m), _masses(d.ρ))
 
@@ -62,40 +62,11 @@ end
 _primal_law(d::_Between) =
     _Between(_primal_law(d.inner), primal(d.lo), primal(d.hi))
 
-# A law with its masses, for its CDF and survival through the AD-safe ones of
-# the delay inside it.
-_with_masses(d) = d
-_with_masses(d::Distributions.Censored{<:ContinuousUnivariateDistribution}) =
-    _WithMasses(d.uncensored, minimum(d), maximum(d))
-_with_masses(d::Distributions.AffineDistribution) = isempty(_masses(d.ρ)) ? d :
-    Distributions.AffineDistribution(d.μ, d.σ, _with_masses(d.ρ))
-
-struct _WithMasses{
-        D <: ContinuousUnivariateDistribution, A <: Real, B <: Real,
-    } <: ContinuousUnivariateDistribution
-    inner::D
-    lo::A
-    hi::B
-end
-Distributions.partype(d::_WithMasses{D, A, B}) where {D, A, B} =
-    promote_type(safe_partype(d.inner), A, B)
-Base.minimum(d::_WithMasses) = d.lo
-Base.maximum(d::_WithMasses) = d.hi
-# There is a mass at the lower end.
-_none_below(d::_WithMasses, x) = primal(x) < primal(d.lo)
-function Distributions.pdf(d::_WithMasses, x::Real)
-    f = pdf_ad_safe(d.inner, x)
-    return d.lo < x < d.hi ? f : zero(f)
-end
-Distributions.logpdf(d::_WithMasses, x::Real) = log(pdf(d, x))
-function Distributions.cdf(d::_WithMasses, x::Real)
-    F = cdf_ad_safe(d.inner, x)
-    return x < d.lo ? zero(F) : x >= d.hi ? one(F) : F
-end
-function Distributions.ccdf(d::_WithMasses, x::Real)
-    S = _survival(d.inner, x)
-    return x < d.lo ? one(S) : x >= d.hi ? zero(S) : S
-end
+# There may be a mass at the lower end.
+_none_below(d::Distributions.Censored, x) = primal(x) < primal(minimum(d))
+_none_below(d::Distributions.AffineDistribution, x) =
+    isempty(_masses(d.ρ)) ? primal(x) <= primal(minimum(d)) :
+    primal(x) < primal(minimum(d))
 
 # Whether `d` has point masses that `_masses` does not give, as a sum does of
 # which every part has some. No integral over it can see them.
