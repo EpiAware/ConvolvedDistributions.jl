@@ -285,34 +285,9 @@ function _kinks(d::_AtomMixture)
     ]
 end
 
-# Bracketed bisection on the primal CDF. The bracket is the hull of the
-# copies' own quantiles: at its lower end every copy's CDF is at most
-# `p`, so the mixture's is too, and at its upper end at least `p`. A
-# quantile is a step-free monotone inversion here, so bisecting to
-# adjacent floats is exact to working precision; like the package's
-# lattice and window quantiles it carries no gradient.
 function quantile(d::_AtomMixture, p::Real)
     _validate_quantile_p(p)
-    base = primal_distribution(d.base)
-    ends = map(eachindex(d.mu)) do i
-        mu = Float64(primal(d.mu[i]))
-        sigma = Float64(primal(d.sigma[i]))
-        q = sigma > 0 ? quantile(base, p) : quantile(base, 1 - p)
-        mu + sigma * q
-    end
-    lo, hi = extrema(ends)
-    lo == hi && return lo
-    dp = primal_distribution(d)
-    for _ in 1:200
-        mid = (lo + hi) / 2
-        (mid <= lo || mid >= hi) && break
-        if cdf(dp, mid) < p
-            lo = mid
-        else
-            hi = mid
-        end
-    end
-    return hi
+    return _numeric_quantile(d, p)
 end
 
 # --- two finite atom sets ---------------------------------------------------

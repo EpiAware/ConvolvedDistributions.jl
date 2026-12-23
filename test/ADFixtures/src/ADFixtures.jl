@@ -28,7 +28,7 @@ using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
-    truncated
+    quantile, truncated
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -593,6 +593,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             θ0, (Constant([0.3, 0.8, 1.7]),)
         )
     end
+    # The window of the first point starts exactly at the shift of the delay.
+    _push!(
+        "Convolved shifted Gamma+Uniform ccdf at the shift",
+        (θ, xs) -> sum(
+            x -> ccdf(
+                convolved(
+                    θ[1] + Gamma(θ[2], 1.0), Uniform(θ[3], θ[3] + θ[4])
+                ), x
+            ),
+            xs
+        ),
+        [0.5, 2.0, 0.5, 1.0], (Constant([2.0, 3.0]),)
+    )
     # The second point is the end of the window exactly.
     _push!(
         "Convolved tilted_window_ccdf quadrature window end",
@@ -1042,6 +1055,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             logccdf(convolved(atoms, Weibull(θ[2], θ[3])), z)
         end,
         [0.4, 1.5, 2.0], (Constant([3.0, 40.0]),)
+    )
+    # A quantile found by a search, which has the derivative of its inverse.
+    _push!(
+        "Convolved Gamma+LogNormal numeric quantile",
+        (θ, ps) -> sum(ps) do p
+            quantile(convolved(Gamma(θ[1], θ[2]), LogNormal(θ[3], 0.5)), p)
+        end,
+        [2.0, 1.0, 0.5], (Constant([0.1, 0.5, 0.95]),)
+    )
+    _push!(
+        "Point masses+Weibull numeric quantile",
+        (θ, ps) -> sum(ps) do p
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[1], 1 - θ[1]])
+            quantile(convolved(atoms, Weibull(θ[2], θ[3])), p)
+        end,
+        [0.4, 1.5, 2.0], (Constant([0.1, 0.5, 0.95]),)
     )
     # The thinning closed form: the gradient flows through `Poisson(λ q)`.
     _push!(

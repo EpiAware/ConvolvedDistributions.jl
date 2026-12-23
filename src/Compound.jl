@@ -725,19 +725,6 @@ function _throw_compound_window(d::Compound)
     )
 end
 
-# Default `quantile_initial_guess`: a Normal-approximation guess from
-# `d`'s own exact mean/variance, clamped above `d`'s lower support bound
-# (the guess can land negative in the left tail of a compound whose
-# atom at zero holds much of the mass), and rounded onto the lattice
-# for a `Discrete`-typed compound (`_discrete_guess`; see the note in
-# src/quantile.jl). A downstream package overrides this per type.
-function quantile_initial_guess(d::Compound, p::Real)
-    _validate_quantile_p(p)
-    guess = mean(d) + std(d) * quantile(Normal(), p)
-    clamped = max(guess, float(minimum(d)))
-    return [_discrete_guess(d, clamped)]
-end
-
 # ---------------------------------------------------------------------------
 # CDF / logcdf / pdf / logpdf
 # ---------------------------------------------------------------------------
@@ -829,22 +816,5 @@ pair (the Bernoulli-thinning identities) is answered exactly. A
 See also: [`cdf`](@ref)
 "
 function quantile(d::Compound, p::Real)
-    _validate_quantile_p(p)
-    return compound_quantile(d, (d.count, d.summand), p, d.method)
-end
-
-@doc "
-
-Compute the quantile (inverse CDF) of the random sum.
-
-For a `Discrete`-typed compound, returns an exact integer lattice
-point, with `p == 0`/`p == 1` always returning the bounds exactly.
-Any other case falls through to the method above.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::_DiscreteCompound, p::Real)
-    boundary = p == 0 || p == 1
-    (boundary || isfinite(minimum(d))) && return _lattice_quantile(d, p)
-    return invoke(quantile, Tuple{Compound, Real}, d, p)
+    return _law_quantile(compound_quantile, d, (d.count, d.summand), p)
 end
