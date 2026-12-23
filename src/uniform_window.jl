@@ -395,14 +395,16 @@ function partial_expectation(component::Normal)
     end
 end
 
+# An end of the support is found on primal values, as the CDF has no derivative
+# at one and a `Dual` that ties would be placed by its partials.
 function partial_expectation(component::Beta)
     α, β = component.α, component.β
     m = α / (α + β)
     shifted = Beta(α + 1, β; check_args = false)
     return function (t)
         T = promote_type(float(typeof(t)), typeof(m))
-        t <= 0 && return zero(T)
-        t >= 1 && return convert(T, m)
+        primal(t) <= 0 && return zero(T)
+        primal(t) >= 1 && return convert(T, m)
         return convert(T, m * cdf_ad_safe(shifted, t))
     end
 end
@@ -428,8 +430,8 @@ function partial_expectation(component::Uniform)
     m = (c + hi) / 2
     return function (t)
         T = promote_type(float(typeof(t)), typeof(c), typeof(hi))
-        t <= c && return zero(T)
-        t >= hi && return convert(T, m)
+        primal(t) <= primal(c) && return zero(T)
+        primal(t) >= primal(hi) && return convert(T, m)
         return convert(T, (t - c) * (t + c) / (2 * w))
     end
 end
@@ -562,8 +564,8 @@ function upper_partial_expectation(component::Beta)
     shifted = Beta(α + 1, β; check_args = false)
     return function (t)
         T = promote_type(float(typeof(t)), typeof(m))
-        t <= 0 && return convert(T, m)
-        t >= 1 && return zero(T)
+        primal(t) <= 0 && return convert(T, m)
+        primal(t) >= 1 && return zero(T)
         return convert(T, m * ccdf_ad_safe(shifted, t))
     end
 end
@@ -589,8 +591,8 @@ function upper_partial_expectation(component::Uniform)
     m = (c + hi) / 2
     return function (t)
         T = promote_type(float(typeof(t)), typeof(c), typeof(hi))
-        t <= c && return convert(T, m)
-        t >= hi && return zero(T)
+        primal(t) <= primal(c) && return convert(T, m)
+        primal(t) >= primal(hi) && return zero(T)
         return convert(T, (hi - t) * (hi + t) / (2 * w))
     end
 end

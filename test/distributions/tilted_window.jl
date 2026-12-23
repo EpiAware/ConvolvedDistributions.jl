@@ -264,3 +264,24 @@ end
         end
     end
 end
+
+@testitem "gradients where the window meets the upper end of a delay" begin
+    using Distributions
+    using ForwardDiff
+
+    h = 1.0e-6
+    delays = (θ -> Beta(θ, 1.0), θ -> Uniform(0.5 - θ / 4, θ / 2))
+    for delay in delays, f in (cdf, ccdf, logccdf)
+        window(v) = Uniform(v[2], v[2] + v[3])
+        g(v) = f(convolved(delay(v[1]), window(v)), 1.0)
+        gs(v) = sum(f(convolved(delay(v[1]), window(v)), [0.5, 1.0, 1.2]))
+        v = [2.0, 0.0, 0.5]
+        for k in (g, gs)
+            fd = map(1:3) do i
+                e = h .* (1:3 .== i)
+                (k(v .+ e) - k(v .- e)) / 2h
+            end
+            @test ForwardDiff.gradient(k, v) ≈ fd rtol = 1.0e-5 atol = 1.0e-5
+        end
+    end
+end
