@@ -697,6 +697,8 @@ _breaks_type(breaks::Tuple) = promote_type(map(typeof, breaks)...)
 # A sum has only corners, and `_kinks` ends a panel at each of them.
 _jumps(d) = density_breaks(d)
 _jumps(::Union{Convolved, Difference}) = ()
+# A mixture with jumps is taken a part at a time.
+_jumps(::UnivariateMixture) = ()
 _in_pieces(d) = _has_peak(d) || !isempty(_jumps(d))
 _nearest_after(from, t, to) = primal(from) < primal(t) < primal(to) ? t : to
 
