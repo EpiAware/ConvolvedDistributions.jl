@@ -1398,7 +1398,7 @@ function convolved_pdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_pdf(component, window, x)
+    return _uniform_window_pdf(_with_masses(component), window, x)
 end
 
 # Mirrored component order. `component` ranges over every
@@ -1429,7 +1429,8 @@ function convolved_pdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    return map(xi -> _uniform_window_pdf(component, window, xi), x)
+    delay = _with_masses(component)
+    return map(xi -> _uniform_window_pdf(delay, window, xi), x)
 end
 
 function convolved_pdf(
@@ -1477,7 +1478,7 @@ function convolved_logpdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_logpdf(component, window, x)
+    return _uniform_window_logpdf(_with_masses(component), window, x)
 end
 
 # Mirrored component order, with the same `(Uniform, Uniform)`
