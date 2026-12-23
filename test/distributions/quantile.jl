@@ -155,8 +155,18 @@ end
     end
     @test cdf_bracket_quantile(Normal(), -Inf; tail = :logccdf) == Inf
 
+    # Where the `cdf` underflows, only its log has the answer.
+    seen = convolved(LogNormal(1000.0, 1.0), Uniform(0.0, 1.0))
+    for (d, q) in ((Normal(), -100.0), (unit, 1.0e-9), (seen, 9.99))
+        @test cdf_bracket_quantile(d, logcdf(d, q); tail = :logcdf) ≈ q rtol =
+            1.0e-9
+    end
+    @test cdf_bracket_quantile(unit, -Inf; tail = :logcdf) == 0.0
+    @test cdf_bracket_quantile(unit, 0.0; tail = :logcdf) == Inf
+
     for (p, tail) in (
             (1.5, :lower), (-0.1, :lower), (1.5, :upper), (0.5, :logccdf),
+            (0.5, :logcdf),
         )
         @test_throws DomainError cdf_bracket_quantile(Normal(), p; tail)
     end
