@@ -259,3 +259,23 @@ density_breaks(d::Distributions.AffineDistribution) =
     map(x -> d.μ + d.σ * x, density_breaks(d.ρ))
 density_breaks(d::UnivariateMixture) =
     reduce(vcat, map(c -> collect(density_breaks(c)), components(d)))
+
+# A combination has a corner where a jump of one part meets an end or a jump of
+# another. Without a jump in any part it lists none, though it may have corners
+# at the ends alone, which the quadrature finds for itself.
+_places(d) = (minimum(d), maximum(d), density_breaks(d)...)
+_meetings(op, xs, ys) =
+    filter(isfinite ∘ primal, vec([op(x, y) for x in xs, y in ys]))
+function density_breaks(d::Convolved)
+    all(c -> isempty(density_breaks(c)), d.components) && return ()
+    return mapreduce(
+        _places, (xs, ys) -> _meetings(+, xs, ys), d.components
+    )
+end
+density_breaks(d::Difference) = _pair_breaks(-, d)
+density_breaks(d::Product) = _pair_breaks(*, d)
+density_breaks(d::Ratio) = _pair_breaks(/, d)
+function _pair_breaks(op, d)
+    isempty(density_breaks(d.x)) && isempty(density_breaks(d.y)) && return ()
+    return _meetings(op, _places(d.x), _places(d.y))
+end

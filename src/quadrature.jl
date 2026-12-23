@@ -632,8 +632,7 @@ function _smooth_integral(
     T = float(
         promote_type(
             map(typeof, (z, tlo, thi, r1, r2))...,
-            _breaks_type(density_breaks(C)),
-            _breaks_type(density_breaks(R)), P
+            _breaks_type(_jumps(C)), _breaks_type(_jumps(R)), P
         )
     )
     a, b = T(tlo), T(thi)
@@ -670,10 +669,10 @@ function _smooth_integral(
     from = lo
     while primal(from) < primal(hi)
         to = hi
-        for t in density_breaks(C)
+        for t in _jumps(C)
             to = _nearest_after(from, T(t), to)
         end
-        for r in density_breaks(R)
+        for r in _jumps(R)
             to = _nearest_after(from, T(_inverse(op, z, r)), to)
         end
         for i in 1:2
@@ -695,7 +694,10 @@ end
 
 _breaks_type(breaks) = eltype(breaks)
 _breaks_type(breaks::Tuple) = promote_type(map(typeof, breaks)...)
-_in_pieces(d) = _has_peak(d) || !isempty(density_breaks(d))
+# A sum has only corners, and `_kinks` ends a panel at each of them.
+_jumps(d) = density_breaks(d)
+_jumps(::Union{Convolved, Difference}) = ()
+_in_pieces(d) = _has_peak(d) || !isempty(_jumps(d))
 _nearest_after(from, t, to) = primal(from) < primal(t) < primal(to) ? t : to
 
 # The ends of a window: where the rough ends of `C` and `R` are, live, each as a

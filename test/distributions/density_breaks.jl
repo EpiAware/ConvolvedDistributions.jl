@@ -163,6 +163,56 @@ end
     end
 end
 
+@testitem "a law that wraps one with jumps lists them where they moved to" setup = [
+    GateLaws,
+] begin
+    delay = Gamma(2.0, 1.0)
+    g = GateLaw(2.0, 1.0, 3.0)
+    half = Uniform(0.0, 0.5)
+    double = Uniform(1.0, 2.0)
+    places(d) = sort!(collect(density_breaks(d)))
+
+    @test places(truncated(g; upper = 2.5)) == [1.0, 3.0]
+    @test places(censored(g; lower = 0.5, upper = 2.5)) == [1.0, 3.0]
+    @test places(g + 0.5) == [1.5, 3.5]
+    @test places(-2.0 * g + 1.0) == [-5.0, -1.0]
+    @test places(MixtureModel([2.0 * g, delay], [0.3, 0.7])) == [2.0, 6.0]
+    @test issubset([1.0, 1.5, 3.0, 3.5], places(convolved(g, half)))
+    @test issubset([0.5, 1.0, 2.5, 3.0], places(difference(g, half)))
+    @test issubset([1.0, 2.0, 3.0, 6.0], places(product(g, double)))
+    @test issubset([0.5, 1.0, 1.5, 3.0], places(ratio(g, double)))
+    for d in (
+            convolved(delay, half), difference(delay, half),
+            product(delay, double), ratio(delay, double),
+        )
+        @test density_breaks(d) == ()
+    end
+
+    # Each as a part of a sum, by averaging over the gate or over the wrapper.
+    for z in (2.2, 3.7, 6.0)
+        inner = convolved(g, half)
+        held = truncated(inner; upper = 3.0)
+        by_hand = sum(((1.0, 1.5), (1.5, min(z, 3.0)))) do (a, b)
+            simpson(v -> pdf(inner, v) * cdf(delay, z - v), a, b)
+        end
+        @test cdf(convolved(delay, held), z) ≈ by_hand / cdf(inner, 3.0) atol =
+            1.0e-10
+        # The average of `cdf(delay, z - w * u)` over `u` in `(1, 2)`.
+        integrated(x) = x <= 0 ? 0.0 : x - 2 + (x + 2) * exp(-x)
+        average(w) = (integrated(z - w) - integrated(z - 2w)) / w
+        @test cdf(convolved(delay, product(g, double)), z) ≈
+            over_gate(average, g, z, z / 2) atol = 1.0e-10
+        mixture = MixtureModel([2.0 * g, half], [0.3, 0.7])
+        @test cdf(convolved(delay, mixture), z) ≈
+            0.3 * over_gate(w -> cdf(delay, z - 2w), g, z / 2) +
+            0.7 * (integrated(z) - integrated(z - 0.5)) / 0.5 atol = 1.0e-10
+    end
+
+    # Reversed, a delay that may never occur has a CDF that counts that.
+    @test_throws "difference" convolved(-1.0 * g, delay)
+    @test convolved(-1.0 * delay, delay) isa ConvolvedDistributions.Convolved
+end
+
 @testitem "gradients in the times where a density jumps" setup = [
     GateLaws,
 ] begin
