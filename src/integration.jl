@@ -85,7 +85,7 @@ const _PANEL_PROBS = (
 )
 
 # The rule applied to each quadrature panel. Fewer nodes miss a relative error
-# of 1e-6 near the median of some nested laws.
+# of 1e-6 in some nested laws, away from the tails.
 const _PANEL_GL = _GL(10)
 
 # The reference rule held at the element type `T`. `Float64` (and every type
