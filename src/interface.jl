@@ -98,6 +98,11 @@ function _combine_support(
     return Continuous
 end
 
+# `f` of every part, combined by `op`. It is written out as one call, as the
+# compiler may not finish inferring `sum(f, parts)` over a tuple of laws inside
+# a differentiated function.
+_over_parts(op::O, f::F, parts::Tuple) where {O, F} = op(map(f, parts)...)
+
 _components_support(c::Tuple{Any}) = _component_support(typeof(c[1]))
 function _components_support(c::Tuple)
     return _combine_support(

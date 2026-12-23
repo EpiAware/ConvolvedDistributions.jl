@@ -70,7 +70,8 @@ end
 
 function _collapsed_leaf_count(components::Tuple)
     reduced = _collapse_analytic_pair(components)
-    reduced === nothing && return sum(_additive_leaf_count, components)
+    reduced === nothing &&
+        return _over_parts(+, _additive_leaf_count, components)
     return _collapsed_leaf_count(reduced)
 end
 
@@ -223,7 +224,7 @@ end
 # `Difference`).
 function _fourier_bounds(d::Convolved)
     bounds = map(_fourier_bounds, d.components)
-    return sum(first, bounds), sum(last, bounds)
+    return _over_parts(+, first, bounds), _over_parts(+, last, bounds)
 end
 
 function _fourier_bounds(d::Difference)

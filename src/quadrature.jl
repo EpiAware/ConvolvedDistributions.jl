@@ -183,7 +183,7 @@ _part_powers(comp, ::_MeshPoints{T}) where {T} =
     _end_powers(comp, _mesh_points(comp, T))
 function _end_powers(d::Convolved, points)
     powers = map(c -> _part_powers(c, points), d.components)
-    return sum(first, powers), sum(last, powers)
+    return _over_parts(+, first, powers), _over_parts(+, last, powers)
 end
 function _end_powers(d::Difference, points)
     x, y = _part_powers(d.x, points), _part_powers(d.y, points)
@@ -259,8 +259,8 @@ function _peaks(d::Difference)
     return minimum(d.x) - minimum(d.y), maximum(d.x) - maximum(d.y)
 end
 _peaks(d::Convolved) =
-    sum(first ∘ _peaks_or_ends, d.components),
-    sum(last ∘ _peaks_or_ends, d.components)
+    _over_parts(+, first ∘ _peaks_or_ends, d.components),
+    _over_parts(+, last ∘ _peaks_or_ends, d.components)
 _peaks_or_ends(d) = _has_peak(d) ? _peaks(d) : (minimum(d), maximum(d))
 
 _peak_powers(d, points) = map(_ -> oftype(points[1], Inf), (1, 2))
