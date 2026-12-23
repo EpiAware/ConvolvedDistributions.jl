@@ -1,6 +1,7 @@
 module ConvolvedDistributionsMooncakeExt
 
 using ConvolvedDistributions: _window_quantile, _fold_range,
+    _check_count_law, _is_tail_done,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
@@ -37,6 +38,11 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_window_quantile), Any, Real,
 }
 
+# Where the sum over a law's counts ends.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_is_tail_done), Any, Any, Any, Any, Any,
+}
+
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_fold_range), Any, Any, Any, Real,
@@ -70,6 +76,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_law_methods), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_count_law), Any, Any, Any, Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_component), Any, Any,

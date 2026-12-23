@@ -1,6 +1,7 @@
 module ConvolvedDistributionsEnzymeExt
 
 using ConvolvedDistributions: _window_quantile, _fold_range,
+    _check_count_law, _is_tail_done,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
@@ -28,6 +29,9 @@ using Enzyme.EnzymeRules: EnzymeRules
 # ship in EpiAwareADTools' Enzyme extension.
 EnzymeRules.inactive(::typeof(_window_quantile), args...) = nothing
 
+# Where the sum over a law's counts ends.
+EnzymeRules.inactive(::typeof(_is_tail_done), args...) = nothing
+
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 EnzymeRules.inactive(::typeof(_fold_range), args...) = nothing
 
@@ -39,6 +43,7 @@ EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
 # returns `nothing`.
 EnzymeRules.inactive(::typeof(_check_parameter_support), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_law_methods), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_count_law), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_component), args...) = nothing
 
 # The numeric quantile is found on primal values and carries no gradient.
