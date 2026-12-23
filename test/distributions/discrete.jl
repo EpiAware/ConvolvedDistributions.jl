@@ -173,3 +173,51 @@ end
     dp = product(Bernoulli(0.4), Bernoulli(0.6))
     @test all(v -> v in (0, 1), rand(dp, 200))
 end
+
+@testitem "Counts truncated at one end only" begin
+    using Distributions
+
+    a = truncated(Poisson(3.0); lower = 1)
+    b = truncated(NegativeBinomial(2.0, 0.4); lower = 2)
+    g = Geometric(0.3)
+    top = 200
+    for x in (a, b), y in (a, b, g)
+        mass(k) = sum(pdf(x, i) * pdf(y, k - i) for i in 0:k)
+        gap(k) = sum(pdf(x, k + i) * pdf(y, i) for i in 0:top if k + i >= 0)
+        for d in (convolved(x, y), convolved(y, x)), k in (2, 6, 15)
+            @test pdf(d, k) ≈ mass(k) rtol = 1.0e-12 atol = 1.0e-300
+            @test cdf(d, k) ≈ sum(mass, 0:k) rtol = 1.0e-12
+        end
+        for k in (-4, 0, 3, 12)
+            @test pdf(difference(x, y), k) ≈ gap(k) rtol = 1.0e-12
+            @test cdf(difference(x, y), k) ≈ sum(gap, (-top):k) rtol = 1.0e-10
+        end
+    end
+    @test quantile(convolved(a, g), 0.5) == 5
+
+    # Beside a delay and beside point masses off the lattice.
+    delay = Gamma(2.0, 1.5)
+    d = convolved(a, delay)
+    @test pdf(d, 6.0) ≈ sum(pdf(a, k) * pdf(delay, 6.0 - k) for k in 1:5)
+    @test cdf(d, 6.0) ≈ sum(pdf(a, k) * cdf(delay, 6.0 - k) for k in 1:5)
+    points = DiscreteNonParametric([0.1, 0.3], [0.5, 0.5])
+    @test cdf(product(a, points), 0.95) ≈ (cdf(a, 9) + cdf(a, 3)) / 2
+end
+
+@testitem "The mass of two counts takes no search where it has few terms" begin
+    using Distributions
+
+    # Short and long ranges agree with the sum over all of it.
+    x, y = Poisson(30.0), NegativeBinomial(3.0, 0.1)
+    d = convolved(x, y)
+    for k in (0, 1, 5, 31, 32, 33, 34, 80, 200)
+        mass = sum(pdf(x, i) * pdf(y, k - i) for i in 0:k)
+        @test pdf(d, k) ≈ mass rtol = 1.0e-13
+        below = sum(pdf(x, i) * cdf(y, k - i) for i in 0:k)
+        @test cdf(d, k) ≈ below rtol = 1.0e-13
+    end
+    @test pdf(d, -1) == 0
+    @test cdf(d, -1) == 0
+    @test iszero(cdf(d, -Inf))
+    @test isone(cdf(d, Inf))
+end
