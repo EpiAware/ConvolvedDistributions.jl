@@ -49,26 +49,27 @@ and every route in this member evaluates that mixture exactly. There is
 no quadrature route: a summand that would need one is rejected at
 construction.
 
-For a `Discrete`-typed compound the pmf comes from a recursion on the
-lattice. When the count is in the `(a, b, 0)` class (`Poisson`,
-`Binomial`, `NegativeBinomial`, `Geometric`) the Panjer recursion
+For a `Discrete`-typed compound the masses ``g_0, \\dots, g_z`` come from one
+``O(z^2)`` pass over the lattice, which a batch of points shares. For a
+`Poisson`, `NegativeBinomial` or `Geometric` count it is the Panjer recursion
 
 ```math
 g_0 = \\mathrm{pgf}_N(f_0) ,
 \\qquad
 g_z = \\frac{1}{1 - a f_0} \\sum_{j = 1}^{z} \\left(a + \\frac{b j}{z}\\right)
-      f_j\\, g_{z - j}
+      f_j\\, g_{z - j} ,
 ```
 
-gives ``g_0, \\dots, g_z`` in one ``O(z^2)`` pass, exact for any summand
-supported in ``\\{0, 1, 2, \\dots\\}``. Any other count (a
+exact for any summand supported in ``\\{0, 1, 2, \\dots\\}``. A `Binomial`
+count of `n` trials raises the law of one trial to the power `n` by repeated
+squaring, in ``O(z^2 \\log n)``. Any other count (a
 `DiscreteNonParametric` on integers, a nested `Compound`) sums the
 mixture directly over `n`, with the `n`-fold pmfs built by iterated
 discrete convolution; that sum is finite and exact when
 `minimum(summand) >= 1` (only ``n \\le z`` contribute), and is
 otherwise truncated at the count's ``1 - 10^{-8}`` quantile, the same
 tail clamp the quadrature windows apply and [`is_exact`](@ref) already
-tolerates. Both routes return zero mass beyond the lattice point past
+tolerates. Every route returns zero mass beyond the lattice point past
 which the CDF is one to within that clamp, so an evaluation far out in
 the tail stays cheap.
 
@@ -282,11 +283,11 @@ using ConvolvedDistributions, Distributions
 
 # Total secondary cases: a Poisson number of clusters, each Poisson-sized.
 d = compound(Poisson(3.0), Poisson(2.0))
-mean(d), pdf(d, 4)
+mean(d), round.(pdf(d, [4, 0]); digits = 4)
 
 # output
 
-(6.0, 0.09906118287572671)
+(6.0, [0.0991, 0.0747])
 ```
 
 # See also
@@ -451,37 +452,30 @@ end
 # summand). The summand is non-negative by construction, so its support
 # lies in `0, 1, 2, ...`, and so does the sum's.
 
-# The `(a, b)` of a count in the Panjer `(a, b, 0)` class, i.e. one
-# whose masses satisfy `P(N = n) = (a + b / n) P(N = n - 1)` for
-# `n >= 1`, or `nothing` for any other count (which takes the direct
-# mixture route below). Dispatch, not a runtime lookup, so the route
-# choice folds away per count type.
-_panjer_ab(count) = nothing
+# These counts have masses that satisfy `P(N = n) = (a + b / n) P(N = n - 1)`
+# for `n >= 1`. This is `a`, `b`, `1 - a f0` and `log P(Z = 0)`, with `f0` the
+# summand's mass at zero.
+const _PanjerCount = Union{Poisson, NegativeBinomial, Geometric}
 
-function _panjer_ab(count::Poisson)
+function _panjer_terms(count::Poisson, f0)
     λ, = params(count)
-    return zero(λ), λ
-end
-
-# Binomial(n, p): P(k) / P(k - 1) = (n - k + 1) / k * p / (1 - p).
-function _panjer_ab(count::Binomial)
-    n, p = params(count)
-    r = p / (1 - p)
-    return -r, (n + 1) * r
+    return zero(λ), λ, one(λ), λ * (f0 - 1)
 end
 
 # NegativeBinomial(r, p) in the Distributions.jl parameterisation
 # (failures before `r` successes, success probability `p`):
 # P(k) / P(k - 1) = (k + r - 1) / k * (1 - p).
-function _panjer_ab(count::NegativeBinomial)
+function _panjer_terms(count::NegativeBinomial, f0)
     r, p = params(count)
-    return 1 - p, (r - 1) * (1 - p)
+    c = 1 - (1 - p) * f0
+    return 1 - p, (r - 1) * (1 - p), c, r * (log(p) - log(c))
 end
 
 # Geometric(p) is NegativeBinomial(1, p): P(k) / P(k - 1) = 1 - p.
-function _panjer_ab(count::Geometric)
+function _panjer_terms(count::Geometric, f0)
     p, = params(count)
-    return 1 - p, zero(p)
+    c = 1 - (1 - p) * f0
+    return 1 - p, zero(p), c, log(p) - log(c)
 end
 
 # The summand masses `f_0, ..., f_zmax` as a plain `Vector`. A
@@ -492,66 +486,98 @@ end
 _summand_masses(summand, zmax::Int) = [pdf_ad_safe(summand, j) for j in 0:zmax]
 
 # The Panjer recursion, `g_0, ..., g_zmax` in one pass:
-#   g_0 = pgf_N(f_0),
 #   g_z = (1 - a f_0)^{-1} Σ_{j = 1}^{z} (a + b j / z) f_j g_{z - j}.
 # Exact for any summand support in the non-negative integers: only
 # `f_j`, `j <= z`, enter `g_z`. The element type is promoted from every
-# input once (`T`), and each `g_z` accumulator is seeded from its `j = 1`
-# term, so `Dual`s and tracked reals from the count parameters (`a`,
-# `b`, the pgf) and the summand masses all propagate. The lattice
-# indices are primal `Int`s and never reach the tape.
-function _panjer_pmf(count, summand, a, b, zmax::Int)
-    f = _summand_masses(summand, zmax)
-    f0 = f[1]
-    g0 = pgf(count, f0)
-    scale = inv(1 - a * f0)
-    T = typeof((a + b) * f0 * g0 * scale)
-    g = Vector{T}(undef, zmax + 1)
-    g[1] = g0
-    for z in 1:zmax
-        acc = (a + b / z) * f[2] * g[z]
-        for j in 2:z
-            acc += (a + b * j / z) * f[j + 1] * g[z + 1 - j]
+# input once (`T`), so `Dual`s and tracked reals from the count parameters
+# and the summand masses all propagate. The lattice indices are primal
+# `Int`s and never reach the tape.
+#
+# `g_0` underflows for a large count, which would make every mass zero. The
+# recursion is linear, so it can start from any number, with the log of what is
+# left to multiply by held apart. The masses are kept below one, so that this
+# last factor underflows only where they do.
+function _lattice_pmf(count::_PanjerCount, f, d)
+    a, b, c, log_g0 = _panjer_terms(count, f[1])
+    scale = inv(c)
+    g0 = exp(log_g0)
+    T = typeof((a + b) * f[1] * scale * g0)
+    P = typeof(float(primal(one(T))))
+    tiny = floatmin(P) / eps(P)
+    underflows = primal(g0) < tiny
+    log_rest = log_g0 - log(tiny)
+    jf = [(i - 1) * f[i] for i in eachindex(f)]
+    g = Vector{T}(undef, length(f))
+    g[1] = underflows ? tiny * one(T) : g0
+    for i in 2:length(f)
+        sum_f = _lattice_dot(f, g, 2, i)
+        sum_jf = _lattice_dot(jf, g, 2, i)
+        g[i] = (a * sum_f + b / (i - 1) * sum_jf) * scale
+        if underflows && primal(g[i]) > 1
+            for k in 1:i
+                g[k] *= eps(P)
+            end
+            log_rest -= log(eps(P))
         end
-        g[z + 1] = acc * scale
+    end
+    underflows || return g
+    rest = exp(log_rest)
+    for i in eachindex(g)
+        g[i] *= rest
     end
     return g
 end
 
-# The direct mixture `g_z = Σ_{n = 0}^{nmax} P(N = n) f^{*n}(z)` for a
-# count outside the `(a, b, 0)` class, with the `n`-fold pmfs built by
-# iterated discrete convolution on the lattice `0:zmax` (each fold only
-# needs the previous one, so two vectors are live at a time). `f^{*0}`
-# is the unit mass at zero. Every accumulator seeds from its first term
-# and the vectors are plain `Vector{T}`s, as in `_panjer_pmf`.
-function _mixture_pmf(count, summand, zmax::Int, nmax::Int)
-    f = _summand_masses(summand, zmax)
-    p0 = pdf_ad_safe(count, 0)
-    unit = one(f[1])
-    T = typeof(p0 * f[1])
-    g = Vector{T}(undef, zmax + 1)
-    g[1] = p0 * unit
-    for z in 1:zmax
-        g[z + 1] = p0 * zero(f[1])
-    end
-    cur = [unit * fj for fj in f]
-    for n in 1:nmax
-        pn = pdf_ad_safe(count, n)
-        for z in 0:zmax
-            g[z + 1] += pn * cur[z + 1]
-        end
-        n == nmax && break
-        nxt = Vector{T}(undef, zmax + 1)
-        for z in 0:zmax
-            acc = f[1] * cur[z + 1]
-            for j in 1:z
-                acc += f[j + 1] * cur[z + 1 - j]
-            end
-            nxt[z + 1] = acc
-        end
-        cur = nxt
+# A `Binomial` count also has a Panjer recursion, but its terms alternate in
+# sign and lose every digit when `p` is large. Its law is instead that of `n`
+# terms that are each zero with probability `1 - p`: the `n`-th power of the law
+# of one, by repeated squaring.
+function _lattice_pmf(count::Binomial, f, d)
+    n, p = params(count)
+    term = [j == 1 ? 1 - p + p * f[j] : p * f[j] for j in eachindex(f)]
+    n == 0 && return [oftype(term[1], j == 1) for j in eachindex(f)]
+    g = term
+    for bit in (ndigits(n; base = 2) - 2):-1:0
+        g = _lattice_convolve(g, g)
+        isodd(n >> bit) && (g = _lattice_convolve(g, term))
     end
     return g
+end
+
+# The direct mixture `g_z = Σ_{n = 0}^{nmax} P(N = n) f^{*n}(z)` for any other
+# count, with each `n`-fold pmf built from the last. `f^{*0}` is the unit mass
+# at zero.
+function _lattice_pmf(count, f, d)
+    zmax = length(f) - 1
+    nmax = _mixture_nmax(d, zmax)
+    p0 = pdf_ad_safe(count, 0)
+    T = typeof(p0 * f[1])
+    g = Vector{T}(undef, zmax + 1)
+    for z in 0:zmax
+        g[z + 1] = p0 * (z == 0 ? one(f[1]) : zero(f[1]))
+    end
+    fold = f
+    for n in 1:nmax
+        n == 1 || (fold = _lattice_convolve(fold, f))
+        pn = pdf_ad_safe(count, n)
+        for z in 0:zmax
+            g[z + 1] += pn * fold[z + 1]
+        end
+    end
+    return g
+end
+
+# The masses of the sum of two independent counts, on the lattice of both.
+_lattice_convolve(f, g) = [_lattice_dot(f, g, 1, i) for i in eachindex(f)]
+
+# `Σ_{i = first}^{last} f[i] g[last + 1 - i]`, seeded from its first term so
+# that it takes that term's type.
+function _lattice_dot(f, g, first, last)
+    acc = f[first] * g[last + 1 - first]
+    @inbounds @simd for i in (first + 1):last
+        acc += f[i] * g[last + 1 - i]
+    end
+    return acc
 end
 
 # How many count terms the direct mixture sums: exactly `zmax` when the
@@ -563,42 +589,44 @@ function _mixture_nmax(d::Compound, zmax::Int)
     return _compound_nmax(d.count)
 end
 
-# `g_0, ..., g_zmax` by whichever recursion the count admits.
-function _compound_pmf(d::Compound, zmax::Int)
-    ab = _panjer_ab(d.count)
-    ab === nothing &&
-        return _mixture_pmf(d.count, d.summand, zmax, _mixture_nmax(d, zmax))
-    return _panjer_pmf(d.count, d.summand, ab[1], ab[2], zmax)
+# The masses up to the largest of the points `zs`, one number or a batch, with
+# points beyond the tail-clamp cap (see `_compound_lattice_cap`) left out.
+function _lattice_masses(d::Compound, cap, zs)
+    zmax = maximum(zs; init = 0) do z
+        x = primal(z)
+        0 <= x <= cap ? floor(Int, x) : 0
+    end
+    return _lattice_pmf(d.count, _summand_masses(d.summand, zmax), d)
 end
 
-# P(Z = z) on the lattice; zero off it, outside the support, and beyond
-# the tail-clamp cap (see `_compound_lattice_cap`).
-function _compound_lattice_pdf(d::Compound, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    insupport(d, z) || return zero(float(typeof(z)))
-    zp = Float64(primal(z))
-    zp > _compound_lattice_cap(d) && return zero(float(typeof(z)))
-    zi = Int(zp)
-    g = _compound_pmf(d, zi)
-    return max(g[zi + 1], zero(g[zi + 1]))
+# P(Z = z) on the lattice; zero off it, outside the support, and beyond the cap.
+function _pdf_route(d::_DiscreteCompound, zs)
+    cap = _compound_lattice_cap(d)
+    g = _lattice_masses(d, cap, zs)
+    return map(z -> _lattice_pdf(d, cap, g, z), zs)
+end
+function _lattice_pdf(d, cap, g, z)
+    isnan(z) && return eltype(g)(NaN)
+    insupport(d, z) && primal(z) <= cap || return zero(eltype(g))
+    p = g[Int(primal(z)) + 1]
+    return max(p, zero(p))
 end
 
 # F_Z(z) = Σ_{k = 0}^{floor(z)} g_k, a step function between lattice
-# points; the total mass (one for a proper summand) beyond the tail-clamp
-# cap. The running sum seeds from
-# `g_0`.
-function _compound_lattice_cdf(d::Compound, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(float(typeof(z)), occurrence_probability(d))
-    zp = Float64(primal(z))
-    zp >= _compound_lattice_cap(d) &&
-        return _occ_as(float(typeof(z)), occurrence_probability(d))
-    zi = floor(Int, zp)
-    g = _compound_pmf(d, zi)
+# points; the total mass (one for a proper summand) beyond the cap. The running
+# sum seeds from `g_0`.
+function _cdf_route(d::_DiscreteCompound, zs)
+    cap = _compound_lattice_cap(d)
+    g = _lattice_masses(d, cap, zs)
+    return map(z -> _lattice_cdf(d, cap, g, z), zs)
+end
+function _lattice_cdf(d, cap, g, z)
+    isnan(z) && return eltype(g)(NaN)
+    z < minimum(d) && return zero(eltype(g))
+    primal(z) < min(cap, maximum(d)) ||
+        return _occ_as(eltype(g), occurrence_probability(d))
     acc = g[1]
-    for i in 2:(zi + 1)
+    for i in 2:(floor(Int, primal(z)) + 1)
         acc += g[i]
     end
     return clamp(acc, zero(acc), one(acc))
@@ -657,6 +685,11 @@ function _cdf_route(d::_ContinuousCompound, z::Real)
     return clamp(p, zero(p), one(p))
 end
 
+_pdf_route(d::_ContinuousCompound, zs::AbstractVector) =
+    map(z -> _pdf_route(d, z), zs)
+_cdf_route(d::_ContinuousCompound, zs::AbstractVector) =
+    map(z -> _cdf_route(d, z), zs)
+
 # A proper summand gives a proper sum.
 _survives(d::_ContinuousCompound) =
     isone(occurrence_probability(d.summand))
@@ -668,8 +701,6 @@ function _ccdf_route(d::_ContinuousCompound, z::Real)
     return clamp(p, zero(p), one(p))
 end
 
-_pdf_route(d::_DiscreteCompound, z::Real) = _compound_lattice_pdf(d, z)
-_cdf_route(d::_DiscreteCompound, z::Real) = _compound_lattice_cdf(d, z)
 _survives(::_DiscreteCompound) = false
 
 # ---------------------------------------------------------------------------
@@ -802,6 +833,19 @@ See also: [`pdf`](@ref), [`logcdf`](@ref)
 function logpdf(d::Compound, z::Real)
     return compound_logpdf(d, (d.count, d.summand), z, d.method)
 end
+
+@doc raw"
+The `cdf`, `pdf` or `logpdf` at each of the points `zs`.
+
+A sum of counts finds all its masses up to the largest point in one pass, so a
+batch costs about as much as that point alone.
+"
+cdf(d::Compound, zs::AbstractVector{<:Real}) =
+    compound_cdf(d, (d.count, d.summand), zs, d.method)
+pdf(d::Compound, zs::AbstractVector{<:Real}) =
+    compound_pdf(d, (d.count, d.summand), zs, d.method)
+logpdf(d::Compound, zs::AbstractVector{<:Real}) =
+    compound_logpdf(d, (d.count, d.summand), zs, d.method)
 
 @doc "
 

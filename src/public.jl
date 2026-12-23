@@ -98,7 +98,7 @@ public cdf_bracket_quantile
 # its log density carries a weight (`has_weight`). Wrapper packages add methods
 # for their own types.
 public get_dist, get_dist_recursive, observed_distribution,
-    occurrence_probability, has_weight
+    occurrence_probability, has_weight, density_breaks
 
 # The AD-safe CDF/PDF-family hooks live in EpiAwareADTools.jl, under the
 # names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,

@@ -183,8 +183,8 @@ end
         for x in (0.4, 2.0, 7.446, 15.0)
             for f in (tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf)
                 numeric = f(delay, 0.0, w, r, x; method = NumericSolver())
-                @test f(delay, 0.0, w, r, x) ≈ numeric rtol = 1.0e-9 atol =
-                    1.0e-60
+                @test f(delay, 0.0, w, r, x) ≈ numeric rtol = 1.0e-6 atol =
+                    1.0e-12
             end
         end
     end

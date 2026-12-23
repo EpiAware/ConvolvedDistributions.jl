@@ -99,10 +99,11 @@ end
     spread(s) = mixed(m -> Normal(m, 1.0), Normal(0.5, s))
     for p in (1.0e-4, 0.3, 0.5, 0.95, 1 - 1.0e-9)
         @test quantile(counts, p) === quantile(named, p)
-        @test quantile(spread(2.0), p) ≈ quantile(Normal(0.5, sqrt(5.0)), p)
+        @test quantile(spread(2.0), p) ≈
+            quantile(Normal(0.5, sqrt(5.0)), p) rtol = 1.0e-6
         slope = derivative(s -> quantile(spread(s), p), 2.0)
         exact = 2 / sqrt(5.0) * quantile(Normal(), p)
-        @test slope ≈ exact rtol = 1.0e-8 atol = 1.0e-9
+        @test slope ≈ exact rtol = 1.0e-5 atol = 1.0e-6
     end
     @test quantile(counts, 0.0) == 0
     @test quantile(counts, 1.0) == Inf

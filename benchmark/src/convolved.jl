@@ -50,3 +50,15 @@ SUITE["Convolved"]["uniform window"]["logpdf scalar"] =
 SUITE["Convolved"]["uniform window"]["construction"] = @benchmarkable convolved(
     Gamma(2.0, 1.5), Uniform(0.0, 1.0)
 )
+
+# A count beside two delays, for a small count and for one that varies far more
+# than the delays do.
+let delays = convolved(Gamma(2.0, 1.0), LogNormal())
+    SUITE["Convolved"]["count and two delays"] = BenchmarkGroup()
+    for mean in (2.0, 1000.0), f in (pdf, cdf)
+        SUITE["Convolved"]["count and two delays"]["$f, mean $mean"] =
+            @benchmarkable $f(d, x) setup = (
+            d = convolved(Poisson($mean), $delays); x = $mean + 0.6
+        )
+    end
+end

@@ -98,6 +98,11 @@ function _combine_support(
     return Continuous
 end
 
+# `f` of every part, combined by `op`. It is written out as one call, as the
+# compiler may not finish inferring `sum(f, parts)` over a tuple of laws inside
+# a differentiated function.
+_over_parts(op::O, f::F, parts::Tuple) where {O, F} = op(map(f, parts)...)
+
 _components_support(c::Tuple{Any}) = _component_support(typeof(c[1]))
 function _components_support(c::Tuple)
     return _combine_support(
@@ -431,11 +436,26 @@ function _check_component(c, who)
         )
     )
     c isa UnivariateDistribution || _check_density_method(c, who)
+    _check_reversed(c, who)
     has_weight(c) && throw(
         ArgumentError(
             "$who would drop the weight of its $(nameof(typeof(c))) part, as " *
                 "a weight applies to an observation; put the weight outside, " *
                 "on the result of $who"
+        )
+    )
+    return nothing
+end
+
+# The CDF of a law scaled by a negative number is the survival of the law
+# inside, which counts an event that never occurs.
+_check_reversed(c, who) = nothing
+function _check_reversed(c::Distributions.AffineDistribution, who)
+    primal(c.σ) < 0 && primal(occurrence_probability(c)) < 1 && throw(
+        ArgumentError(
+            "$who cannot use a delay that may never occur scaled by a " *
+                "negative number, as its `cdf` counts the delays that do not " *
+                "occur; subtract the delay with `difference` instead"
         )
     )
     return nothing
@@ -561,14 +581,15 @@ function _quadrature_over_atoms(
     return !_exact_fold_route(d, residual)
 end
 
-# The integer-lattice fold takes an all-lattice residual of any arity;
-# the mixed fold takes a two-component residual with exactly one
-# integer-lattice side, both sides genuine `UnivariateDistribution`s
-# (see `_mixed_slot`).
-function _exact_fold_route(::AbstractConvolvedDistribution, residual::Tuple)
+# The integer-lattice fold takes an all-lattice residual of any arity. The
+# mixed fold takes one count and one other component, both genuine
+# `UnivariateDistribution`s (see `_mixed_slot`), and a sum is regrouped into
+# such a pair.
+_residual_pair(d, residual::Tuple) = residual
+function _exact_fold_route(d::AbstractConvolvedDistribution, residual::Tuple)
     all(c -> _component_support(typeof(c)) === Discrete, residual) &&
         return true
-    return _mixed_slot(residual) !== nothing
+    return _mixed_slot(_residual_pair(d, residual)) !== nothing
 end
 
 # ---------------------------------------------------------------------------

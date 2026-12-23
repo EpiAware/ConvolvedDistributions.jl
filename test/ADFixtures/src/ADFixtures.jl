@@ -25,6 +25,7 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
+    ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
@@ -80,6 +81,33 @@ Distributions.var(d::_DuckLaw) = var(d.law)
 function EpiAwareADTools.primal_distribution(d::_DuckLaw)
     return _DuckLaw(EpiAwareADTools.primal_distribution(d.law))
 end
+
+# An `Exponential` delay that starts at `open` and can no longer happen after
+# `close`, so its density jumps at both and the total mass is below one.
+struct _GatedExponential{T <: Real} <: ContinuousUnivariateDistribution
+    scale::T
+    open::T
+    close::T
+end
+Distributions.params(d::_GatedExponential) = (d.scale, d.open, d.close)
+Distributions.minimum(::_GatedExponential) = 0.0
+Distributions.maximum(::_GatedExponential) = Inf
+Distributions.insupport(::_GatedExponential, x::Real) = x >= 0
+function Distributions.pdf(d::_GatedExponential, x::Real)
+    p = exp(-(x - d.open) / d.scale) / d.scale
+    return d.open <= x < d.close ? p : zero(p)
+end
+Distributions.logpdf(d::_GatedExponential, x::Real) = log(pdf(d, x))
+function Distributions.cdf(d::_GatedExponential, x::Real)
+    p = -expm1(-(x - d.open) / d.scale)
+    top = -expm1(-(d.close - d.open) / d.scale)
+    return x < d.open ? zero(p) : x < d.close ? p : oftype(p, top)
+end
+Distributions.ccdf(d::_GatedExponential, x::Real) = 1 - cdf(d, x)
+ConvolvedDistributions.occurrence_probability(d::_GatedExponential) =
+    cdf(d, d.close)
+ConvolvedDistributions.density_breaks(d::_GatedExponential) =
+    (d.open, d.close)
 
 # `contexts` is a tuple of `Constant`-wrapped data passed positionally to DI's
 # `gradient` and to the differentiated function.
@@ -351,6 +379,37 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # LogNormal/Weibull + Uniform for cdf; any delay + Uniform for
     # pdf/logpdf).
     cdf_obs = [0.5, 1.5, 3.0]
+    # Several probabilities of one law for each of several days, from whichever
+    # tail keeps its digits. What Enzyme stores for a day has to stay small.
+    function log_mass(d, x)
+        below = cdf(d, x)
+        mass = below > 0.5 ? ccdf(d, x) - ccdf(d, x + 1) : cdf(d, x + 1) - below
+        mass > 0 && return log(mass)
+        below = logcdf(d, x)
+        below > log(0.5) && return logccdf(d, x) - logccdf(d, x + 1)
+        return logcdf(d, x + 1) - below
+    end
+    _push!(
+        "Convolved Uniform+gated delay log masses of several days",
+        (θ, xs) -> sum(xs) do x
+            gated = _GatedExponential(θ[1], θ[2], θ[3])
+            return log_mass(convolved(Uniform(0.0, 1.0), gated), x)
+        end,
+        [2.0, 1.0, 3.0], (Constant([1.5, 2.2]),)
+    )
+    # The times of the gate move the pieces the integral is taken over.
+    _push!(
+        "Convolved gated delay+Gamma pdf and cdf",
+        (θ, xs) -> begin
+            gated = _GatedExponential(θ[1], θ[2], θ[3])
+            delay = Gamma(θ[4], 1.0)
+            sum(xs) do x
+                return logpdf(convolved(delay, gated), x) +
+                    logcdf(convolved(gated, delay), x)
+            end
+        end,
+        [2.0, 1.0, 3.0, 2.0], (Constant([1.7, 3.4, 6.0]),)
+    )
     _push!(
         "Convolved Gamma+Uniform closed-form logcdf",
         (θ, xs) -> sum(
@@ -946,6 +1005,32 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # the sum, since reverse-mode backends carry a `NaN` shape derivative
     # through such an evaluation even though its value is zero.
     _push!(
+        "Convolved Poisson+Gamma+LogNormal mixed fold",
+        (θ, xs) -> sum(xs) do x
+            d = convolved(Poisson(θ[1]), Gamma(θ[2], 1.0), LogNormal(θ[3], 0.5))
+            logpdf(d, x) + logccdf(d, x)
+        end,
+        [2.0, 1.5, 0.2], (Constant([1.3, 5.2]),)
+    )
+    # Most values of the count put the delay past its bulk.
+    _push!(
+        "Convolved Poisson+Gamma mixed fold with a large count",
+        (θ, xs) -> sum(xs) do x
+            d = convolved(Poisson(θ[1]), Gamma(θ[2], θ[3]))
+            logpdf(d, x) + logcdf(d, x) + logccdf(d, x)
+        end,
+        [80.0, 2.5, 1.2], (Constant([70.3, 95.0]),)
+    )
+    _push!(
+        "Difference and Product of a Poisson+Exponential numerical",
+        (θ, xs) -> sum(xs) do x
+            both = convolved(Poisson(θ[1]), Exponential(θ[2]))
+            other = Gamma(θ[3], 0.4)
+            logpdf(difference(both, other), x) + logcdf(product(both, other), x)
+        end,
+        [2.0, 1.0, 3.0], (Constant([1.6, 3.3]),)
+    )
+    _push!(
         "Convolved Poisson+Gamma mixed fold",
         (θ, xs) -> sum(
             x -> logpdf(convolved(Poisson(θ[1]), Gamma(θ[2], 1.0)), x), xs
@@ -1191,9 +1276,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.4, 0.3, 2.5], (Constant(obs_discrete),)
     )
-    # The CDF family on the exact lattice route, for every `(a, b, 0)`
-    # count with a Panjer form and for a count outside that class (a
-    # nested compound, which takes the direct mixture); each call passes
+    # The CDF family on the exact lattice route, for each count with a
+    # pass of its own and for any other (a nested compound, which takes
+    # the direct mixture); each call passes
     # through the `AnalyticalSolver` arm first, finds no closed form, and
     # falls through to the recursion.
     _push!(
@@ -1214,6 +1299,71 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.4, 1.5, 2.5], (Constant(obs_discrete),)
     )
 
+    # A batch of counts, with zeros, repeats and no order. Each count can be
+    # zero, and the first summand of each pair has mass at zero.
+    unsorted = [7, 0, 3, 7, 1]
+    # One summand to a scenario, as the objective infers a concrete type only
+    # with four law combinations or fewer.
+    for (name, summand) in (
+            ("Poisson", θ -> Poisson(θ[3])),
+            ("Geometric", θ -> Geometric(θ[2])),
+        )
+        _push!(
+            "Compound Poisson/NegativeBinomial/Geometric∘$name batch of counts",
+            (θ, ks) -> begin
+                total = zero(eltype(θ))
+                for count in (
+                        Poisson(θ[1]), NegativeBinomial(θ[1], θ[2]),
+                        Geometric(θ[2]),
+                    )
+                    total += sum(logpdf(compound(count, summand(θ)), ks))
+                end
+                return total
+            end,
+            [2.5, 0.4, 1.5], (Constant(unsorted),)
+        )
+    end
+    _push!(
+        "Compound Binomial batch of counts",
+        (θ, ks) -> begin
+            d = compound(Binomial(9, θ[1]), Poisson(θ[2]))
+            return sum(logpdf(d, ks)) + sum(cdf(d, ks))
+        end,
+        [0.6, 1.5], (Constant(unsorted),)
+    )
+    _push!(
+        "Compound DiscreteNonParametric batch of counts",
+        (θ, ks) -> begin
+            count = DiscreteNonParametric([0, 1, 4], [0.2, θ[1], 0.8 - θ[1]])
+            d = compound(count, Poisson(θ[2]))
+            return sum(logpdf(d, ks)) + sum(cdf(d, ks))
+        end,
+        [0.6, 1.5], (Constant(unsorted),)
+    )
+    # `P(Z = 0)` underflows, so the recursion rescales on the way.
+    _push!(
+        "Compound Poisson∘Poisson large count",
+        (θ, ks) -> begin
+            d = compound(Poisson(θ[1]), Poisson(θ[2]))
+            return sum(logpdf(d, ks)) + sum(k -> logcdf(d, k), ks)
+        end,
+        [800.0, 4.0], (Constant([400, 150]),)
+    )
+    # Nearly every term is present, and then every term.
+    _push!(
+        "Compound near-certain Binomial cdf family",
+        (θ, ks) -> begin
+            term = DiscreteNonParametric([1, 2, 5], [θ[2], 0.8 - θ[2], 0.2])
+            near = compound(Binomial(20, θ[1]), term)
+            sure = compound(Binomial(16, 1.0), term)
+            sum(ks) do k
+                logpdf(near, k) + logcdf(near, k) + logccdf(near, k) +
+                    logpdf(sure, k) + cdf(sure, k) + ccdf(sure, k)
+            end
+        end,
+        [0.99, 0.5], (Constant([40, 34]),)
+    )
+
     # A kinked remainder: `Uniform + Uniform` has a triangular density whose
     # apex sits inside the integration window, so the quadrature splits there.
     _push!(
@@ -1231,6 +1381,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # A nested convolution under the default solver, regrouped as a window plus
     # two delays.
+    # The compiler can take minutes over a sum across nested parts, once a
+    # gradient of it is called for each of a tuple of cases, as the tests do.
+    _push!(
+        "Convolved (Gamma+LogNormal)+Uniform nested batched logpdf and moments",
+        (θ, xs) -> begin
+            inner = convolved(Gamma(θ[1], 1.0), LogNormal(0.5, θ[2]))
+            d = convolved(inner, Uniform(0.0, θ[3]))
+            return sum(logpdf(d, xs)) + mean(d) + var(d)
+        end,
+        [2.0, 0.4, 1.0], (Constant([1.5, 3.0, 6.0]),)
+    )
     _push!(
         "Convolved Uniform+(Gamma+LogNormal) nested default cdf",
         (θ, obs) -> sum(

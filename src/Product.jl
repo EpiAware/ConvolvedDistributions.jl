@@ -28,12 +28,8 @@ naming what to define. Verify a leaf up front with
 registered [`product_pair`](@ref) closed form, so it routes through
 numeric quadrature rather than an analytic fast path; a discrete duck-
 typed component must define `Base.eltype` as an `Integer` type to reach
-the exact divisor fold. A discrete duck next to a continuous
-`UnivariateDistribution` component is NOT routed through the mixed
-fold (that requires both components to be real
-`UnivariateDistribution`s) — it evaluates by quadrature, which
-cannot see a comb of point masses, so the density is silently ~0
-there; see [`is_exact`](@ref).
+the exact divisor fold. Such a component next to a continuous one throws
+an `ArgumentError`, as quadrature cannot see its point masses.
 
 # Value support
 
@@ -41,7 +37,7 @@ Derived from the components, not hardcoded: a `Product` of two
 integer-lattice discrete distributions is itself `Discrete`, with its
 density computed by exact divisor enumeration and its CDF by an exact
 conditioning sum, both replacing quadrature (see [`is_exact`](@ref)).
-Otherwise it is `Continuous`, as before.
+Otherwise it is `Continuous`.
 
 A `Product` with exactly one integer-lattice discrete side (`x` or `y`,
 not both) also evaluates exactly, folding the other side's density/CDF
