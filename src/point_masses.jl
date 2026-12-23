@@ -53,6 +53,7 @@ Distributions.cdf(d::_Between, x::Real) =
     _segment_mass(d.inner, d.lo, _min2(_max2(x, d.lo), d.hi))
 Distributions.ccdf(d::_Between, x::Real) =
     _segment_mass(d.inner, _max2(_min2(x, d.hi), d.lo), d.hi)
+_asks_quantile(d::_Between) = _asks_quantile(d.inner)
 # Where the CDF reaches `p`, which it does up to the mass of the law.
 function Distributions.quantile(d::_Between, p::Real)
     F = cdf(d.inner, d.lo) + p
