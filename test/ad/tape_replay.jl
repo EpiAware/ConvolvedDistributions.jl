@@ -51,7 +51,7 @@
     check(batch, [0.3, 0.8], [0.6, 0.5])
 end
 
-# A package that holds a sum inside its own law puts the whole of it on the tape.
+# A package that holds a sum inside its own law puts all of it on the tape.
 @testitem "A sum inside another call replays on a tape" tags = [
     :ad, :reversediff_compiled,
 ] begin
