@@ -85,7 +85,7 @@ const _PANEL_PROBS = (
 )
 
 # The rule applied to each quadrature panel.
-const _PANEL_GL = _GL(8)
+const _PANEL_GL = _GL(10)
 
 # The reference rule held at the element type `T`. `Float64` (and every type
 # that is not a `Float16`/`Float32`, such as a `Dual` or `BigFloat`) keeps the
