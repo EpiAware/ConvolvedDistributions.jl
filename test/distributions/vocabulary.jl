@@ -417,3 +417,32 @@ end
         @test g ≈ fd rtol = 1.0e-4
     end
 end
+
+@testitem "combinations refuse a part with a weight" begin
+    using Distributions, Test
+    import ConvolvedDistributions
+    using ConvolvedDistributions: get_dist, has_weight
+
+    struct Weighty{D} <: ContinuousUnivariateDistribution
+        inner::D
+    end
+    ConvolvedDistributions.get_dist(w::Weighty) = w.inner
+    ConvolvedDistributions.has_weight(::Weighty) = true
+    Distributions.cdf(w::Weighty, x::Real) = cdf(w.inner, x)
+    Distributions.logcdf(w::Weighty, x::Real) = logcdf(w.inner, x)
+
+    g, l = Gamma(2.0, 1.5), LogNormal(0.5, 0.5)
+    @test !has_weight(g)
+    @test !has_weight(truncated(g; upper = 4.0))
+    @test !has_weight(convolved(g, l))
+    w = Weighty(g)
+    for part in (w, truncated(w; upper = 4.0))
+        @test has_weight(part)
+        @test_throws "put the weight outside" convolved(part, l)
+        @test_throws "put the weight outside" convolved([l, part])
+        @test_throws "put the weight outside" difference(l, part)
+        @test_throws "put the weight outside" product(part, l)
+        @test_throws "put the weight outside" ratio(l, part)
+        @test_throws "put the weight outside" compound(Poisson(2.0), part)
+    end
+end

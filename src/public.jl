@@ -104,11 +104,12 @@ public quantile_by_optimisation, quantile_initial_guess
 public cdf_bracket_quantile
 
 # Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
-# `get_dist_recursive`), the quantity observed of it (`observed_distribution`)
-# and the probability its event ever occurs (`occurrence_probability`). Wrapper
-# packages add methods for their own types.
+# `get_dist_recursive`), the quantity observed of it (`observed_distribution`),
+# the probability its event ever occurs (`occurrence_probability`) and whether
+# its log density carries a weight (`has_weight`). Wrapper packages add methods
+# for their own types.
 public get_dist, get_dist_recursive, observed_distribution,
-    occurrence_probability
+    occurrence_probability, has_weight
 
 # The AD-safe CDF/PDF-family hooks live in EpiAwareADTools.jl, under the
 # names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,
