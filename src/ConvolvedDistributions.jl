@@ -178,6 +178,7 @@ include("mixed.jl")
 
 # Quantiles by inverting a `cdf`.
 include("quantile.jl")
+include("tape.jl")
 
 # Interface-contract verifiers, shipped so downstream family members can
 # self-verify (mirrors CensoredDistributions.TestUtils).

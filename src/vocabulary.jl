@@ -204,7 +204,8 @@ _rebuild(f::F, d::Convolved) where {F} =
     Convolved(map(f, d.components), d.method)
 _rebuild(f::F, d::Difference) where {F} =
     Difference(f(d.x), f(d.y); method = d.method)
-_rebuild(f::F, d::Product) where {F} = Product(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Product) where {F} =
+    Product(f(d.x), f(d.y); method = d.method)
 _rebuild(f::F, d::Ratio) where {F} = Ratio(f(d.x), f(d.y); method = d.method)
 _rebuild(f::F, d::Compound) where {F} =
     Compound(f(d.count), f(d.summand); method = d.method)

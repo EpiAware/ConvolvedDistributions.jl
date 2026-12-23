@@ -435,7 +435,7 @@ docstring's *Density and CDF computation* section).
 See also: [`logcdf`](@ref)
 "
 function cdf(d::Ratio, z::Real)
-    return ratio_cdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_cdf, d, z)
 end
 
 @doc "
@@ -445,7 +445,7 @@ Compute the log cumulative distribution function.
 See also: [`cdf`](@ref)
 "
 function logcdf(d::Ratio, z::Real)
-    return ratio_logcdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_logcdf, d, z)
 end
 
 @doc "
@@ -461,11 +461,11 @@ occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
 See also: [`cdf`](@ref)
 "
 function ccdf(d::Ratio, z::Real)
-    return ratio_ccdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_ccdf, d, z)
 end
 
 function logccdf(d::Ratio, z::Real)
-    return ratio_logccdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_logccdf, d, z)
 end
 
 @doc "
@@ -479,7 +479,7 @@ AD-safe numeric quadrature ``f_Z(z) = \\int |y| f_X(z y) f_Y(y)
 See also: [`logpdf`](@ref)
 "
 function pdf(d::Ratio, z::Real)
-    return ratio_pdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_pdf, d, z)
 end
 
 @doc "
@@ -489,7 +489,7 @@ Compute the log probability density function.
 See also: [`pdf`](@ref), [`logcdf`](@ref)
 "
 function logpdf(d::Ratio, z::Real)
-    return ratio_logpdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_logpdf, d, z)
 end
 
 @doc "
@@ -504,5 +504,5 @@ the `NumericSolver` arm, which inverts the `cdf` in core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Ratio, p::Real)
-    return _law_quantile(ratio_quantile, d, (d.x, d.y), p)
+    return _answer(ratio_quantile, d, p)
 end

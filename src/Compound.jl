@@ -774,7 +774,7 @@ zero: `cdf(d, 0) == pdf(count, 0)`.
 See also: [`logcdf`](@ref)
 "
 function cdf(d::Compound, z::Real)
-    return compound_cdf(d, (d.count, d.summand), z, d.method)
+    return _answer(compound_cdf, d, z)
 end
 
 @doc "
@@ -784,7 +784,7 @@ Compute the log cumulative distribution function.
 See also: [`cdf`](@ref)
 "
 function logcdf(d::Compound, z::Real)
-    return compound_logcdf(d, (d.count, d.summand), z, d.method)
+    return _answer(compound_logcdf, d, z)
 end
 
 @doc "
@@ -800,11 +800,11 @@ occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
 See also: [`cdf`](@ref)
 "
 function ccdf(d::Compound, z::Real)
-    return compound_ccdf(d, (d.count, d.summand), z, d.method)
+    return _answer(compound_ccdf, d, z)
 end
 
 function logccdf(d::Compound, z::Real)
-    return compound_logccdf(d, (d.count, d.summand), z, d.method)
+    return _answer(compound_logccdf, d, z)
 end
 
 @doc "
@@ -822,7 +822,7 @@ zero* section.
 See also: [`logpdf`](@ref)
 "
 function pdf(d::Compound, z::Real)
-    return compound_pdf(d, (d.count, d.summand), z, d.method)
+    return _answer(compound_pdf, d, z)
 end
 
 @doc "
@@ -832,7 +832,7 @@ Compute the log probability density (or mass) function.
 See also: [`pdf`](@ref), [`logcdf`](@ref)
 "
 function logpdf(d::Compound, z::Real)
-    return compound_logpdf(d, (d.count, d.summand), z, d.method)
+    return _answer(compound_logpdf, d, z)
 end
 
 @doc raw"
@@ -842,11 +842,11 @@ A sum of counts finds all its masses up to the largest point in one pass, so a
 batch costs about as much as that point alone.
 "
 cdf(d::Compound, zs::AbstractVector{<:Real}) =
-    compound_cdf(d, (d.count, d.summand), zs, d.method)
+    _answer(compound_cdf, d, zs)
 pdf(d::Compound, zs::AbstractVector{<:Real}) =
-    compound_pdf(d, (d.count, d.summand), zs, d.method)
+    _answer(compound_pdf, d, zs)
 logpdf(d::Compound, zs::AbstractVector{<:Real}) =
-    compound_logpdf(d, (d.count, d.summand), zs, d.method)
+    _answer(compound_logpdf, d, zs)
 
 @doc "
 
@@ -861,5 +861,5 @@ pair (the Bernoulli-thinning identities) is answered exactly. A
 See also: [`cdf`](@ref)
 "
 function quantile(d::Compound, p::Real)
-    return _law_quantile(compound_quantile, d, (d.count, d.summand), p)
+    return _answer(compound_quantile, d, p)
 end

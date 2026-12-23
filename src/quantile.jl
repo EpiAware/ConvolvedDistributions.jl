@@ -234,11 +234,16 @@ end
 
 # `quantile` of every law: the ends of the support, which some closed forms
 # refuse, then the per-law generic.
-function _law_quantile(generic::F, d, components, p) where {F}
-    _validate_quantile_p(p)
-    p == 0 && return minimum(d)
-    p == 1 && return maximum(d)
-    return generic(d, components, p, d.method)
+for generic in (
+        :convolved_quantile, :difference_quantile, :product_quantile,
+        :ratio_quantile, :compound_quantile,
+    )
+    @eval function _direct(d, p, generic::typeof($generic))
+        _validate_quantile_p(p)
+        p == 0 && return minimum(d)
+        p == 1 && return maximum(d)
+        return generic(d, _parts(d), p, d.method)
+    end
 end
 
 # Above this a continuous quantile is found from the log survival, which
