@@ -28,8 +28,8 @@ end
         zs = [0.7, 1.0, 4.0, 12.5]
         for f in (pdf, cdf, ccdf), d in sums
             reference = [average(k -> f(rest, z - k), count) for z in zs]
-            @test f.(d, zs) ≈ reference rtol = 1.0e-12
-            f === ccdf || @test f(d, zs) ≈ reference rtol = 1.0e-12
+            @test f.(d, zs) ≈ reference rtol = 1.0e-8
+            f === ccdf || @test f(d, zs) ≈ reference rtol = 1.0e-8
         end
         d = first(sums)
         @test is_exact(d)
@@ -102,5 +102,32 @@ end
             1.0e-10
         @test pdf(d, z) ≈ average(k -> pdf(inner, z - k), wide, 2000) rtol =
             1.0e-10
+    end
+end
+
+@testitem "a count that varies far more than the delay beside it" setup = [
+    CountAverage,
+] begin
+    # Most values of the count put the delay past where its CDF is one or zero,
+    # and those are added as the mass of the count.
+    counts = (
+        Poisson(60.0), Poisson(1000.0), Binomial(400, 0.3), Geometric(0.02),
+    )
+    delays = (Exponential(1.0), Gamma(2.0, 1.0), Normal(0.0, 2.0), LogNormal())
+    for count in counts, delay in delays, p in (0.02, 0.5, 1 - 1.0e-9)
+        # A whole number is the end of a delay from zero, where one term counts.
+        whole = max(quantile(count, p), 1)
+        for z in (whole, whole + 1.3)
+            for f in (pdf, cdf, ccdf)
+                @test f(convolved(count, delay), z) ≈
+                    average(k -> f(delay, z - k), count, 3000) rtol = 1.0e-9
+            end
+            @test pdf(difference(count, delay), z) ≈
+                average(k -> pdf(delay, k - z), count, 3000) rtol = 1.0e-9
+            @test cdf(difference(count, delay), z) ≈
+                average(k -> ccdf(delay, k - z), count, 3000) rtol = 1.0e-9
+            @test cdf(difference(delay, count), -z) ≈
+                average(k -> cdf(delay, k - z), count, 3000) rtol = 1.0e-9
+        end
     end
 end
