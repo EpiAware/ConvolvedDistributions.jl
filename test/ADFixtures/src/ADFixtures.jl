@@ -23,7 +23,8 @@ __precompile__(false)
 
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
-    extinction_probability, top_share, top_fraction,
+    extinction_probability, top_share, top_fraction, chain_size,
+    occurrence_probability,
     tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, logmass
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
@@ -1585,6 +1586,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             extinction_probability(offspring(θ); generations = n)
         end,
         log.([2.0, 0.5]), (Constant([1, 5, 50]),)
+    )
+    _push!(
+        "Chain sizes of a NegativeBinomial",
+        (θ, ns) -> sum(n -> logpdf(chain_size(offspring(θ)), n), ns) +
+            logccdf(chain_size(offspring(θ); seeds = 3), 40),
+        log.([0.7, 0.4]), (Constant([1, 1, 2, 5, 60]),)
+    )
+    _push!(
+        "Chain sizes of growing outbreaks of an unnamed law",
+        (θ, ns) -> begin
+            d = chain_size(mixed(Poisson, LogNormal(θ[1], θ[2])); seeds = 2)
+            sum(n -> logpdf(d, n), ns) + log(occurrence_probability(d)) +
+                cdf(d, 6)
+        end,
+        [0.3, 0.6], (Constant([2, 4, 9]),)
     )
     _push!(
         "Top share and top fraction of a NegativeBinomial",
