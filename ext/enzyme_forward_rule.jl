@@ -11,12 +11,19 @@ const _Number{T} = Union{Const{T}, Active{T}}
 
 _active(args) = Val(map(a -> !(a isa Const), args))
 _primals(args) = map(a -> a.val, args)
-# The share of each active argument, and `nothing` for a constant.
-@inline _shares(slopes, dy) = ()
-@inline _shares(slopes, dy, ::Const, rest...) =
-    (nothing, _shares(slopes, dy, rest...)...)
-@inline _shares(slopes, dy, ::Active, rest...) =
-    (first(slopes) * dy, _shares(Base.tail(slopes), dy, rest...)...)
+# The next share for each active argument, and `nothing` for a constant. A share
+# is a number, or one for each direction at a width above one.
+@inline _shares(shares) = ()
+@inline _shares(shares, ::Const, rest...) =
+    (nothing, _shares(shares, rest...)...)
+@inline _shares(shares, ::Active, rest...) =
+    (first(shares), _shares(Base.tail(shares), rest...)...)
+# The shares when the result carries no derivative.
+_no_shares(config, args) = map(args) do a
+    a isa Const ? nothing : _each_direction(_ -> zero(a.val), config)
+end
+@inline _each_direction(f::F, config) where {F} =
+    width(config) == 1 ? f(1) : ntuple(f, Val(width(config)))
 
 function EnzymeRules.augmented_primal(
         config::RevConfig, ::Const{typeof(_forward_call)}, ::Type, f::Const,
@@ -29,13 +36,13 @@ function EnzymeRules.reverse(
         ::RevConfig, ::Const{typeof(_forward_call)}, dy::Active, slopes,
         f::Const, args::Vararg{_Number{T}, N}
     ) where {T <: AbstractFloat, N}
-    return (nothing, _shares(slopes, dy.val, args...)...)
+    return (nothing, _shares(map(s -> s * dy.val, slopes), args...)...)
 end
 function EnzymeRules.reverse(
-        ::RevConfig, ::Const{typeof(_forward_call)}, ::Type{<:Const}, slopes,
-        f::Const, args::Vararg{Annotation, N}
-    ) where {N}
-    return (nothing, map(_ -> nothing, args)...)
+        config::RevConfig, ::Const{typeof(_forward_call)}, ::Type{<:Const},
+        slopes, f::Const, args::Vararg{_Number{T}, N}
+    ) where {T <: AbstractFloat, N}
+    return (nothing, _no_shares(config, args)...)
 end
 
 # Forward mode carries its own derivatives through.
@@ -45,6 +52,7 @@ end
 @inline _with_derivative(a::BatchDuplicated) =
     Dual{_RuleTag}(a.val, Partials(a.dval))
 @inline function _forward_return(config, y, dys)
+    needs_shadow(config) || return needs_primal(config) ? y : nothing
     width(config) == 1 && return needs_primal(config) ?
         Duplicated(y, only(dys)) : only(dys)
     return needs_primal(config) ? BatchDuplicated(y, dys) : dys
@@ -68,28 +76,37 @@ function EnzymeRules.augmented_primal(
         f.val, xs.val, _primals(args), _active(args), Val(!(xs isa Const))
     )
     primal = needs_primal(config) ? map(ForwardDiff.value, ys) : nothing
-    shadow = needs_shadow(config) ? zeros(T, length(ys)) : nothing
+    shadow = needs_shadow(config) ?
+        _each_direction(_ -> zeros(T, length(ys)), config) : nothing
     return AugmentedReturn(primal, shadow, (ys, shadow))
 end
 function EnzymeRules.reverse(
-        ::RevConfig, ::Const{typeof(_forward_batch)}, ::Type, tape, f::Const,
-        xs::Annotation, args::Vararg{_Number{T}, N}
+        config::RevConfig, ::Const{typeof(_forward_batch)}, ::Type, tape,
+        f::Const, xs::Annotation, args::Vararg{_Number{T}, N}
     ) where {T <: AbstractFloat, N}
-    ys, dys = tape
-    if dys === nothing || isempty(ys)
-        none = map(a -> a isa Const ? nothing : zero(T), args)
-        return (nothing, nothing, none...)
-    end
-    slopes = _pulled(ys, dys)
-    if !(xs isa Const)
-        for (j, i) in enumerate(eachindex(xs.dval))
-            xs.dval[i] += dys[j] * partials(ys[j], 1)
+    ys, shadow = tape
+    (shadow === nothing || isempty(ys)) &&
+        return (nothing, nothing, _no_shares(config, args)...)
+    shares = _each_direction(config) do i
+        dys = _direction(shadow, i)
+        pulled = _pulled(ys, dys)
+        if !(xs isa Const)
+            dxs = _direction(xs.dval, i)
+            for (j, k) in enumerate(eachindex(dxs))
+                dxs[k] += dys[j] * partials(ys[j], 1)
+            end
+            pulled = Base.tail(pulled)
         end
-        slopes = Base.tail(slopes)
+        fill!(dys, zero(T))
+        return pulled
     end
-    fill!(dys, zero(T))
-    return (nothing, nothing, _shares(slopes, one(T), args...)...)
+    width(config) == 1 || (shares = _by_argument(shares...))
+    return (nothing, nothing, _shares(shares, args...)...)
 end
+
+_direction(xs::AbstractVector, i) = xs
+_direction(xs::Tuple, i) = xs[i]
+_by_argument(shares::Vararg{Tuple, W}) where {W} = map(tuple, shares...)
 
 @inline _points(xs::Const) = _Points(xs.val)
 @inline _points(xs::Duplicated) = _Points(xs.val, (xs.dval,))
