@@ -86,21 +86,27 @@ end
 
 function Distributions.logpdf(d::ChainSize, x::Real)
     insupport(d, x) || return float(safe_partype(d))(-Inf)
-    n = Int(x)
-    return log(d.seeds / n) + _log_power_mass(d.law, n, n - d.seeds)
+    return _log_size_mass(d, Int(x), _offspring_masses(d, Int(x)))
 end
 Distributions.pdf(d::ChainSize, x::Real) = exp(logpdf(d, x))
 
-# The log probability that `n` draws of `law` add up to `total`. A law with no
-# named sum has the `n`-th power of its masses, which is what a `Binomial` count
-# of `n` certain draws gives.
-_log_power_mass(law, n, total) =
-    _log_power_mass(_summand_power(law, n), law, n, total)
-_log_power_mass(sum, law, n, total) = logpdf_ad_safe(sum, total)
-function _log_power_mass(::Nothing, law, n, total)
-    masses = _summand_masses(law, total)
-    return log(last(_lattice_pmf(Binomial(n, 1.0), masses, nothing)))
+# The log probability of the size `n`, from the probability that `n` draws of
+# the law add up to the rest.
+_log_size_mass(d, n, masses) =
+    log(d.seeds / n) + _log_power_mass(d.law, masses, n, n - d.seeds)
+_log_power_mass(law, ::Nothing, n, total) =
+    logpdf_ad_safe(_summand_power(law, n), total)
+# A law with no named sum has the `n`-th power of its masses, which is what a
+# `Binomial` count of `n` certain draws gives.
+function _log_power_mass(law, masses, n, total)
+    power = _lattice_pmf(Binomial(n, 1.0), masses[1:(total + 1)], nothing)
+    return log(last(power))
 end
+
+# The masses of such a law that sizes up to `n` need, or `nothing` for a law
+# with a named sum.
+_offspring_masses(d, n) = _summand_power(d.law, 1) === nothing ?
+    _summand_masses(d.law, n - d.seeds) : nothing
 
 Distributions.cdf(d::ChainSize, x::Real) = _replayed(_chain_cdf, d, x)
 function _chain_cdf(d, x)
@@ -125,8 +131,11 @@ end
 Distributions.logcdf(d::ChainSize, x::Real) = log(cdf(d, x))
 Distributions.logccdf(d::ChainSize, x::Real) = log(ccdf(d, x))
 
-_chain_sum(d, from, to) =
-    _lattice_sum(n -> pdf(d, n), from, _last_size(d, from, to))
+function _chain_sum(d, from, to)
+    last = _last_size(d, from, to)
+    masses = _offspring_masses(d, last)
+    return _lattice_sum(n -> exp(_log_size_mass(d, n, masses)), from, last)
+end
 
 # Where a sum of the masses from `from` to `to` can stop, or where it reaches
 # `level`. Past the most likely sizes the masses fall at least as fast as
@@ -137,9 +146,12 @@ _chain_sum(d, from, to) =
 @noinline function _last_size(d, from::Int, to, level = Inf)
     dp = _primal_law(d)
     peak = dp.seeds / abs(1 - _slope(dp.law, _extinction_root(dp.law)))
+    masses = _offspring_masses(dp, from)
     total, recent, n = 0.0, 0.0, from
     while n < to
-        p = Float64(pdf(dp, n))
+        masses === nothing || n == from ||
+            push!(masses, pdf(dp.law, n - dp.seeds))
+        p = Float64(exp(_log_size_mass(dp, n, masses)))
         total += p
         total >= level && break
         recent = max(p, 0.9 * recent)
