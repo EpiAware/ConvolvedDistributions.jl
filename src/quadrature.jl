@@ -617,9 +617,9 @@ end
 # one panel. The point masses of a law are terms of their own.
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
     # One pass of a loop whose length no compiler can see. Enzyme stores what a
-    # loop needs in reverse behind a pointer, where it would otherwise be part of
-    # the caller: several hundred numbers, which made a sum of a few densities
-    # too large to compile.
+    # loop needs in reverse behind a pointer. Otherwise it would be part of the
+    # caller: several hundred numbers, which made a sum of a few densities too
+    # large to compile.
     T = typeof(float(promote(z, tlo, thi)[1]))
     total = zero(_pair_float(C, R, T))
     for _ in 1:_ONE_PASS[]
