@@ -41,6 +41,18 @@ _past_support(p::_PairPoints{T}) where {T} = _PairPoints{T}(
     p.c, map(_ -> T(NaN), p.r), p.cpowers, (T(Inf), T(Inf)),
     p.cpeaks, (T(Inf), T(Inf))
 )
+# One evaluation gives both terms.
+_kernel(::_Shortfall, op, R::_TailLaw, t, r) =
+    _forward_rule(_Partial{false, _family(R)}(), r, _numbers(R)...)
+_kernel(::_Excess, op, R::_TailLaw, t, r) =
+    _forward_rule(_Partial{true, _family(R)}(), r, _numbers(R)...)
+struct _Partial{Upper, L} end
+function (::_Partial{Upper, L})(r, p::Vararg{Real, N}) where {Upper, L, N}
+    shared = _setup(L, p...)
+    primal(r) > 0 || return Upper ? first(shared) - r : zero(first(shared) - r)
+    _, F, M = _tails(L, (Upper, Upper), r, p, shared)
+    return Upper ? M - r * F : r * F - M
+end
 _kernel(::_Shortfall, op, R::_PastSupport, t, r) = r - R.mean
 _kernel(::_Excess, op, R::_PastSupport, t, r) = R.mean - r
 

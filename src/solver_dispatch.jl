@@ -559,7 +559,7 @@ function convolved_logpdf(
         x::Real, method::AnalyticalSolver
     )
     return _convolved_analytic_arm(
-        convolved_logpdf, logpdf_ad_safe, d, components,
+        convolved_logpdf, logpdf, d, components,
         x, method
     )
 end
@@ -1046,7 +1046,7 @@ function difference_logpdf(
         z::Real, method::AnalyticalSolver
     )
     return _difference_analytic_arm(
-        difference_logpdf, logpdf_ad_safe, d, components,
+        difference_logpdf, logpdf, d, components,
         z, method
     )
 end
@@ -1331,7 +1331,7 @@ function product_logpdf(
         z::Real, method::AnalyticalSolver
     )
     return _product_analytic_arm(
-        product_logpdf, logpdf_ad_safe, d, components, z,
+        product_logpdf, logpdf, d, components, z,
         method
     )
 end

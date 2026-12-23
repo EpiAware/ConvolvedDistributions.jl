@@ -46,6 +46,11 @@ function _tails(::Type{Gamma}, sides, t, (k, θ), (mean, log_g))
         S = _gamma_tail(true, promote(y, k)...)
         return (true, true), S, mean * (S + term)
     end
+    # Taking the term off loses digits near zero.
+    if primal(y) > 0.1 * primal(k + 1)
+        F = _gamma_tail(false, promote(y, k)...)
+        return (false, false), F, mean * (F - term)
+    end
     G = _gamma_tail(false, promote(y, k + 1)...)
     return (false, false), G + term, mean * G
 end
