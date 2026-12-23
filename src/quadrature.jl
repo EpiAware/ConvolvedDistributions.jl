@@ -599,8 +599,11 @@ struct _PairPoints{T}
     cpeaks::NTuple{2, T}
     rpeaks::NTuple{2, T}
 end
-@noinline _pair_points(C, R, ::Type{T}) where {T} =
-    _smooth_pair_points(_between_masses(C), _between_masses(R), T)
+@noinline function _pair_points(C, R, ::Type{T}) where {T}
+    # A count is summed over, so only what it is added to needs points.
+    c, r = last(_count_and_delay(C)), last(_count_and_delay(R))
+    return _smooth_pair_points(_between_masses(c), _between_masses(r), T)
+end
 function _smooth_pair_points(C, R, ::Type{T}) where {T}
     c, r = _mesh_points(C, T), _mesh_points(R, T)
     return _PairPoints{T}(
@@ -615,6 +618,14 @@ end
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
     (_mixes_masses(C) || _mixes_masses(R)) &&
         return _mixture_integral(q, op, quad, C, R, z, tlo, thi, points)
+    counts, delay = _count_and_delay(C)
+    counts === nothing || return _count_integral(
+        q, op, quad, Val(true), counts, delay, R, z, tlo, thi, points
+    )
+    counts, delay = _count_and_delay(R)
+    counts === nothing || return _count_integral(
+        q, op, quad, Val(false), counts, delay, C, z, tlo, thi, points
+    )
     isempty(_masses(C)) && isempty(_masses(R)) &&
         return _smooth_integral(q, op, quad, C, R, z, tlo, thi, points)
     D = _between_masses(C)
@@ -694,9 +705,12 @@ end
 
 _breaks_type(breaks) = eltype(breaks)
 _breaks_type(breaks::Tuple) = promote_type(map(typeof, breaks)...)
-# A sum has only corners, and `_kinks` ends a panel at each of them.
+# A sum has only corners, and `_kinks` ends a panel at each of them. One with a
+# count is taken a value of the count at a time instead, and a difference with
+# one has an end of the rest at each value, and may jump there.
 _jumps(d) = density_breaks(d)
-_jumps(::Union{Convolved, Difference}) = ()
+_jumps(::Convolved) = ()
+_jumps(d::Difference) = _mixed_slot(d) === nothing ? () : density_breaks(d)
 # A mixture with jumps is taken a part at a time.
 _jumps(::UnivariateMixture) = ()
 _in_pieces(d) = _has_peak(d) || !isempty(_jumps(d))
@@ -894,7 +908,12 @@ function _law_points(d, ::Type{Z}) where {Z}
     return _pair_points(C, R, T)
 end
 
-_law_side(d, z, points) = _side(first(_pair(d)), z, points.c, points.r)
+function _law_side(d, z, points)
+    op, C, R = _pair(d)
+    # The points of a part with a count are those of the delay in it.
+    (_adds_count(C) || _adds_count(R)) && return 0
+    return _side(op, z, points.c, points.r)
+end
 
 function _law_integral(q::_Quantity, d, z, points)
     op, C, R = _pair(d)

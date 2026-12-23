@@ -196,6 +196,8 @@ end
 # them. A sum of only such delays has masses inside its support too, which an
 # outer integral cannot see.
 function _check_masses(d, residual::Tuple)
+    # A count beside them is summed over, not integrated.
+    _mixed_slot(_residual_pair(d, residual)) === nothing || return nothing
     length(residual) > 1 && any(_hides_masses, _nested_parts(d, residual)) ||
         return nothing
     throw(

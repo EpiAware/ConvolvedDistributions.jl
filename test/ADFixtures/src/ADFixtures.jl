@@ -969,6 +969,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # the sum, since reverse-mode backends carry a `NaN` shape derivative
     # through such an evaluation even though its value is zero.
     _push!(
+        "Convolved Poisson+Gamma+LogNormal mixed fold",
+        (θ, xs) -> sum(xs) do x
+            d = convolved(Poisson(θ[1]), Gamma(θ[2], 1.0), LogNormal(θ[3], 0.5))
+            logpdf(d, x) + logccdf(d, x)
+        end,
+        [2.0, 1.5, 0.2], (Constant([1.3, 5.2]),)
+    )
+    _push!(
+        "Difference and Product of a Poisson+Exponential numerical",
+        (θ, xs) -> sum(xs) do x
+            both = convolved(Poisson(θ[1]), Exponential(θ[2]))
+            other = Gamma(θ[3], 0.4)
+            logpdf(difference(both, other), x) + logcdf(product(both, other), x)
+        end,
+        [2.0, 1.0, 3.0], (Constant([1.6, 3.3]),)
+    )
+    _push!(
         "Convolved Poisson+Gamma mixed fold",
         (θ, xs) -> sum(
             x -> logpdf(convolved(Poisson(θ[1]), Gamma(θ[2], 1.0)), x), xs

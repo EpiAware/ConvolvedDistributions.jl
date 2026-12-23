@@ -263,21 +263,33 @@ _joined(::AbstractVector{Tuple{}}) = ()
 _joined(breaks) = reduce(vcat, map(collect, breaks))
 
 # A combination has a corner where a jump of one part meets an end or a jump of
-# another. Without a jump in any part it lists none, though it may have corners
-# at the ends alone, which the quadrature finds for itself.
-_places(d) = (minimum(d), maximum(d), density_breaks(d)...)
+# another. One with a count has an end of the other part at each value of the
+# count. Without either it lists none, though it may have corners at the ends
+# alone, which the quadrature finds for itself.
+function _places(d)
+    _component_support(typeof(d)) === Discrete || return collect(
+        promote(minimum(d), maximum(d), density_breaks(d)...)
+    )
+    # The values the count can take, but for a mass too small to matter.
+    lo, hi = map(
+        p -> _window_quantile(d, p), (_CONVOLVED_TAIL, 1 - _CONVOLVED_TAIL)
+    )
+    first, last = _lattice_range(lo, hi)
+    return collect(Float64, first:last)
+end
 _meetings(op, xs, ys) =
     filter(isfinite ∘ primal, vec([op(x, y) for x in xs, y in ys]))
+_smooth_parts(d, parts) = _mixed_slot(d) === nothing &&
+    all(c -> isempty(density_breaks(c)), parts)
 function density_breaks(d::Convolved)
-    all(c -> isempty(density_breaks(c)), d.components) && return ()
-    return mapreduce(
-        _places, (xs, ys) -> _meetings(+, xs, ys), d.components
-    )
+    parts = _count_pair(d.components, d.method)
+    _smooth_parts(d, parts) && return ()
+    return mapreduce(_places, (xs, ys) -> _meetings(+, xs, ys), parts)
 end
 density_breaks(d::Difference) = _pair_breaks(-, d)
 density_breaks(d::Product) = _pair_breaks(*, d)
 density_breaks(d::Ratio) = _pair_breaks(/, d)
 function _pair_breaks(op, d)
-    isempty(density_breaks(d.x)) && isempty(density_breaks(d.y)) && return ()
+    _smooth_parts(d, (d.x, d.y)) && return ()
     return _meetings(op, _places(d.x), _places(d.y))
 end

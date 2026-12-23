@@ -233,6 +233,8 @@ function _convolved_analytic_arm(
     if reduced === nothing
         generic === convolved_quantile &&
             return generic(d, components, x, NumericSolver(method.solver))
+        _mixed_slot(d) === nothing ||
+            return generic(d, components, x, NumericSolver(method.solver))
         windowed = _windowed_sum(components, method)
         windowed === nothing || return generic(
             windowed, windowed.components, x, windowed.method
