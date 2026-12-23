@@ -177,8 +177,12 @@ function occurrence_probability(d::Union{Difference, Product, Ratio})
 end
 occurrence_probability(d::Distributions.AffineDistribution) =
     occurrence_probability(d.ρ)
-occurrence_probability(d::UnivariateMixture) =
-    sum(((c, p),) -> p * occurrence_probability(c), zip(components(d), probs(d)))
+# As one less what never occurs, which is exactly one where every part does.
+function occurrence_probability(d::UnivariateMixture)
+    return 1 - sum(zip(components(d), probs(d))) do (c, p)
+        p * (1 - occurrence_probability(c))
+    end
+end
 
 get_dist(d::Convolved) = collect(d.components)
 get_dist(d::Difference) = [d.x, d.y]
@@ -250,6 +254,7 @@ ConvolvedDistributions.density_breaks(Gamma(2.0, 1.5))
 """
 density_breaks(d) = ()
 density_breaks(d::Distributions.Truncated) = density_breaks(d.untruncated)
+density_breaks(d::Distributions.Censored) = density_breaks(d.uncensored)
 density_breaks(d::Distributions.AffineDistribution) =
     map(x -> d.μ + d.σ * x, density_breaks(d.ρ))
 density_breaks(d::UnivariateMixture) =

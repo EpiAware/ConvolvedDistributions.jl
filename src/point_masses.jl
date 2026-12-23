@@ -43,6 +43,7 @@ Base.maximum(d::_Between) = d.hi
 Distributions.insupport(d::_Between, x::Real) = d.lo <= x <= d.hi
 occurrence_probability(d::_Between) = _segment_mass(d.inner, d.lo, d.hi)
 _has_survival(::_Between) = true
+density_breaks(d::_Between) = density_breaks(d.inner)
 _has_shape(d::_Between) = _has_shape(d.inner)
 function Distributions.pdf(d::_Between, x::Real)
     f = pdf_ad_safe(d.inner, x)

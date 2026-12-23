@@ -632,7 +632,8 @@ function _smooth_integral(
     T = float(
         promote_type(
             map(typeof, (z, tlo, thi, r1, r2))...,
-            _breaks_type(density_breaks(C)), _breaks_type(density_breaks(R)), P
+            _breaks_type(density_breaks(C)),
+            _breaks_type(density_breaks(R)), P
         )
     )
     a, b = T(tlo), T(thi)

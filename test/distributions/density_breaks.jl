@@ -135,12 +135,23 @@ end
     g = GateLaw(2.0, 1.0, 3.0)
     @test density_breaks(Gamma(2.0, 1.0)) == ()
     @test density_breaks(truncated(g; upper = 2.5)) == (1.0, 3.0)
+    @test density_breaks(censored(g; upper = 2.0)) == (1.0, 3.0)
     @test density_breaks(2.0 * g + 1.0) == (3.0, 7.0)
 
     other = LogNormal(0.2, 0.5)
     mixture = MixtureModel([g, GateLaw(1.0, 0.5, 2.0)], [0.4, 0.6])
     @test density_breaks(mixture) == [1.0, 3.0, 0.5, 2.0]
     @test occurrence_probability(mixture) ≈ cdf(mixture, 50.0)
+    @test isone(
+        occurrence_probability(MixtureModel(fill(delay, 10), fill(0.1, 10)))
+    )
+    # Clamped at 2, with the rest of the mass there.
+    clamped = censored(g; upper = 2.0)
+    for z in (2.5, 5.0)
+        @test cdf(convolved(delay, clamped), z) ≈
+            over_gate(w -> cdf(delay, z - w), GateLaw(2.0, 1.0, 2.0)) +
+            ccdf(g, 2.0) * cdf(delay, z - 2) atol = 1.0e-12
+    end
     for z in (1.0, 2.2, 3.5, 6.0)
         @test cdf(convolved(delay, mixture), z) ≈
             0.4 * cdf(convolved(delay, g), z) +
@@ -159,7 +170,10 @@ end
 
     h = 1.0e-6
     v = [2.0, 1.0, 3.0]
-    for f in (pdf, cdf, logccdf), z in (1.7, 3.4, 6.0), first_part in (true, false)
+    cases = Iterators.product(
+        (pdf, cdf, logccdf), (1.7, 3.4, 6.0), (true, false)
+    )
+    for (f, z, first_part) in cases
         k = function (v)
             g, delay = GateLaw(v...), Gamma(2.0, 1.0)
             d = first_part ? convolved(g, delay) : convolved(delay, g)
