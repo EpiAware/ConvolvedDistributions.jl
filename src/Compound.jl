@@ -489,10 +489,9 @@ _summand_masses(summand, zmax::Int) = [pdf_ad_safe(summand, j) for j in 0:zmax]
 #   g_z = (1 - a f_0)^{-1} Σ_{j = 1}^{z} (a + b j / z) f_j g_{z - j}.
 # Exact for any summand support in the non-negative integers: only
 # `f_j`, `j <= z`, enter `g_z`. The element type is promoted from every
-# input once (`T`), and each `g_z` accumulator is seeded from its `j = 1`
-# term, so `Dual`s and tracked reals from the count parameters and the
-# summand masses all propagate. The lattice indices are primal `Int`s and
-# never reach the tape.
+# input once (`T`), so `Dual`s and tracked reals from the count parameters
+# and the summand masses all propagate. The lattice indices are primal
+# `Int`s and never reach the tape.
 #
 # `g_0` underflows for a large count, which would make every mass zero. The
 # recursion is linear, so it starts from one, and the scale is put back at the
@@ -504,15 +503,13 @@ function _lattice_pmf(count::_PanjerCount, f, d)
     log_scale = log_g0
     T = typeof((a + b) * f[1] * scale * exp(log_g0))
     large = sqrt(floatmax(typeof(float(primal(one(T))))))
+    jf = [(i - 1) * f[i] for i in eachindex(f)]
     g = Vector{T}(undef, zmax + 1)
     g[1] = one(T)
     for z in 1:zmax
-        bz = b / z
-        acc = (a + bz) * f[2] * g[z]
-        for j in 2:z
-            acc += (a + bz * j) * f[j + 1] * g[z + 1 - j]
-        end
-        g[z + 1] = acc * scale
+        sum_f = _lattice_dot(f, g, 2, z + 1)
+        sum_jf = _lattice_dot(jf, g, 2, z + 1)
+        g[z + 1] = (a * sum_f + b / z * sum_jf) * scale
         if primal(g[z + 1]) > large
             for i in 1:(z + 1)
                 g[i] /= large
@@ -567,18 +564,17 @@ function _lattice_pmf(count, f, d)
     return g
 end
 
-# The masses of the sum of two independent counts, on the lattice of both. Each
-# accumulator seeds from its first term, as in the recursion above.
-function _lattice_convolve(f, g)
-    out = Vector{typeof(f[1] * g[1])}(undef, length(f))
-    for z in eachindex(f)
-        acc = f[1] * g[z]
-        for j in 2:z
-            acc += f[j] * g[z + 1 - j]
-        end
-        out[z] = acc
+# The masses of the sum of two independent counts, on the lattice of both.
+_lattice_convolve(f, g) = [_lattice_dot(f, g, 1, i) for i in eachindex(f)]
+
+# `Σ_{i = first}^{last} f[i] g[last + 1 - i]`, seeded from its first term so that
+# it takes that term's type.
+function _lattice_dot(f, g, first, last)
+    acc = f[first] * g[last + 1 - first]
+    @inbounds @simd for i in (first + 1):last
+        acc += f[i] * g[last + 1 - i]
     end
-    return out
+    return acc
 end
 
 # How many count terms the direct mixture sums: exactly `zmax` when the
