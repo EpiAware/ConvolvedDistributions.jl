@@ -341,7 +341,7 @@ end
     # `_window_quantile(::Ratio, p)` is only reached when the Ratio is
     # the outer combination's trailing (integration) component: that is
     # the component whose infinite window ends get clamped via
-    # `_window_quantile` (see `_finite_window` in Convolved.jl). A
+    # `_window_quantile`. A
     # sign-crossing Ratio in that position has no cheap effective-support
     # bound and throws, naming its components.
     bad = convolved(
