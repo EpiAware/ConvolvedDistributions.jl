@@ -283,7 +283,11 @@ function _with_quantile_derivative(d, p, q)
 end
 
 # Where to search from: the components' own quantiles combined.
-_quantile_start(d, p) = _window_quantile(d, p)
+# None for a law whose own `quantile` is this search, which `_window_quantile`
+# would ask for.
+_quantile_start(d, p) = nothing
+_quantile_start(d::Union{Convolved, Difference, Product}, p) =
+    _window_quantile(d, p)
 function _quantile_start(d::Ratio, p)
     signed = minimum(d.x) < 0 || minimum(d.y) < 0
     return signed ? nothing : _window_quantile(d, p)
@@ -424,3 +428,10 @@ function quantile_initial_guess(d::Compound, p::Real)
     clamped = max(guess, float(minimum(d)))
     return [_discrete_guess(d, clamped)]
 end
+
+# A combination of delays has a `_window_quantile` from those of its parts, and
+# is not rebuilt for it.
+const _Combination = Union{Convolved, Difference, Product, Ratio, Compound}
+_rebuilt(comp) = _primal_law(comp)
+_rebuilt(d::_Combination) = d
+_level_quantile(d::_Combination, pd, p::Real) = _window_quantile(d, p)
