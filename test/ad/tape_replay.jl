@@ -43,6 +43,9 @@
         # The search for a quantile is run again.
         check(x -> quantile(law(x), x[3]), [0.3, 0.8, 0.2], [0.4, 0.6, 0.7])
     end
+    # A mixed law searches for its quantile too.
+    level(x) = quantile(mixed(m -> Normal(m, 1.0), gamma(x)), x[3])
+    check(level, [0.3, 0.8, 0.2], [0.4, 0.6, 0.7])
     # A batch, with a point on each side of every jump.
     batch(x) = sum(logpdf(convolved(masses, normal(x)), [0.4, 1.3, 8.0]))
     check(batch, [0.3, 0.8], [0.6, 0.5])

@@ -291,7 +291,8 @@ It is an integer where the laws of the family are counts.
 
 See also: [`Mixed`](@ref), [`cdf_bracket_quantile`](@ref)
 "
-function Distributions.quantile(d::Mixed, p::Real)
+Distributions.quantile(d::Mixed, p::Real) = _replayed(_mixed_quantile, d, p)
+function _mixed_quantile(d, p)
     _validate_quantile_p(p)
     p == 0 && return minimum(d)
     p == 1 && return maximum(d)
@@ -312,8 +313,9 @@ end
 
 # `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
 # the rate law at `s - 1`.
-pgf(d::Mixed, s::Real) = _mix(m -> pgf(m, s), d)
-pgf(d::_MixedPoisson, s::Real) = _mgf(d.law, s - 1)
+pgf(d::Mixed, s::Real) = _replayed(_mixed_pgf, d, s)
+_mixed_pgf(d, s) = _mix(m -> pgf(m, s), d)
+_mixed_pgf(d::_MixedPoisson, s) = _mgf(d.law, s - 1)
 
 function Base.rand(rng::AbstractRNG, d::Mixed)
     return rand(rng, d.family(rand(rng, d.law)))
