@@ -599,10 +599,11 @@ struct _PairPoints{T}
     cpeaks::NTuple{2, T}
     rpeaks::NTuple{2, T}
 end
-@noinline _pair_points(C, R, ::Type{T}) where {T} =
-    _smooth_pair_points(
-    _between_masses(_beside_count(C)), _between_masses(_beside_count(R)), T
-)
+@noinline function _pair_points(C, R, ::Type{T}) where {T}
+    # A count is summed over, so only what it is added to needs points.
+    c, r = last(_count_and_delay(C)), last(_count_and_delay(R))
+    return _smooth_pair_points(_between_masses(c), _between_masses(r), T)
+end
 function _smooth_pair_points(C, R, ::Type{T}) where {T}
     c, r = _mesh_points(C, T), _mesh_points(R, T)
     return _PairPoints{T}(
@@ -617,8 +618,14 @@ end
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
     (_mixes_masses(C) || _mixes_masses(R)) &&
         return _mixture_integral(q, op, quad, C, R, z, tlo, thi, points)
-    (_adds_count(C) || _adds_count(R)) &&
-        return _count_integral(q, op, quad, C, R, z, tlo, thi, points)
+    counts, delay = _count_and_delay(C)
+    counts === nothing || return _count_integral(
+        q, op, quad, Val(true), counts, delay, R, z, tlo, thi, points
+    )
+    counts, delay = _count_and_delay(R)
+    counts === nothing || return _count_integral(
+        q, op, quad, Val(false), counts, delay, C, z, tlo, thi, points
+    )
     isempty(_masses(C)) && isempty(_masses(R)) &&
         return _smooth_integral(q, op, quad, C, R, z, tlo, thi, points)
     D = _between_masses(C)

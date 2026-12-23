@@ -318,53 +318,51 @@ _ccdf_route(d::_DiscreteProduct, z) = _mixed_ccdf(Val(2), d, z)
 # the count. An integral over it is the average over the count of that over the
 # delay moved by its value, which has no such ends.
 
-_adds_count(d) = false
-_adds_count(d::Convolved) = _mixed_slot(d) !== nothing
-_beside_count(d) = d
-_beside_count(d::Convolved) =
-    _adds_count(d) ? last(_split_mixed(_mixed_slot(d), _fold_pair(d))) : d
+# The count, or `nothing`, and what it is added to.
+_count_and_delay(d) = nothing, d
+_count_and_delay(d::Convolved) = _count_and_delay(_mixed_slot(d), d)
+_count_and_delay(::Nothing, d) = nothing, d
+_count_and_delay(slot::Val, d) = _split_mixed(slot, _fold_pair(d))
+_adds_count(d) = first(_count_and_delay(d)) !== nothing
 
-# `points` are those of the delays before they are moved.
+# `of_c` says whether the count and its delay are the integration component, and
+# `other` is the law beside them. `points` are for the delay before it is moved.
 function _count_integral(
-        q, op, quad::F, C, R, z, tlo, thi, points
+        q, op, quad::F, of_c::Val, counts, delay, other, z, tlo, thi, points
     ) where {F}
-    counts = first(_count_and_delay(_adds_count(C) ? C : R))
     law = _primal_law(counts)
     middle = round(Int, _window_quantile(counts, 0.5))
     first_k, last_k = primal(minimum(counts)), primal(maximum(counts))
-    p, value = _count_term(q, op, quad, C, R, z, tlo, thi, points, middle)
-    total, largest = p * value, primal(value)
+    term(k) = _moved_integral(
+        q, op, quad, of_c, _moved(delay, k), other, z, tlo, thi,
+        _moved_points(points, k, of_c)
+    )
+    value = term(middle)
+    total, largest = pdf_ad_safe(counts, middle) * value, primal(value)
     # Out from the middle, each way until the counts left out cannot matter.
     for step in (1, -1)
         k = middle
         while !_is_rest_negligible(q, law, k, step, primal(total), largest)
             k += step
             first_k <= k <= last_k || break
-            p, value = _count_term(q, op, quad, C, R, z, tlo, thi, points, k)
-            total += p * value
+            value = term(k)
+            total += pdf_ad_safe(counts, k) * value
             largest = max(largest, primal(value))
         end
     end
     return total
 end
-_count_and_delay(d) = _split_mixed(_mixed_slot(d), _fold_pair(d))
-
-function _count_term(q, op, quad::F, C, R, z, tlo, thi, points, k) where {F}
-    if _adds_count(C)
-        counts, delay = _count_and_delay(C)
-        c = _moved(delay, k)
-        lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
-        own = _moved_points(points, k, true)
-        return pdf_ad_safe(counts, k),
-            _pair_integral(q, op, quad, c, R, z, lo, hi, own)
-    end
-    counts, delay = _count_and_delay(R)
-    own = _moved_points(points, k, false)
-    return pdf_ad_safe(counts, k),
-        _pair_integral(q, op, quad, C, _moved(delay, k), z, tlo, thi, own)
+function _moved_integral(
+        q, op, quad::F, ::Val{true}, moved, R, z, tlo, thi, points
+    ) where {F}
+    lo, hi = _max2(tlo, minimum(moved)), _min2(thi, maximum(moved))
+    return _pair_integral(q, op, quad, moved, R, z, lo, hi, points)
 end
+_moved_integral(
+    q, op, quad::F, ::Val{false}, moved, C, z, tlo, thi, points
+) where {F} = _pair_integral(q, op, quad, C, moved, z, tlo, thi, points)
 _moved(d, k) = Distributions.AffineDistribution(float(k), 1.0, d)
-function _moved_points(p::_PairPoints{T}, k, of_c::Bool) where {T}
+function _moved_points(p::_PairPoints{T}, k, ::Val{of_c}) where {T, of_c}
     c = of_c ? map(x -> x + T(k), p.c) : p.c
     r = of_c ? p.r : map(x -> x + T(k), p.r)
     return _PairPoints{T}(c, r, p.cpowers, p.rpowers, p.cpeaks, p.rpeaks)

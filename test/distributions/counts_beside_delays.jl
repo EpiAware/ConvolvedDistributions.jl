@@ -46,7 +46,8 @@ end
     @test pdf(d, 6.2) ≈ average(k -> pdf(rest, 6.2 - k), counts) rtol = 1.0e-12
 
     # Delays that all have point masses are fine beside a count.
-    l, k = censored(LogNormal(); upper = 3.0), censored(LogNormal(); upper = 2.0)
+    l = censored(LogNormal(); upper = 3.0)
+    k = censored(LogNormal(); upper = 2.0)
     @test cdf(convolved(count, l, k), 5.3) ≈
         average(i -> cdf(convolved(l, k), 5.3 - i), count) rtol = 1.0e-12
 end
@@ -70,7 +71,8 @@ end
         for f in (pdf, cdf), z in (0.7, 1.6, 6.3)
             moved(k) = delay + float(k)
             @test f(product(both, other), z) ≈
-                average(k -> f(product(moved(k), other), z), count) rtol = 1.0e-9
+                average(k -> f(product(moved(k), other), z), count) rtol =
+                1.0e-9
             @test f(ratio(both, other), z) ≈
                 average(k -> f(ratio(moved(k), other), z), count) rtol = 1.0e-9
             @test f(ratio(other, both), z) ≈

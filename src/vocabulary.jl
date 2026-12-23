@@ -261,7 +261,7 @@ density_breaks(d::UnivariateMixture) =
     reduce(vcat, map(c -> collect(density_breaks(c)), components(d)))
 
 # A combination has a corner where a jump of one part meets an end or a jump of
-# another, and one with a count has an end of the other part at each value of the
+# another. One with a count has an end of the other part at each value of the
 # count. Without either it lists none, though it may have corners at the ends
 # alone, which the quadrature finds for itself.
 function _places(d)

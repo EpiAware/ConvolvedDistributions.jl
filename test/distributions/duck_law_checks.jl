@@ -81,6 +81,8 @@ end
     # Two integer-lattice ducks still take the exact lattice fold.
     @test cdf(convolved(dp, dp), 4) ≈
         cdf(convolved(Poisson(3.0), Poisson(3.0)), 4) rtol = 1.0e-10
-    # A genuine `Poisson` beside a duck-typed continuous law stays refused.
-    @test_throws ArgumentError convolved(dp, Poisson(3.0), g)
+    # Beside a genuine count the two add up to one.
+    @test pdf(convolved(dp, Poisson(3.0), g), 5.5) ≈
+        pdf(convolved(Poisson(6.0), g), 5.5)
+    @test_throws ArgumentError convolved(dp, g, LogNormal())
 end
