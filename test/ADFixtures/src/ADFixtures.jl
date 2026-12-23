@@ -819,6 +819,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0], (Constant(obs_discrete),)
     )
     _push!(
+        "Convolved truncated Poisson+NegativeBinomial lattice",
+        (θ, ks) -> sum(ks) do k
+            d = convolved(
+                truncated(Poisson(2.0); lower = 1),
+                NegativeBinomial(θ[1], θ[2])
+            )
+            logpdf(d, k + 1) + cdf(d, k + 1)
+        end,
+        [2.0, 0.4], (Constant(obs_discrete),)
+    )
+    _push!(
         "Product Poisson*Poisson lattice",
         (θ, ks) -> sum(
             k -> logpdf(product(Poisson(θ[1]), Poisson(θ[2])), k), ks
