@@ -273,7 +273,7 @@ end
     @test evaluation_path(dmix) === :numeric
     @test is_exact(dmix) && !has_closed_form(dmix)
     @test pdf(dmix, 2.0) ===
-        ConvolvedDistributions._compound_mixture_pdf(dmix, 2.0)
+        ConvolvedDistributions._pdf_route(dmix, 2.0)
     @test is_exact(
         compound(Poisson(2.0), Bernoulli(0.3); method = NumericSolver())
     )

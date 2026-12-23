@@ -992,6 +992,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [3.0, 2.0, 1.0], (Constant(obs),)
     )
+    _push!(
+        "Compound Poisson∘Gamma survival",
+        (θ, zs) -> sum(
+            z -> logccdf(compound(Poisson(θ[1]), Gamma(θ[2], θ[3])), z), zs
+        ),
+        [3.0, 2.0, 1.0], (Constant([5.0, 12.0]),)
+    )
+    _push!(
+        "Point masses+Weibull survival in a far tail",
+        (θ, zs) -> sum(zs) do z
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[1], 1 - θ[1]])
+            logccdf(convolved(atoms, Weibull(θ[2], θ[3])), z)
+        end,
+        [0.4, 1.5, 2.0], (Constant([3.0, 40.0]),)
+    )
     # The thinning closed form: the gradient flows through `Poisson(λ q)`.
     _push!(
         "Compound Poisson∘Bernoulli thinning analytical",
