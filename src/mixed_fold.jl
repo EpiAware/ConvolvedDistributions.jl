@@ -142,7 +142,8 @@ function _search_range(q::_Quantity, d, slot::Val, z)
     end
     # A density can be higher than at the points seen.
     margin = q isa _Density ? 1.0e-3 : 1.0
-    negligible = margin * eps() * seen.largest / max(seen.height, floatmin())
+    cut = margin * _FOLD_CUT * seen.largest
+    negligible = cut / max(seen.height, floatmin())
     # A law whose tail barely falls would otherwise run on without end.
     reach = 10 * (t1 - t0 + 1)
     last = Int(min(top, seen.hi + reach))
@@ -185,7 +186,7 @@ end
         return t0, t1, t0, t1
     zp = Float64(primal(z))
     below, above = _limits(q, d, slot)
-    negligible = eps() * largest
+    negligible = _FOLD_CUT * largest
     function unsettled(k, limit)
         c = _fold_argument(d, slot, C, zp, k)
         return !_is_settled(q, d, slot, C, c, k, limit, negligible)
@@ -244,6 +245,9 @@ function _far_positions(d, slot, z, C)
     )
 end
 const _FOLD_BULK = 1.0e-4
+
+# The share of the largest term that what is left out may come to.
+const _FOLD_CUT = 1.0e-11
 
 # The largest term seen so far and its lattice point, the largest value of `C`,
 # and the range of lattice points looked at.
@@ -439,5 +443,5 @@ end
     beyond = step > 0 ? _count_above(law, k) : cdf(law, k - 1)
     bound = q isa _Density ? 1.0e3 * Float64(primal(largest)) : 1.0
     iszero(bound) && return iszero(beyond)
-    return beyond * bound <= max(eps() * Float64(primal(total)), floatmin())
+    return beyond * bound <= max(_FOLD_CUT * Float64(primal(total)), floatmin())
 end
