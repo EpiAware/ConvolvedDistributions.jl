@@ -287,9 +287,9 @@ function Distributions.quantile(d::Mixed, p::Real)
     return _numeric_quantile(d, p)
 end
 
-# The family is a function, whose own parameters cannot be stripped.
+# The family is a function, whose own parameters cannot be made primal.
 function EpiAwareADTools.primal_distribution(d::Mixed{F, D, S}) where {F, D, S}
-    law = _primal_law(d.law)
+    law = primal_distribution(d.law)
     return Mixed{F, typeof(law), S}(d.family, law)
 end
 

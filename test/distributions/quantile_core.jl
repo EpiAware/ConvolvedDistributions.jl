@@ -132,3 +132,29 @@ end
         @test quantile(d, p) ≈ quantile(part, p)
     end
 end
+
+@testitem "a law of the user's own has a quantile in a sum" begin
+    using Distributions
+    using ForwardDiff: derivative
+
+    # Only what a component must have, so nothing to rebuild it from.
+    struct PlainDelay end
+    const same = Gamma(2.0, 3.0)
+    Distributions.pdf(::PlainDelay, x::Real) = pdf(same, x)
+    Distributions.logpdf(::PlainDelay, x::Real) = logpdf(same, x)
+    Distributions.cdf(::PlainDelay, x::Real) = cdf(same, x)
+    Base.minimum(::PlainDelay) = 0.0
+    Base.maximum(::PlainDelay) = Inf
+
+    for law in (
+                part -> convolved(part, Normal(0.0, 1.0)),
+                part -> difference(part, Normal(0.0, 1.0)),
+                part -> product(part, Gamma(2.0, 1.0)),
+                part -> mixed(Poisson, part),
+            ), p in (0.05, 0.5, 0.95)
+        @test quantile(law(PlainDelay()), p) ≈ quantile(law(same), p)
+    end
+    by_scale(part) = s -> quantile(convolved(part, Normal(0.0, s)), 0.5)
+    @test derivative(by_scale(PlainDelay()), 1.0) ≈
+        derivative(by_scale(same), 1.0)
+end
