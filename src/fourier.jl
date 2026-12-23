@@ -56,13 +56,13 @@ function _supports_fourier(d::Difference)
         _supports_fourier(d.x) &&
         _supports_fourier(d.y)
 end
-_supports_fourier(d) = _has_finite_variance(d)
+_supports_fourier(d) = _has_finite_variance(d) && !_has_masses(d)
 
 function _check_fourier_support(d)
     _supports_fourier(d) || throw(
         ArgumentError(
             "FourierSolver requires a continuous additive tree with finite " *
-                "component variances, got $(typeof(d))"
+                "component variances and no point masses, got $(typeof(d))"
         )
     )
     return nothing

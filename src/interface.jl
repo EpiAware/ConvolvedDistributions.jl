@@ -523,6 +523,7 @@ end
 # which a reverse pass would otherwise have to reconcile.
 function _check_atoms_visible(d::AbstractConvolvedDistribution)
     residual = _residual_components(d)
+    _check_masses(d, residual)
     _quadrature_over_atoms(d, residual) || return nothing
     atoms = Tuple(nameof(typeof(c)) for c in residual if _is_discrete_leaf(c))
     throw(
