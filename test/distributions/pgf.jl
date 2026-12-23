@@ -1,140 +1,62 @@
-@testitem "pgf identities: pgf(d, 1) == 1, pgf(d, 0) == pdf(d, 0)" begin
+@testitem "the generating function of each family" begin
     using ConvolvedDistributions: pgf
     using Distributions
 
+    # A sum over the masses, for the families with a closed form and for one
+    # without. Those with a closed form can also take the sum.
+    generic = Tuple{DiscreteUnivariateDistribution, Real}
+    summed(d, s) = invoke(pgf, generic, d, s)
     for d in (
-            Poisson(2.0), Bernoulli(0.3), Binomial(5, 0.3),
-            Geometric(0.4), NegativeBinomial(3, 0.2),
+            Poisson(2.0), Bernoulli(0.3), Binomial(5, 0.3), Geometric(0.4),
+            NegativeBinomial(3, 0.2), DiscreteUniform(0, 5),
         )
         @test pgf(d, 1) ≈ 1
         @test pgf(d, 0) ≈ pdf(d, 0)
+        for s in (-0.5, 0.5, 0.7)
+            exact = sum(k -> s^k * pdf(d, k), 0:300)
+            @test pgf(d, s) ≈ exact
+            @test summed(d, s) ≈ exact atol = 1.0e-9
+        end
     end
 end
 
-@testitem "pgf closed forms match the known generating functions" begin
+@testitem "the generating function has a domain" begin
     using ConvolvedDistributions: pgf
     using Distributions
 
-    s = 0.5
-    @test pgf(Poisson(2.0), s) ≈ exp(2.0 * (s - 1))
-    @test pgf(Bernoulli(0.3), s) ≈ 1 - 0.3 + 0.3 * s
-    @test pgf(Binomial(5, 0.3), s) ≈ (1 - 0.3 + 0.3 * s)^5
-    @test pgf(Geometric(0.4), s) ≈ 0.4 / (1 - (1 - 0.4) * s)
-    @test pgf(NegativeBinomial(3, 0.2), s) ≈ (0.2 / (1 - (1 - 0.2) * s))^3
-end
+    # The series for these stops converging at `1 / (1 - p)`.
+    for (d, p) in ((Geometric(0.4), 0.4), (NegativeBinomial(3.0, 0.2), 0.2))
+        bound = 1 / (1 - p)
+        @test_throws DomainError pgf(d, bound)
+        @test_throws DomainError pgf(d, -bound)
+        @test isfinite(pgf(d, bound - 1.0e-6))
+    end
 
-@testitem "pgf domain guard for Geometric/NegativeBinomial" begin
-    using ConvolvedDistributions: pgf
-    using Distributions
-
-    p = 0.4
-    bound = 1 / (1 - p)
-    @test_throws DomainError pgf(Geometric(p), bound)
-    @test_throws DomainError pgf(Geometric(p), -bound)
-    @test isfinite(pgf(Geometric(p), bound - 1.0e-6))
-
-    r, pn = 3.0, 0.2
-    boundn = 1 / (1 - pn)
-    @test_throws DomainError pgf(NegativeBinomial(r, pn), boundn)
-end
-
-@testitem "_pgf_ratio_domain_guard directly, both branches" begin
-    # Geometric/NegativeBinomial's closed forms both delegate the
-    # |s| < 1/(1-p) check to this shared helper (rather than repeating
-    # the guard); test it directly, not only through the two closed
-    # forms that call it, so the guard's own contract (both the success
-    # return and the throw) is pinned independent of either family.
-    using ConvolvedDistributions: _pgf_ratio_domain_guard
-
-    p = 0.4
-    bound = 1 / (1 - p)
-    @test _pgf_ratio_domain_guard(:Geometric, p, bound - 1.0e-6) === nothing
-    @test_throws DomainError _pgf_ratio_domain_guard(:Geometric, p, bound)
-    @test_throws DomainError _pgf_ratio_domain_guard(:Geometric, p, -bound)
-end
-
-@testitem "pgf fallback matches a hand-derived finite sum" begin
-    using ConvolvedDistributions: pgf
-    using Distributions
-
-    d = DiscreteUniform(0, 5)
-    s = 0.7
-    expected = sum(k -> s^k * pdf(d, k), 0:5)
-    @test pgf(d, s) ≈ expected
-    @test pgf(d, 1) ≈ 1
-    @test pgf(d, 0) ≈ pdf(d, 0)
-end
-
-@testitem "pgf fallback agrees with a closed form when forced via invoke" begin
-    using ConvolvedDistributions: pgf
-    using Distributions
-
-    d = Poisson(2.0)
-    s = 0.5
-    fallback_value = invoke(
-        pgf, Tuple{DiscreteUnivariateDistribution, Real}, d, s
-    )
-    @test fallback_value ≈ pgf(d, s) atol = 1.0e-10
-end
-
-@testitem "pgf fallback errors" begin
-    using ConvolvedDistributions: pgf
-    using Distributions
-
-    # Unbounded below: no starting point for the sum.
+    # The sum has to start somewhere, and its tail has to be bounded, within
+    # the number of terms it may take.
+    generic = Tuple{DiscreteUnivariateDistribution, Real}
+    summed(d, s) = invoke(pgf, generic, d, s)
     @test_throws ArgumentError pgf(Skellam(2.0, 3.0), 0.5)
-
-    # Unbounded above, |s| > 1, no closed form registered: the tail
-    # cannot be bounded.
-    @test_throws DomainError invoke(
-        pgf, Tuple{DiscreteUnivariateDistribution, Real}, Poisson(2.0), 1.5
-    )
-
-    # Pathologically slow mass convergence: the truncation cannot bound
-    # the tail within the term budget, so it raises rather than
-    # returning a partial sum.
-    @test_throws ErrorException invoke(
-        pgf, Tuple{DiscreteUnivariateDistribution, Real},
-        Geometric(1.0e-8), 1.0
-    )
-end
-
-@testitem "pgf on a continuous distribution has no method" begin
-    using ConvolvedDistributions: pgf
-    using Distributions
-
+    @test_throws DomainError summed(Poisson(2.0), 1.5)
+    @test_throws ErrorException summed(Geometric(1.0e-8), 1.0)
     @test_throws MethodError pgf(Normal(0.0, 1.0), 0.5)
 end
 
-@testitem "pgf of a Convolved of discrete components is the product" begin
+@testitem "the generating function of a sum is a product" begin
     using ConvolvedDistributions: pgf
     using Distributions
 
-    d = convolved(Poisson(2.0), Poisson(3.0))
-    s = 0.4
-    @test pgf(d, s) ≈ pgf(Poisson(2.0), s) * pgf(Poisson(3.0), s)
-    @test pgf(d, s) ≈ pgf(Poisson(5.0), s)
-
-    # Recurses through nesting.
-    nested = convolved(convolved(Poisson(2.0), Poisson(1.0)), Poisson(3.0))
-    @test pgf(nested, s) ≈ pgf(Poisson(6.0), s)
-end
-
-@testitem "pgf of a Convolved with a continuous component errors" begin
-    using ConvolvedDistributions: pgf
-    using Distributions
-
-    d = convolved(Poisson(2.0), Normal(0.0, 1.0))
-    err = try
-        pgf(d, 0.5)
-    catch e
-        e
+    one_, two, three = Poisson(1.0), Poisson(2.0), Poisson(3.0)
+    for (d, law) in (
+            (convolved(two, three), Poisson(5.0)),
+            (convolved(convolved(two, one_), three), Poisson(6.0)),
+        )
+        @test pgf(d, 0.4) ≈ pgf(law, 0.4)
     end
-    @test err isa ArgumentError
-    @test occursin("Normal", err.msg)
+    @test_throws "Normal" pgf(convolved(two, Normal(0.0, 1.0)), 0.5)
 end
 
-@testitem "pgf dual-number propagation through a closed form and the fallback" begin
+@testitem "the generating function differentiates" begin
     using ConvolvedDistributions: pgf
     using Distributions
     using ForwardDiff
