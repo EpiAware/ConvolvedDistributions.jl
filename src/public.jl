@@ -89,29 +89,23 @@ public convolve_pair, difference_pair, product_pair, ratio_pair,
 # Distributions.jl itself).
 public pgf
 
-# Shared numeric quantile (inverse-CDF) inversion: the stub lives
-# in the core package so the name is public and documented from here,
-# but the method itself is added by the ConvolvedDistributionsOptimizationExt
-# extension. Other EpiAware packages needing the same numeric inversion
-# (e.g. CensoredDistributions) reuse this instead of their own copy.
-# `quantile_initial_guess` is the paired hook for the Nelder-Mead
-# starting point: default methods live with each type in the core
-# package, so a downstream package can override the guess without
-# forking the solve itself.
-public quantile_by_optimisation, quantile_initial_guess
-
-# Quantile of a duck-typed component by bracketing and bisecting its `cdf`.
+# Quantile of any law with a `cdf`, by bracketing and bisecting it.
 public cdf_bracket_quantile
 
 # Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
-# `get_dist_recursive`), the quantity observed of it (`observed_distribution`)
-# and the probability its event ever occurs (`occurrence_probability`). Wrapper
-# packages add methods for their own types.
+# `get_dist_recursive`), the quantity observed of it (`observed_distribution`),
+# the probability its event ever occurs (`occurrence_probability`) and whether
+# its log density carries a weight (`has_weight`). Wrapper packages add methods
+# for their own types.
 public get_dist, get_dist_recursive, observed_distribution,
-    occurrence_probability
+    occurrence_probability, has_weight
 
 # The AD-safe CDF/PDF-family hooks live in EpiAwareADTools.jl, under the
 # names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,
 # `logccdf_ad_safe`, `pdf_ad_safe`, plus the tape-strip pair `primal` /
 # `primal_distribution`). Wrapper packages extend those names by depending
 # on EpiAwareADTools directly; they are deliberately not re-exported here.
+
+# The Nelder-Mead inversion and its starting point. The method is in the
+# Optimization extension.
+public quantile_by_optimisation, quantile_initial_guess
