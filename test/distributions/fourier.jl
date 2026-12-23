@@ -149,10 +149,12 @@ end
     d_duck = convolved(
         DuckFourierUniform(0.0, 1.0), Normal(0.0, 1.0), Exponential(1.0)
     )
-    d_ref = convolved(Uniform(0.0, 1.0), Normal(0.0, 1.0), Exponential(1.0))
-    for x in (-1.0, 0.5, 1.5, 3.0)
-        @test pdf(d_duck, x) ≈ pdf(d_ref, x) atol = 1.0e-4
-        @test cdf(d_duck, x) ≈ cdf(d_ref, x) atol = 1.0e-4
+    parts = (Uniform(0.0, 1.0), Normal(0.0, 1.0), Exponential(1.0))
+    d_ref = convolved(parts...)
+    d_uniform = convolved(parts...; method = FourierSolver())
+    for d in (d_duck, d_uniform), x in (-1.0, 0.5, 1.5, 3.0)
+        @test pdf(d, x) ≈ pdf(d_ref, x) atol = 1.0e-4
+        @test cdf(d, x) ≈ cdf(d_ref, x) atol = 1.0e-4
     end
 
     # Post-collapse 2-leaf tree must NOT auto-route to FourierSolver
