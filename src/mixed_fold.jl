@@ -133,7 +133,10 @@ end
 # The whole range the supports leave, where it is short enough to need no search
 # for the terms that count.
 const _FEW_TERMS = 32
-function _few_terms(q::_Density, d, slot, C, z, bottom, top)
+function _few_terms(
+        ::_Density, d::Union{Convolved, Difference, Product}, slot, C, z,
+        bottom, top
+    )
     ends = _fold_position(d, slot, z, Float64(primal(minimum(C)))),
         _fold_position(d, slot, z, Float64(primal(maximum(C))))
     return _short_range(max(bottom, minimum(ends)), min(top, maximum(ends)))
