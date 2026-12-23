@@ -519,7 +519,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5, 0.0], (Constant(cdf_obs),)
     )
     _push!(
-        "Convolved tilted_window_cdf Weibull series",
+        "Convolved tilted_window_cdf Weibull",
         (θ, xs) -> sum(
             x -> tilted_window_cdf(
                 Weibull(θ[1], θ[2]), 0.0, 2.0, θ[3], x
@@ -529,7 +529,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.5, 2.0, 0.25], (Constant(cdf_obs),)
     )
     _push!(
-        "Convolved tilted_window_ccdf Weibull series",
+        "Convolved tilted_window_ccdf Weibull",
         (θ, xs) -> sum(
             x -> tilted_window_ccdf(
                 Weibull(θ[1], θ[2]), 0.0, 2.0, θ[3], x
@@ -539,7 +539,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.5, 2.0, -0.3], (Constant(cdf_obs),)
     )
     _push!(
-        "Convolved tilted_window_cdf LogNormal series",
+        "Convolved tilted_window_cdf LogNormal",
         (θ, xs) -> sum(
             x -> tilted_window_cdf(
                 LogNormal(θ[1], θ[2]), 0.0, 2.0, θ[3], x
@@ -549,7 +549,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.5, 0.6, -0.3], (Constant(cdf_obs),)
     )
     _push!(
-        "Convolved tilted_window_pdf LogNormal series",
+        "Convolved tilted_window_pdf LogNormal",
         (θ, xs) -> sum(
             x -> tilted_window_pdf(
                 LogNormal(θ[1], θ[2]), 0.0, 2.0, θ[3], x
@@ -559,7 +559,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.5, 0.6, 0.25], (Constant(cdf_obs),)
     )
     _push!(
-        "Convolved tilted_window_ccdf LogLogistic series",
+        "Convolved tilted_window_ccdf LogLogistic",
         (θ, xs) -> sum(
             x -> tilted_window_ccdf(
                 LogLogistic(θ[1], θ[2]), 0.0, 2.0, θ[3], x
@@ -569,7 +569,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0, 0.25], (Constant(cdf_obs),)
     )
     _push!(
-        "Convolved tilted_window_pdf LogLogistic series",
+        "Convolved tilted_window_pdf LogLogistic",
         (θ, xs) -> sum(
             x -> tilted_window_pdf(
                 LogLogistic(θ[1], θ[2]), 0.0, 2.0, θ[3], x
@@ -577,6 +577,31 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             xs
         ),
         [2.0, 3.0, -0.3], (Constant(cdf_obs),)
+    )
+    # The window of the first point starts exactly at the shift of the delay.
+    _push!(
+        "Convolved shifted Gamma+Uniform ccdf at the shift",
+        (θ, xs) -> sum(
+            x -> ccdf(
+                convolved(
+                    θ[1] + Gamma(θ[2], 1.0), Uniform(θ[3], θ[3] + θ[4])
+                ), x
+            ),
+            xs
+        ),
+        [0.5, 2.0, 0.5, 1.0], (Constant([2.0, 3.0]),)
+    )
+    # The second point is the end of the window exactly.
+    _push!(
+        "Convolved tilted_window_ccdf quadrature window end",
+        (θ, xs) -> sum(
+            x -> tilted_window_ccdf(
+                Gamma(θ[1], θ[2]), 0.0, θ[4], θ[3], x;
+                method = NumericSolver()
+            ),
+            xs
+        ),
+        [2.1, 1.3, -0.5, 2.0], (Constant([0.5, 2.0, 4.5]),)
     )
     si_obs = [1.5, 4.0, 7.5]
     _push!(
