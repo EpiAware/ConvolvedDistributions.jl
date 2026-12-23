@@ -664,8 +664,8 @@ function _smooth_integral(
     )
     _in_pieces(C) || _in_pieces(R) || return result +
         _window_integral(q, op, quad, C, R, z, lo, hi, ends, points)
-    # One piece between each two peaks or breaks, with live ends, as the integral
-    # changes when a jump moves.
+    # One piece between each two peaks or breaks. Its ends are live, as the
+    # integral changes when a jump moves.
     at_c, at_r = _peaks_or_ends(C), _peaks_or_ends(R)
     from = lo
     while primal(from) < primal(hi)
