@@ -43,6 +43,7 @@ Base.maximum(d::_Between) = d.hi
 Distributions.insupport(d::_Between, x::Real) = d.lo <= x <= d.hi
 occurrence_probability(d::_Between) = _segment_mass(d.inner, d.lo, d.hi)
 _has_survival(::_Between) = true
+density_breaks(d::_Between) = density_breaks(d.inner)
 _has_shape(d::_Between) = _has_shape(d.inner)
 function Distributions.pdf(d::_Between, x::Real)
     f = pdf_ad_safe(d.inner, x)
@@ -111,7 +112,8 @@ _hides_masses(d::Distributions.Truncated) = _has_masses(d.untruncated)
 # with point masses is taken a part at a time.
 _has_masses(d::UnivariateMixture) = any(_has_masses, components(d))
 _mixes_masses(d) = false
-_mixes_masses(d::UnivariateMixture) = _has_masses(d)
+_mixes_masses(d::UnivariateMixture) =
+    any(c -> _has_masses(c) || !isempty(density_breaks(c)), components(d))
 # Only for where the bulk of the mixture is.
 function _between_masses(d::UnivariateMixture)
     _has_masses(d) || return d
@@ -126,17 +128,20 @@ _none_below(d::UnivariateMixture, x) = _has_masses(d) ?
     primal(x) < primal(minimum(d)) : primal(x) <= primal(minimum(d))
 
 function _mixture_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
+    total = zero(_pair_float(C, R, typeof(float(z))))
     if _mixes_masses(C)
-        return sum(zip(components(C), probs(C))) do (c, p)
+        for (c, p) in zip(components(C), probs(C))
             lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
             own = _part_points(c, points, true)
-            p * _pair_integral(q, op, quad, c, R, z, lo, hi, own)
+            total += p * _pair_integral(q, op, quad, c, R, z, lo, hi, own)
         end
+        return total
     end
-    return sum(zip(components(R), probs(R))) do (r, p)
+    for (r, p) in zip(components(R), probs(R))
         own = _part_points(r, points, false)
-        p * _pair_integral(q, op, quad, C, r, z, tlo, thi, own)
+        total += p * _pair_integral(q, op, quad, C, r, z, tlo, thi, own)
     end
+    return total
 end
 # The points of a pair with a part in place of `C` or of `R`.
 @noinline function _part_points(part, p::_PairPoints{P}, of_c::Bool) where {P}
@@ -191,6 +196,8 @@ end
 # them. A sum of only such delays has masses inside its support too, which an
 # outer integral cannot see.
 function _check_masses(d, residual::Tuple)
+    # A count beside them is summed over, not integrated.
+    _mixed_slot(_residual_pair(d, residual)) === nothing || return nothing
     length(residual) > 1 && any(_hides_masses, _nested_parts(d, residual)) ||
         return nothing
     throw(

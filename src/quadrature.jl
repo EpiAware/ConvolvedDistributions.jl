@@ -141,11 +141,21 @@ function _combined(::_Quotient, c, c_opposite, r::T) where {T}
 end
 
 # The outermost levels hold too little mass to need panels, except those of the
-# end that a tail comes from. Past them all, every level can matter.
-function _drop_tails(x::_MeshPoints{T}, side::Int) where {T}
+# end that a tail comes from. Past them all, every level can matter. They are
+# also kept by a jump inside the support, as a panel that crosses one misplaces
+# the mass of the levels it skips.
+function _drop_tails(x::_MeshPoints{T}, side::Int, ends) where {T}
     n = length(x)
-    keep(i) = (i > 2 || side < 0) && (i < n - 1 || side > 0)
+    low = side < 0 || _starts_inside(x, ends[1])
+    high = side > 0 || _starts_inside(reverse(x), ends[2])
+    keep(i) = (i > 2 || low) && (i < n - 1 || high)
     return ntuple(i -> keep(i) ? x[i] : T(NaN), Val(length(_MESH_LEVELS)))
+end
+# Whether the quantiles close in on a point that is not the end of the support:
+# there is no mass before it, and the density jumps there.
+function _starts_inside(x, support_end)
+    near, far = abs(x[2] - x[1]), abs(x[3] - x[2])
+    return 20 * near < far && abs(x[1] - support_end) > far
 end
 # The end of `C` that a tail of the combination comes from.
 _side_of_c(::Union{_Sum, _Scaled}, side) = side
@@ -173,7 +183,7 @@ _part_powers(comp, ::_MeshPoints{T}) where {T} =
     _end_powers(comp, _mesh_points(comp, T))
 function _end_powers(d::Convolved, points)
     powers = map(c -> _part_powers(c, points), d.components)
-    return sum(first, powers), sum(last, powers)
+    return _over_parts(+, first, powers), _over_parts(+, last, powers)
 end
 function _end_powers(d::Difference, points)
     x, y = _part_powers(d.x, points), _part_powers(d.y, points)
@@ -249,8 +259,8 @@ function _peaks(d::Difference)
     return minimum(d.x) - minimum(d.y), maximum(d.x) - maximum(d.y)
 end
 _peaks(d::Convolved) =
-    sum(first ∘ _peaks_or_ends, d.components),
-    sum(last ∘ _peaks_or_ends, d.components)
+    _over_parts(+, first ∘ _peaks_or_ends, d.components),
+    _over_parts(+, last ∘ _peaks_or_ends, d.components)
 _peaks_or_ends(d) = _has_peak(d) ? _peaks(d) : (minimum(d), maximum(d))
 
 _peak_powers(d, points) = map(_ -> oftype(points[1], Inf), (1, 2))
@@ -292,8 +302,8 @@ _kinks(d::UnivariateMixture) = _edge_points(d)
 _kinks(d::Difference) =
     Float64[primal(p) for p in _peaks(d) if isfinite(primal(p))]
 function _edge_points(c)
-    ends = (Float64(primal(minimum(c))), Float64(primal(maximum(c))))
-    return Float64[e for e in ends if isfinite(e)]
+    points = (minimum(c), maximum(c), density_breaks(c)...)
+    return Float64[primal(p) for p in points if isfinite(primal(p))]
 end
 
 # ---------------------------------------------------------------------------
@@ -478,8 +488,8 @@ end
     tail = _side(op, z, cpts, rpts)
     bulk = tail == 0
     far = _side(op, z, cpts, rpts, _OUTERMOST) != 0
-    cmesh = far ? cpts : _drop_tails(cpts, _side_of_c(op, tail))
-    rmesh = far ? rpts : _drop_tails(rpts, tail)
+    cmesh = far ? cpts : _drop_tails(cpts, _side_of_c(op, tail), cends)
+    rmesh = far ? rpts : _drop_tails(rpts, tail, rends)
     up = _increasing(op, z)
     to_t(r) = _inverse(op, z, r)
     to_r(t) = _partner(op, z, t)
@@ -589,8 +599,11 @@ struct _PairPoints{T}
     cpeaks::NTuple{2, T}
     rpeaks::NTuple{2, T}
 end
-@noinline _pair_points(C, R, ::Type{T}) where {T} =
-    _smooth_pair_points(_between_masses(C), _between_masses(R), T)
+@noinline function _pair_points(C, R, ::Type{T}) where {T}
+    # A count is summed over, so only what it is added to needs points.
+    c, r = last(_count_and_delay(C)), last(_count_and_delay(R))
+    return _smooth_pair_points(_between_masses(c), _between_masses(r), T)
+end
 function _smooth_pair_points(C, R, ::Type{T}) where {T}
     c, r = _mesh_points(C, T), _mesh_points(R, T)
     return _PairPoints{T}(
@@ -605,6 +618,14 @@ end
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
     (_mixes_masses(C) || _mixes_masses(R)) &&
         return _mixture_integral(q, op, quad, C, R, z, tlo, thi, points)
+    counts, delay = _count_and_delay(C)
+    counts === nothing || return _count_integral(
+        q, op, quad, Val(true), counts, delay, R, z, tlo, thi, points
+    )
+    counts, delay = _count_and_delay(R)
+    counts === nothing || return _count_integral(
+        q, op, quad, Val(false), counts, delay, C, z, tlo, thi, points
+    )
     isempty(_masses(C)) && isempty(_masses(R)) &&
         return _smooth_integral(q, op, quad, C, R, z, tlo, thi, points)
     D = _between_masses(C)
@@ -619,7 +640,12 @@ function _smooth_integral(
         q::Q, op::O, quad::F, C, R, z, tlo, thi, points::_PairPoints{P}
     ) where {Q <: _Quantity, O <: _PairOp, F, P}
     r1, r2 = minimum(R), maximum(R)
-    T = float(promote_type(map(typeof, (z, tlo, thi, r1, r2))..., P))
+    T = float(
+        promote_type(
+            map(typeof, (z, tlo, thi, r1, r2))...,
+            _breaks_type(_jumps(C)), _breaks_type(_jumps(R)), P
+        )
+    )
     a, b = T(tlo), T(thi)
     up = _increasing(op, primal(z))
     t1, t2 = _ordered((T(_inverse(op, z, r1)), T(_inverse(op, z, r2))), up)
@@ -646,24 +672,27 @@ function _smooth_integral(
         (T(minimum(C)), T(maximum(C))), (T(r1), T(r2)),
         points.cpowers, points.rpowers
     )
-    _has_peak(C) || _has_peak(R) || return result +
+    _in_pieces(C) || _in_pieces(R) || return result +
         _window_integral(q, op, quad, C, R, z, lo, hi, ends, points)
-    # One piece between each two peaks.
+    # One piece between each two peaks or breaks. Its ends are live, as the
+    # integral changes when a jump moves.
     at_c, at_r = _peaks_or_ends(C), _peaks_or_ends(R)
     from = lo
     while primal(from) < primal(hi)
         to = hi
+        for t in _jumps(C)
+            to = _nearest_after(from, T(t), to)
+        end
+        for r in _jumps(R)
+            to = _nearest_after(from, T(_inverse(op, z, r)), to)
+        end
         for i in 1:2
             isfinite(points.cpeaks[i]) || continue
-            t = T(at_c[i])
-            primal(from) < primal(t) < primal(to) || continue
-            to = t
+            to = _nearest_after(from, T(at_c[i]), to)
         end
         for i in 1:2
             isfinite(points.rpeaks[i]) || continue
-            t = T(_inverse(op, z, at_r[i]))
-            primal(from) < primal(t) < primal(to) || continue
-            to = t
+            to = _nearest_after(from, T(_inverse(op, z, at_r[i])), to)
         end
         piece = _piece_ends(op, z, ends, at_c, at_r, points, from, to, up)
         result += _window_integral(
@@ -673,6 +702,19 @@ function _smooth_integral(
     end
     return result
 end
+
+_breaks_type(breaks) = eltype(breaks)
+_breaks_type(breaks::Tuple) = promote_type(map(typeof, breaks)...)
+# A sum has only corners, and `_kinks` ends a panel at each of them. One with a
+# count is taken a value of the count at a time instead, and a difference with
+# one has an end of the rest at each value, and may jump there.
+_jumps(d) = density_breaks(d)
+_jumps(::Convolved) = ()
+_jumps(d::Difference) = _mixed_slot(d) === nothing ? () : density_breaks(d)
+# A mixture with jumps is taken a part at a time.
+_jumps(::UnivariateMixture) = ()
+_in_pieces(d) = _has_peak(d) || !isempty(_jumps(d))
+_nearest_after(from, t, to) = primal(from) < primal(t) < primal(to) ? t : to
 
 # The ends of a window: where the rough ends of `C` and `R` are, live, each as a
 # value of its own component, and their powers.
@@ -866,7 +908,12 @@ function _law_points(d, ::Type{Z}) where {Z}
     return _pair_points(C, R, T)
 end
 
-_law_side(d, z, points) = _side(first(_pair(d)), z, points.c, points.r)
+function _law_side(d, z, points)
+    op, C, R = _pair(d)
+    # The points of a part with a count are those of the delay in it.
+    (_adds_count(C) || _adds_count(R)) && return 0
+    return _side(op, z, points.c, points.r)
+end
 
 function _law_integral(q::_Quantity, d, z, points)
     op, C, R = _pair(d)

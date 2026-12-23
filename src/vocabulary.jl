@@ -171,9 +171,17 @@ observed_distribution(d) = d
 # The combination types unwrap to their components: one `Distribution` per
 # component for `Convolved` (any number), and the `X`/`Y` pair for the rest.
 occurrence_probability(d::Convolved) =
-    prod(occurrence_probability, d.components)
+    _over_parts(*, occurrence_probability, d.components)
 function occurrence_probability(d::Union{Difference, Product, Ratio})
     return occurrence_probability(d.x) * occurrence_probability(d.y)
+end
+occurrence_probability(d::Distributions.AffineDistribution) =
+    occurrence_probability(d.ρ)
+# As one less what never occurs, which is exactly one where every part does.
+function occurrence_probability(d::UnivariateMixture)
+    return 1 - sum(zip(components(d), probs(d))) do (c, p)
+        p * (1 - occurrence_probability(c))
+    end
 end
 
 get_dist(d::Convolved) = collect(d.components)
@@ -216,4 +224,72 @@ end
 # summand's occurrence probability `q`.
 function occurrence_probability(d::Compound)
     return pgf(d.count, occurrence_probability(d.summand))
+end
+
+@doc raw"""
+    density_breaks(d)
+
+The points inside the support of `d` where its density jumps or has a corner.
+
+A sum, difference, product or ratio ends a panel of its quadrature at each of
+them, as a panel that crosses a jump loses accuracy.
+A package whose distribution has such points, such as a delay with a hazard that
+changes at given times, adds a method that returns them as a tuple or a vector.
+The fallback returns none.
+The ends of the support are known already and need not be listed.
+
+# Arguments
+- `d`: a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.density_breaks(Gamma(2.0, 1.5))
+
+# output
+
+()
+```
+"""
+density_breaks(d) = ()
+density_breaks(d::Distributions.Truncated) = density_breaks(d.untruncated)
+density_breaks(d::Distributions.Censored) = density_breaks(d.uncensored)
+density_breaks(d::Distributions.AffineDistribution) =
+    map(x -> d.μ + d.σ * x, density_breaks(d.ρ))
+density_breaks(d::UnivariateMixture) =
+    _joined(map(density_breaks, components(d)))
+_joined(::AbstractVector{Tuple{}}) = ()
+_joined(breaks) = reduce(vcat, map(collect, breaks))
+
+# A combination has a corner where a jump of one part meets an end or a jump of
+# another. One with a count has an end of the other part at each value of the
+# count. Without either it lists none, though it may have corners at the ends
+# alone, which the quadrature finds for itself.
+function _places(d)
+    _component_support(typeof(d)) === Discrete || return collect(
+        promote(minimum(d), maximum(d), density_breaks(d)...)
+    )
+    # The values the count can take, but for a mass too small to matter.
+    lo, hi = map(
+        p -> _window_quantile(d, p), (_CONVOLVED_TAIL, 1 - _CONVOLVED_TAIL)
+    )
+    first, last = _lattice_range(lo, hi)
+    return collect(Float64, first:last)
+end
+_meetings(op, xs, ys) =
+    filter(isfinite ∘ primal, vec([op(x, y) for x in xs, y in ys]))
+_smooth_parts(d, parts) = _mixed_slot(d) === nothing &&
+    all(c -> isempty(density_breaks(c)), parts)
+function density_breaks(d::Convolved)
+    parts = _count_pair(d.components, d.method)
+    _smooth_parts(d, parts) && return ()
+    return mapreduce(_places, (xs, ys) -> _meetings(+, xs, ys), parts)
+end
+density_breaks(d::Difference) = _pair_breaks(-, d)
+density_breaks(d::Product) = _pair_breaks(*, d)
+density_breaks(d::Ratio) = _pair_breaks(/, d)
+function _pair_breaks(op, d)
+    _smooth_parts(d, (d.x, d.y)) && return ()
+    return _meetings(op, _places(d.x), _places(d.y))
 end

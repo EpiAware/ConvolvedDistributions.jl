@@ -13,13 +13,14 @@
 # supplies `c` and, where it differs from the default, what it reads there.
 #
 # A sum or a difference of counts is the same fold, with `C` a count too. A sum
-# of several counts takes the last as `D` and the sum of the rest as `C`.
+# of several counts takes the last as `D` and the sum of the rest as `C`. With
+# other components beside them, `D` is the sum of the counts.
 # A product of counts has shorter sums of its own for the density and the CDF
 # (Product.jl), and uses this one for the survival.
 
 const _DiscreteLaw = Union{_DiscreteConvolved, _DiscreteDifference}
 
-_fold_pair(d::Convolved) = d.components
+_fold_pair(d::Convolved) = _count_pair(d.components, d.method)
 _fold_pair(d::_DiscreteConvolved) = (
     _rest_distribution(Base.front(d.components), d.method), last(d.components),
 )
@@ -28,6 +29,22 @@ _fold_pair(d::Union{Difference, Product}) = (d.x, d.y)
 function _mixed_slot(d::Union{Convolved, Difference, Product})
     return _mixed_slot(_fold_pair(d))
 end
+# Several components as the sum of the counts and the sum of the rest, or as
+# they are where they are all of one kind.
+_count_pair(c::Tuple{Any, Any}, method) = c
+function _count_pair(c::Tuple, method)
+    counts, rest = _split_counts(c...)
+    (isempty(counts) || isempty(rest)) && return c
+    return _rest_distribution(counts, method), _rest_distribution(rest, method)
+end
+_residual_pair(d::Convolved, residual::Tuple) = _count_pair(residual, d.method)
+_split_counts() = (), ()
+function _split_counts(c, others...)
+    counts, rest = _split_counts(others...)
+    _component_support(typeof(c)) === Discrete && return (c, counts...), rest
+    return counts, (c, rest...)
+end
+
 _mixed_slot(d::_DiscreteConvolved) = _count_slot(d.components)
 _mixed_slot(::_DiscreteDifference) = Val(2)
 _count_slot(::Tuple{Any}) = nothing
@@ -292,3 +309,70 @@ _survives(::Val, d) = isone(occurrence_probability(d))
 
 _survives(d::_DiscreteProduct) = _survives(Val(2), d)
 _ccdf_route(d::_DiscreteProduct, z) = _mixed_ccdf(Val(2), d, z)
+
+# ---------------------------------------------------------------------------
+# A count plus a delay beside another law
+# ---------------------------------------------------------------------------
+#
+# The density of a count plus a delay has an end of the delay at every value of
+# the count. An integral over it is the average over the count of that over the
+# delay moved by its value, which has no such ends.
+
+# The count, or `nothing`, and what it is added to.
+_count_and_delay(d) = nothing, d
+_count_and_delay(d::Convolved) = _count_and_delay(_mixed_slot(d), d)
+_count_and_delay(::Nothing, d) = nothing, d
+_count_and_delay(slot::Val, d) = _split_mixed(slot, _fold_pair(d))
+_adds_count(d) = first(_count_and_delay(d)) !== nothing
+
+# `of_c` says whether the count and its delay are the integration component, and
+# `other` is the law beside them. `points` are for the delay before it is moved.
+function _count_integral(
+        q, op, quad::F, of_c::Val, counts, delay, other, z, tlo, thi, points
+    ) where {F}
+    middle = round(Int, _window_quantile(counts, 0.5))
+    term(k) = _moved_integral(
+        q, op, quad, of_c, _moved(delay, k), other, z, tlo, thi,
+        _moved_points(points, k, of_c)
+    )
+    value = term(middle)
+    total, largest = pdf_ad_safe(counts, middle) * value, value
+    # Out from the middle, each way until the counts left out cannot matter.
+    for step in (1, -1)
+        k = middle
+        while !_is_rest_done(q, counts, k, step, total, largest)
+            k += step
+            value = term(k)
+            total += pdf_ad_safe(counts, k) * value
+            primal(value) > primal(largest) && (largest = value)
+        end
+    end
+    return total
+end
+function _moved_integral(
+        q, op, quad::F, ::Val{true}, moved, R, z, tlo, thi, points
+    ) where {F}
+    lo, hi = _max2(tlo, minimum(moved)), _min2(thi, maximum(moved))
+    return _pair_integral(q, op, quad, moved, R, z, lo, hi, points)
+end
+_moved_integral(
+    q, op, quad::F, ::Val{false}, moved, C, z, tlo, thi, points
+) where {F} = _pair_integral(q, op, quad, C, moved, z, tlo, thi, points)
+_moved(d, k) = Distributions.AffineDistribution(float(k), 1.0, d)
+function _moved_points(p::_PairPoints{T}, k, ::Val{of_c}) where {T, of_c}
+    c = of_c ? map(x -> x + T(k), p.c) : p.c
+    r = of_c ? p.r : map(x -> x + T(k), p.r)
+    return _PairPoints{T}(c, r, p.cpowers, p.rpowers, p.cpeaks, p.rpeaks)
+end
+
+# Whether the counts past `k` are over or can no longer change the sum. A
+# probability is at most one, and a density is not taken to be far above the
+# largest seen.
+@noinline function _is_rest_done(q, counts, k, step, total, largest)
+    law = _primal_law(counts)
+    k == (step > 0 ? maximum(law) : minimum(law)) && return true
+    beyond = step > 0 ? _count_above(law, k) : cdf(law, k - 1)
+    bound = q isa _Density ? 1.0e3 * Float64(primal(largest)) : 1.0
+    iszero(bound) && return iszero(beyond)
+    return beyond * bound <= max(eps() * Float64(primal(total)), floatmin())
+end

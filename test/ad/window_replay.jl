@@ -24,3 +24,30 @@
         end
     end
 end
+
+# The pieces of the integral move with the jumps, so a tape holds while each
+# jump stays on the side of the point where it was recorded.
+@testitem "A compiled tape follows a jump in a density" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ADFixtures: _GatedExponential
+    using ConvolvedDistributions, Distributions
+    import ForwardDiff, ReverseDiff
+
+    for f in (pdf, cdf), gate_first in (true, false)
+        function g(θ)
+            gated = _GatedExponential(θ[1], θ[2], θ[3])
+            delay = Exponential(θ[4])
+            d = gate_first ? convolved(gated, delay) : convolved(delay, gated)
+            return f(d, 3.4)
+        end
+        recorded = [2.0, 1.0, 3.0, 1.3]
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(g, recorded))
+        gradient = similar(recorded)
+        for θ in (recorded, [2.0, 1.3, 2.2, 1.3], [1.5, 0.3, 3.3, 2.0])
+            ReverseDiff.gradient!(gradient, tape, θ)
+            @test gradient ≈ ForwardDiff.gradient(g, θ) rtol = 1.0e-8
+            @test ReverseDiff.value(tape.tape.output) ≈ g(θ) rtol = 1.0e-10
+        end
+    end
+end

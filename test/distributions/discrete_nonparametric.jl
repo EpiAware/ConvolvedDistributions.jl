@@ -168,14 +168,12 @@ end
     )
     @test pdf(outer, 1.3) ≈ pdf(d3, 1.3)
 
-    # An inner combination with no closed form offers none to the outer
-    # pair, so `evaluation_path` recurses honestly, and the atoms guard
-    # refuses the quadrature that would follow. The flat form folds the
-    # atoms into a continuous component and integrates the rest.
+    # Nested or flat, the atoms go into a continuous component and the rest is
+    # integrated.
     numeric = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-    @test_throws ArgumentError convolved(numeric, thirds)
     flat = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4), thirds)
     @test evaluation_path(flat) === :numeric
+    @test pdf(convolved(numeric, thirds), 3.0) ≈ pdf(flat, 3.0)
     s, p = support(thirds), probs(thirds)
     @test pdf(flat, 3.0) ≈
         sum(p[i] * pdf(numeric, 3.0 - s[i]) for i in 1:4) rtol = 1.0e-4
@@ -400,10 +398,7 @@ end
     # returning a density of zero.
     @test_throws ArgumentError convolved(a3, a3; method = NumericSolver())
 
-    # Three components: an integer-lattice count next to two continuous
-    # components the mixed fold cannot take, unless the continuous pair
-    # first collapses to one.
-    @test_throws ArgumentError convolved(Poisson(1.0), g, Gamma(2.0, 2.0))
+    # A count next to two continuous components that collapse to one.
     ok = convolved(Poisson(1.0), g, Gamma(3.0, 1.0))
     @test pdf(ok, 2.0) ≈ pdf(convolved(Poisson(1.0), Gamma(5.0, 1.0)), 2.0)
 

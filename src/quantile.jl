@@ -394,7 +394,7 @@ _discrete_guess(::UnivariateDistribution, guess::Real) = guess
 
 function quantile_initial_guess(d::Convolved, p::Real)
     _validate_quantile_p(p)
-    return [sum(c -> float(quantile(c, p)), d.components)]
+    return [_over_parts(+, c -> float(quantile(c, p)), d.components)]
 end
 
 function quantile_initial_guess(d::Difference, p::Real)
