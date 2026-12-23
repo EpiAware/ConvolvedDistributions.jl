@@ -1243,7 +1243,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # One summand to a scenario, as the objective infers a concrete type only
     # with four law combinations or fewer.
     for (name, summand) in (
-            ("Poisson", θ -> Poisson(θ[3])), ("Geometric", θ -> Geometric(θ[2])),
+            ("Poisson", θ -> Poisson(θ[3])),
+            ("Geometric", θ -> Geometric(θ[2])),
         )
         _push!(
             "Compound Poisson/NegativeBinomial/Geometric∘$name batch of counts",
