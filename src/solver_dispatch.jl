@@ -145,6 +145,9 @@ function convolve_power(d::NegativeBinomial, k::Integer)
     return NegativeBinomial(k * r, p)
 end
 
+convolve_power(d::Geometric, k::Integer) = NegativeBinomial(k, succprob(d))
+convolve_power(d::Bernoulli, k::Integer) = Binomial(k, succprob(d))
+
 # ---------------------------------------------------------------------------
 # Pairwise analytic collapse: the n-component fold
 # ---------------------------------------------------------------------------

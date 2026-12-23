@@ -279,6 +279,8 @@ function _count_law(d::_GammaPoisson)
     r, θ = params(d.law)
     return NegativeBinomial(r, inv(1 + θ); check_args = false)
 end
+convolve_power(d::_GammaPoisson, k::Integer) =
+    convolve_power(_count_law(d), k)
 Distributions.pdf(d::_GammaPoisson, x::Real) = exp(logpdf(d, x))
 Distributions.logpdf(d::_GammaPoisson, x::Real) =
     logpdf_ad_safe(_count_law(d), x)
