@@ -330,24 +330,21 @@ _adds_count(d) = first(_count_and_delay(d)) !== nothing
 function _count_integral(
         q, op, quad::F, of_c::Val, counts, delay, other, z, tlo, thi, points
     ) where {F}
-    law = _primal_law(counts)
     middle = round(Int, _window_quantile(counts, 0.5))
-    first_k, last_k = primal(minimum(counts)), primal(maximum(counts))
     term(k) = _moved_integral(
         q, op, quad, of_c, _moved(delay, k), other, z, tlo, thi,
         _moved_points(points, k, of_c)
     )
     value = term(middle)
-    total, largest = pdf_ad_safe(counts, middle) * value, primal(value)
+    total, largest = pdf_ad_safe(counts, middle) * value, value
     # Out from the middle, each way until the counts left out cannot matter.
     for step in (1, -1)
         k = middle
-        while !_is_rest_negligible(q, law, k, step, primal(total), largest)
+        while !_is_rest_done(q, counts, k, step, total, largest)
             k += step
-            first_k <= k <= last_k || break
             value = term(k)
             total += pdf_ad_safe(counts, k) * value
-            largest = max(largest, primal(value))
+            primal(value) > primal(largest) && (largest = value)
         end
     end
     return total
@@ -368,11 +365,14 @@ function _moved_points(p::_PairPoints{T}, k, ::Val{of_c}) where {T, of_c}
     return _PairPoints{T}(c, r, p.cpowers, p.rpowers, p.cpeaks, p.rpeaks)
 end
 
-# Whether the counts past `k` can no longer change the sum. A probability is at
-# most one, and a density is not taken to be far above the largest seen.
-function _is_rest_negligible(q, law, k, step, total, largest)
+# Whether the counts past `k` are over or can no longer change the sum. A
+# probability is at most one, and a density is not taken to be far above the
+# largest seen.
+@noinline function _is_rest_done(q, counts, k, step, total, largest)
+    law = _primal_law(counts)
+    k == (step > 0 ? maximum(law) : minimum(law)) && return true
     beyond = step > 0 ? _count_above(law, k) : cdf(law, k - 1)
-    bound = q isa _Density ? 1.0e3 * largest : 1.0
+    bound = q isa _Density ? 1.0e3 * Float64(primal(largest)) : 1.0
     iszero(bound) && return iszero(beyond)
-    return beyond * bound <= max(eps() * total, floatmin())
+    return beyond * bound <= max(eps() * Float64(primal(total)), floatmin())
 end
