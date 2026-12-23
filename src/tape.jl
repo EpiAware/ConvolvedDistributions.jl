@@ -27,7 +27,9 @@ _parts(d::Compound) = (d.count, d.summand)
 # needs a `map_params` method for that; without one its calls are recorded step
 # by step.
 _rebuilds(d::_Combination) = all(_rebuilds, _parts(d))
-_rebuilds(d::Mixed) = _rebuilds(d.law)
+# Nothing reaches a parameter that the family of a mixed law has captured.
+_rebuilds(d::Mixed{F}) where {F} =
+    (F <: Type || Base.issingletontype(F)) && _rebuilds(d.law)
 _rebuilds(d::Distributions.Truncated) = _rebuilds(d.untruncated)
 _rebuilds(d::Distributions.Censored) = _rebuilds(d.uncensored)
 _rebuilds(d::Distributions.AffineDistribution) = _rebuilds(d.ρ)
