@@ -1395,7 +1395,7 @@ end
 # probabilities are `-Inf` that deep in a tail (traded away for shape
 # differentiability), and a two-point average of the density is used there,
 # where nothing cancels.
-function _uniform_window_pdf(component, window::Uniform, x::Real)
+function _uniform_window_pdf(component, x::Real, window::Uniform)
     a, b = minimum(window), maximum(window)
     w = b - a
     hi, lo = x - a, x - b
@@ -1417,7 +1417,7 @@ function convolved_pdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_pdf(_with_masses(component), window, x)
+    return _uniform_window_pdf(_with_masses(component), x, window)
 end
 
 # Mirrored component order. `component` ranges over every
@@ -1437,7 +1437,7 @@ function convolved_pdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_pdf(component, window, x)
+    return _uniform_window_pdf(component, x, window)
 end
 
 # Vector-`x` forms, mirrored and tie-broken as the scalar methods
@@ -1449,7 +1449,7 @@ function convolved_pdf(
     )
     component, window = components
     delay = _with_masses(component)
-    return map(xi -> _uniform_window_pdf(delay, window, xi), x)
+    return _at_each(_uniform_window_pdf, delay, x, window)
 end
 
 function convolved_pdf(
@@ -1465,12 +1465,12 @@ function convolved_pdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    return map(xi -> _uniform_window_pdf(component, window, xi), x)
+    return _at_each(_uniform_window_pdf, component, x, window)
 end
 
 # Where the log mass is `-Inf` deep in a tail the density itself has the
 # fallback.
-function _uniform_window_logpdf(component, window::Uniform, x::Real)
+function _uniform_window_logpdf(component, x::Real, window::Uniform)
     a, b = minimum(window), maximum(window)
     hi, lo = x - a, x - b
     S = _quad_eltype(component, float(hi))
@@ -1478,7 +1478,7 @@ function _uniform_window_logpdf(component, window::Uniform, x::Real)
         return convert(S, isnan(x) ? NaN : -Inf)
     result = _log_mass(component, lo, hi) - log(b - a)
     isfinite(result) && return result
-    p = _uniform_window_pdf(component, window, x)
+    p = _uniform_window_pdf(component, x, window)
     return p <= 0 ? oftype(float(p), -Inf) : log(p)
 end
 
@@ -1488,7 +1488,7 @@ function convolved_logpdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_logpdf(_with_masses(component), window, x)
+    return _uniform_window_logpdf(_with_masses(component), x, window)
 end
 
 # Mirrored component order, with the same `(Uniform, Uniform)`
@@ -1506,7 +1506,7 @@ function convolved_logpdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_logpdf(component, window, x)
+    return _uniform_window_logpdf(component, x, window)
 end
 
 # Vector-`x` forms, mirrored and tie-broken as the scalar methods
@@ -1518,7 +1518,7 @@ function convolved_logpdf(
     )
     component, window = components
     delay = _with_masses(component)
-    return map(xi -> _uniform_window_logpdf(delay, window, xi), x)
+    return _at_each(_uniform_window_logpdf, delay, x, window)
 end
 
 function convolved_logpdf(
@@ -1534,5 +1534,5 @@ function convolved_logpdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    return map(xi -> _uniform_window_logpdf(component, window, xi), x)
+    return _at_each(_uniform_window_logpdf, component, x, window)
 end

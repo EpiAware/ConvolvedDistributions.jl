@@ -28,7 +28,7 @@ using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
-    quantile, truncated, censored
+    quantile, truncated, censored, MixtureModel
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -615,6 +615,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), xs
         ),
         [0.1, 0.9, 0.6, 2.2], (Constant(mass_obs),)
+    )
+    _push!(
+        "Convolved mixture of censored(LogNormal)+Gamma cdf",
+        (θ, xs) -> sum(
+            cdf(
+                convolved(
+                    MixtureModel(
+                        [
+                            censored(LogNormal(θ[1], 0.9); lower = θ[2]),
+                            censored(LogNormal(θ[3], 0.5); lower = θ[2]),
+                        ], [0.4, 0.6]
+                    ), Gamma(2.0, 1.5)
+                ), xs
+            )
+        ),
+        [0.1, 0.6, 1.2], (Constant(mass_obs),)
     )
     # The first two points are inside the first window.
     for (name, make, θ0) in (

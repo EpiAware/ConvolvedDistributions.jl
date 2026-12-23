@@ -142,6 +142,7 @@ end
 function _with_window(x, y, window, method)
     _component_support(typeof(x)) === Continuous &&
         _component_support(typeof(y)) === Continuous || return nothing
+    (_mixes_masses(x) || _mixes_masses(y)) && return nothing
     components = x isa _WINDOW_FAMILIES ? (x, y, window) :
         y isa _WINDOW_FAMILIES ? (y, x, window) : return nothing
     components[2] isa ContinuousUnivariateDistribution || return nothing

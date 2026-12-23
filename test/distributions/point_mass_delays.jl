@@ -147,7 +147,51 @@ end
     @test_throws "point masses" convolved(l, k, l)
     @test_throws "point masses" convolved(convolved(l, k), g)
     @test_throws "point masses" difference(product(l, k), g)
-    @test_throws "point masses" convolved(MixtureModel([l, k]), g)
+    @test_throws "point masses" convolved(MixtureModel([l, k]), l, k)
     fourier = convolved(l, g; method = FourierSolver())
     @test_throws "point masses" cdf(fourier, 3.0)
+end
+
+@testitem "mixtures that hold point masses" begin
+    using Distributions
+    using ForwardDiff
+
+    g, k = Gamma(2.0, 1.0), Gamma(5.0, 1.0)
+    # A mass at the bottom, at the top and in the middle of the support.
+    mixtures = (
+        MixtureModel([censored(g; lower = 1), k], [0.5, 0.5]),
+        MixtureModel([censored(k; upper = 6.0), Uniform(0.0, 3.0)], [0.4, 0.6]),
+        MixtureModel([censored(g; lower = 1.0, upper = 3.0), k], [0.5, 0.5]),
+        MixtureModel([censored(g; lower = 1.0), censored(k; lower = 1.0)]),
+    )
+    window, other = Uniform(0.0, 1.0), Gamma(3.0, 1.0)
+    combine = (
+        c -> convolved(c, window), c -> convolved(window, c),
+        c -> convolved(c, window; method = NumericSolver()),
+        c -> convolved(c, other), c -> difference(c, other),
+        c -> difference(other, c), c -> product(c, other),
+        c -> ratio(other, c), c -> convolved(c, other, window),
+        c -> convolved(c, censored(other; lower = 0.5)),
+    )
+    for m in mixtures, op in combine, f in (cdf, ccdf, pdf), x in (0.8, 1.5, 6.5)
+        parts = sum(zip(components(m), probs(m))) do (c, p)
+            p * f(op(c), x)
+        end
+        @test f(op(m), x) ≈ parts rtol = 1.0e-9 atol = 1.0e-14
+    end
+    @test cdf(convolved(window, mixtures[1]), 1.5) ≈ 0.0914430021 atol = 1.0e-9
+
+    law(v) = MixtureModel(
+        [censored(LogNormal(v[1], 0.8); lower = v[2]), LogNormal(1.5, 0.5)],
+        [v[3], 1 - v[3]]
+    )
+    v, h = [0.2, 0.9, 0.4], 1.0e-5
+    for op in combine[[1, 4, 6]], f in (cdf, logpdf)
+        s(v) = f(op(law(v)), 2.3)
+        fd = map(1:3) do i
+            e = h .* (1:3 .== i)
+            (s(v .+ e) - s(v .- e)) / 2h
+        end
+        @test ForwardDiff.gradient(s, v) ≈ fd rtol = 1.0e-6 atol = 1.0e-8
+    end
 end

@@ -286,6 +286,9 @@ function _kinks(d::Convolved)
     return sums
 end
 _edge_points(c::Union{Convolved, Difference}) = _kinks(c)
+_edge_points(d::UnivariateMixture) =
+    unique!(reduce(vcat, map(_edge_points, components(d))))
+_kinks(d::UnivariateMixture) = _edge_points(d)
 _kinks(d::Difference) =
     Float64[primal(p) for p in _peaks(d) if isfinite(primal(p))]
 function _edge_points(c)
@@ -600,6 +603,8 @@ end
 # the quantity `q` at `z`; see the top of this file. `quad(g, a, b)` integrates
 # one panel. The point masses of a law are terms of their own.
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
+    (_mixes_masses(C) || _mixes_masses(R)) &&
+        return _mixture_integral(q, op, quad, C, R, z, tlo, thi, points)
     isempty(_masses(C)) && isempty(_masses(R)) &&
         return _smooth_integral(q, op, quad, C, R, z, tlo, thi, points)
     D = _between_masses(C)
@@ -906,10 +911,14 @@ function _complemented(q, allowed::Bool, d, z, points)
     return 1 - _law_integral(_opposite(q), d, z, points)
 end
 
+# Whether nothing of `d` is at or below `z`. A law whose every part has a point
+# mass has one at its lower end.
+_is_below(d, z) = z < minimum(d) || z == minimum(d) && !_hides_masses(d)
+
 function _numeric_pdf(d, z::Real, points = _law_points(d, typeof(z)))
     S = _quad_eltype(d, z)
     isnan(z) && return convert(S, NaN)
-    minimum(d) < z < maximum(d) || return zero(S)
+    (_is_below(d, z) || z >= maximum(d)) && return zero(S)
     f = _law_integral(_Density(), d, z, points)
     return _narrow(S, max(f, zero(f)))
 end
@@ -917,7 +926,7 @@ end
 function _numeric_cdf(d, z::Real, points = _law_points(d, typeof(z)))
     S = _quad_eltype(d, z)
     isnan(z) && return convert(S, NaN)
-    z <= minimum(d) && return zero(S)
+    _is_below(d, z) && return zero(S)
     z >= maximum(d) && return _occ_as(S, occurrence_probability(d))
     p = _complemented(_Below(), _survives(d), d, z, points)
     return _narrow(S, clamp(p, zero(p), one(p)))
@@ -926,7 +935,7 @@ end
 function _numeric_ccdf(d, z::Real)
     S = _quad_eltype(d, z)
     isnan(z) && return convert(S, NaN)
-    z <= minimum(d) && return one(S)
+    _is_below(d, z) && return one(S)
     z >= maximum(d) && return zero(S)
     points = _law_points(d, typeof(z))
     p = _complemented(_Above(), true, d, z, points)

@@ -104,8 +104,48 @@ _has_masses(d) = !isempty(_masses(d)) || _hides_masses(d)
 _hides_masses(d::Convolved) = all(_has_masses, d.components)
 _hides_masses(d::Union{Difference, Product, Ratio}) =
     _has_masses(d.x) && _has_masses(d.y)
-_hides_masses(d::UnivariateMixture) = any(_has_masses, components(d))
+_hides_masses(d::UnivariateMixture) = any(_hides_masses, components(d))
 _hides_masses(d::Distributions.Truncated) = _has_masses(d.untruncated)
+
+# An integral over a mixture is the sum of those over its parts, so a mixture
+# with point masses is taken a part at a time.
+_has_masses(d::UnivariateMixture) = any(_has_masses, components(d))
+_mixes_masses(d) = false
+_mixes_masses(d::UnivariateMixture) = _has_masses(d)
+# Only for where the bulk of the mixture is.
+function _between_masses(d::UnivariateMixture)
+    _has_masses(d) || return d
+    return Distributions.MixtureModel(map(_uncensored, components(d)), probs(d))
+end
+_uncensored(d) = d
+_uncensored(d::Distributions.Censored) = d.uncensored
+# `Distributions` fails to bracket one whose CDF jumps past the level.
+_float_quantile(d::UnivariateMixture, p) = _has_masses(d) ?
+    cdf_bracket_quantile(d, p) : float(quantile(d, p))
+_none_below(d::UnivariateMixture, x) = _has_masses(d) ?
+    primal(x) < primal(minimum(d)) : primal(x) <= primal(minimum(d))
+
+function _mixture_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
+    if _mixes_masses(C)
+        return sum(zip(components(C), probs(C))) do (c, p)
+            lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
+            own = _part_points(c, points, true)
+            p * _pair_integral(q, op, quad, c, R, z, lo, hi, own)
+        end
+    end
+    return sum(zip(components(R), probs(R))) do (r, p)
+        own = _part_points(r, points, false)
+        p * _pair_integral(q, op, quad, C, r, z, tlo, thi, own)
+    end
+end
+# The points of a pair with a part in place of `C` or of `R`.
+@noinline function _part_points(part, p::_PairPoints{P}, of_c::Bool) where {P}
+    d = _between_masses(part)
+    x = _mesh_points(d, P)
+    a, b = _mesh_powers(d, x), _peak_powers(d, x)
+    return of_c ? _PairPoints{P}(x, p.r, a, p.rpowers, b, p.rpeaks) :
+        _PairPoints{P}(p.c, x, p.cpowers, a, p.cpeaks, b)
+end
 
 # The two halves of a sum. Where every delay in one of them has point masses, a
 # delay with some is on its own instead, so that the others keep one without.

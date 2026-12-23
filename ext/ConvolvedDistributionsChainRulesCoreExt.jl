@@ -5,6 +5,7 @@ using ConvolvedDistributions: _window_quantile, _fold_range,
     _check_parameter_support, _check_law_methods, _check_component,
     _quantile_search, _mesh_points, _end_powers, _pair_points,
     _pair_mesh, _kinks, _expectation_points, _decay_points, _family_points,
+    _part_points,
     _primal_ratio, _primal_tail,
     _fixed
 using ChainRulesCore: ChainRulesCore
@@ -48,6 +49,7 @@ ChainRulesCore.@non_differentiable _cf_tables(::Any, ::Any)
 ChainRulesCore.@non_differentiable _mesh_points(::Any, ::Any)
 ChainRulesCore.@non_differentiable _end_powers(::Any, ::Any)
 ChainRulesCore.@non_differentiable _pair_points(::Any, ::Any, ::Any)
+ChainRulesCore.@non_differentiable _part_points(::Any, ::Any, ::Any)
 ChainRulesCore.@non_differentiable _pair_mesh(
     ::Any, ::Any, ::Any, ::Any, ::Any, ::Any, ::Any, ::Any, ::Any, ::Any,
     ::Any, ::Any
