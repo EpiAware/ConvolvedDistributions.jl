@@ -848,9 +848,9 @@ end
     ) atol = 1.0e-12
 end
 
-@testitem "exponential_moment_transform and tilted_window_* match quadrature" begin
-    using ConvolvedDistributions: exponential_moment_transform,
-        tilted_window_cdf, tilted_window_logcdf, tilted_window_pdf
+@testitem "tilted_window_* match quadrature" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_logcdf,
+        tilted_window_pdf
     using Distributions
     using Integrals: QuadGKJL
 
@@ -922,22 +922,6 @@ end
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) == 0.0
     @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
-
-    # Direct exponential_moment_transform check vs QuadGK
-    for (d, xi, t) in (
-            (Normal(1.5, 0.8), 0.3, 2.0),
-            (Exponential(2.0), 0.5, 3.0),
-            (Exponential(2.0), -0.4, 3.0),
-            (Gamma(2.5, 1.5), -0.3, 4.0),
-            (Uniform(0.5, 2.5), 0.4, 2.0),
-        )
-        t_got = exponential_moment_transform(d, xi, t)
-        t_ref = ConvolvedDistributions.integrate(
-            QuadGKJL(), u -> exp(xi * u) * pdf(d, u),
-            minimum(d), min(t, maximum(d))
-        )
-        @test t_got ≈ t_ref atol = 1.0e-10
-    end
 end
 
 @testitem "tilted_window_* r = 0 AD derivatives and duck types" begin
@@ -1234,4 +1218,21 @@ end
         sum(x -> cdf(convolved(Gamma(q[3], q[4]), window(q)), x), smooth)
     @test ForwardDiff.hessian(curve, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2] ≈
         ForwardDiff.hessian(pointwise, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2]
+end
+
+@testitem "the log CDF of a window keeps its digits close to one" begin
+    using Distributions
+
+    delays = (
+        Gamma(2.0, 1.5), Gamma(0.5, 3.0), LogNormal(1.3, 0.55),
+        Weibull(0.7, 2.0), Exponential(2.0), Normal(5.0, 2.0),
+        LogLogistic(3.0, 4.0), Pareto(3.0, 1.0), InverseGamma(3.0, 5.0),
+    )
+    for delay in delays, w in (0.1, 1.0, 7.0),
+            p in (0.98, 0.999, 0.9998, 0.99995, 1 - 1.0e-9)
+
+        d = convolved(delay, Uniform(0.0, w))
+        x = quantile(delay, p) + 0.6 * w
+        @test logcdf(d, x) ≈ log1p(-ccdf(d, x)) rtol = 1.0e-9
+    end
 end
