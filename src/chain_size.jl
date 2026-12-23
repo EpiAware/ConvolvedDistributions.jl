@@ -49,6 +49,9 @@ The probabilities then add up to the probability that every chain ends, which is
 A chain that never ends counts as larger than any size, so it is in the `ccdf`,
 and `rand` gives `missing` for it.
 The `mean` and `var` are infinite where the mean of `law` is 1 or more.
+Where it is close to 1, a `quantile` close to one, or a `cdf` or `ccdf` at a
+very large size, can need too many sizes to add up, and is refused with an
+error.
 
 [`extinction_probability`](@ref) is the probability of ending by a given
 generation.
@@ -173,10 +176,23 @@ end
         total >= level && break
         recent = max(p, 0.9 * recent)
         n > peak && 2 * n * recent <= eps() * total && break
+        n - from < _MOST_SIZES || _too_many_sizes()
         n += 1
     end
     return n > to ? floor(Int, to) : n
 end
+
+# Where each case causes about one other, the sizes that matter have no limit.
+const _MOST_SIZES = 10^7
+@noinline _too_many_sizes() = throw(
+    ArgumentError(
+        "this needs the probabilities of more than $_MOST_SIZES chain " *
+            "sizes: each case causes about one other, so chains can be of " *
+            "almost any size. Ask for a `quantile` further from the largest " *
+            "probability, or the `cdf` or `ccdf` of a smaller size; a " *
+            "`logpdf` works at any size"
+    )
+)
 
 # The size at which the `cdf` reaches `p`, or `Inf` where it never does.
 function Distributions.quantile(d::ChainSize, p::Real)

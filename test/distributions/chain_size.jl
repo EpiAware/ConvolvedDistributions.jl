@@ -88,6 +88,17 @@ end
     @test quantile(d, ends - 1.0e-3) isa Int
     @test quantile(d, ends + 1.0e-3) == Inf
 
+    # At a mean of one there is no size past which little is left.
+    critical = chain_size(Poisson(1.0))
+    @test cdf(critical, quantile(critical, 0.99)) >= 0.99
+    @test isfinite(logpdf(critical, 10^9))
+    for refused in (
+            () -> quantile(critical, 1 - 1.0e-9), () -> cdf(critical, 10^9),
+            () -> ccdf(critical, 10^9),
+        )
+        @test_throws "each case causes about one other" refused()
+    end
+
     # No case causes another.
     d = chain_size(Poisson(0.0); seeds = 2)
     @test pdf(d, 2) == 1 && ccdf(d, 2) == 0

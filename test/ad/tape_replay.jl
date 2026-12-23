@@ -50,6 +50,19 @@
         check(x -> f(spread(x), x[3]), [0.3, 0.8, 1.0], [2.0, 3.0, 14.0])
         check(x -> f(mixed(Poisson, normal(x)), 6), [0.3, 0.8], [2.5, 0.2])
     end
+    # Laws of counts, whose quantile is a whole number with no derivative.
+    counts = (
+        x -> convolved(Geometric(x[1]), Bernoulli(x[2])),
+        x -> compound(Geometric(x[1]), Bernoulli(x[2])),
+        x -> compound(Bernoulli(x[1]), Geometric(x[2])),
+        x -> mixed(Poisson, normal(x)),
+    )
+    for law in counts
+        for f in (cdf, ccdf, logpdf), n in (0, 1, 6)
+            check(x -> f(law(x), n), [0.3, 0.8], [0.7, 0.2])
+        end
+        check(x -> quantile(law(x), 0.9), [0.3, 0.8], [0.7, 0.2])
+    end
     # A batch, with a point on each side of every jump.
     batch(x) = sum(logpdf(convolved(masses, normal(x)), [0.4, 1.3, 8.0]))
     check(batch, [0.3, 0.8], [0.6, 0.5])
