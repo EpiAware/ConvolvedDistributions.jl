@@ -207,6 +207,15 @@ end
         @test ccdf(d, z) ≈ above
     end
 
+    # A Gamma part, whose survival is far smaller than `1 - cdf` can hold.
+    C = Gamma(2.0, 1.5)
+    for D in (Poisson(2.0), Binomial(12, 0.3)), z in (60.0, 350.0)
+        logs = [logpdf(D, k) + logccdf(C, z - k) for k in 0:12]
+        largest = maximum(logs)
+        reference = largest + log(sum(l -> exp(l - largest), logs))
+        @test logccdf(convolved(D, C), z) ≈ reference rtol = 1.0e-6
+    end
+
     # The log survival stays finite where the survival is tiny.
     d = convolved(NegativeBinomial(2.0, 0.3), LogNormal(0.5, 0.6))
     @test logccdf(d, 90.1) ≈ log(ccdf(d, 90.1))
