@@ -1345,6 +1345,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # A nested convolution under the default solver, regrouped as a window plus
     # two delays.
+    # The compiler can take minutes over a sum across nested parts, once a
+    # gradient of it is called for each of a tuple of cases, as the tests do.
+    _push!(
+        "Convolved (Gamma+LogNormal)+Uniform nested batched logpdf and moments",
+        (θ, xs) -> begin
+            inner = convolved(Gamma(θ[1], 1.0), LogNormal(0.5, θ[2]))
+            d = convolved(inner, Uniform(0.0, θ[3]))
+            return sum(logpdf(d, xs)) + mean(d) + var(d)
+        end,
+        [2.0, 0.4, 1.0], (Constant([1.5, 3.0, 6.0]),)
+    )
     _push!(
         "Convolved Uniform+(Gamma+LogNormal) nested default cdf",
         (θ, obs) -> sum(

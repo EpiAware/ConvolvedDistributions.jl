@@ -326,15 +326,15 @@ function Base.eltype(::Type{<:Convolved{C}}) where {C <: Tuple}
     return Base.promote_op(+, map(eltype, fieldtypes(C))...)
 end
 
-minimum(d::Convolved) = sum(minimum, d.components)
-maximum(d::Convolved) = sum(maximum, d.components)
+minimum(d::Convolved) = _over_parts(+, minimum, d.components)
+maximum(d::Convolved) = _over_parts(+, maximum, d.components)
 
 function insupport(d::Convolved, x::Real)
     return _on_lattice(d, x) && minimum(d) <= x <= maximum(d)
 end
 
 function Base.rand(rng::AbstractRNG, d::Convolved)
-    return sum(c -> rand(rng, c), d.components)
+    return _over_parts(+, c -> rand(rng, c), d.components)
 end
 
 sampler(d::Convolved) = d
@@ -366,7 +366,7 @@ a component without one errors (there is no numeric fallback).
 
 See also: [`var`](@ref), [`std`](@ref)
 "
-mean(d::Convolved) = sum(_component_mean, d.components)
+mean(d::Convolved) = _over_parts(+, _component_mean, d.components)
 
 @doc "
 
@@ -378,7 +378,7 @@ errors.
 
 See also: [`mean`](@ref), [`std`](@ref)
 "
-var(d::Convolved) = sum(_component_var, d.components)
+var(d::Convolved) = _over_parts(+, _component_var, d.components)
 
 @doc "
 
@@ -549,7 +549,7 @@ _window_sentinel(::Type{Float16}) = Float16(1.0e4)
 # constant (`@noinline` so the per-backend AD rules attach to the call
 # site).
 @noinline function _window_quantile(d::Convolved, p::Real)
-    return sum(c -> _window_quantile(c, p), d.components)
+    return _over_parts(+, c -> _window_quantile(c, p), d.components)
 end
 
 # Interior panel breaks for the quantile-panelled quadrature: the integration
