@@ -115,4 +115,8 @@ end
     law(x) = Shifted(Gamma(x[1], x[2]), x[3])
     g(x) = cdf(convolved(law(x), Exponential(1.0)), 3.0)
     @test_throws "map_params" ReverseDiff.gradient(g, [2.0, 1.0, 0.5])
+    # Nor can it reach a parameter that the family of a mixed law has captured.
+    spread(x) = mixed(m -> Normal(m, x[3]), Gamma(x[1], x[2]))
+    h(x) = cdf(convolved(spread(x), Exponential(1.0)), 3.4)
+    @test_throws ArgumentError ReverseDiff.gradient(h, [2.0, 1.0, 3.0])
 end
