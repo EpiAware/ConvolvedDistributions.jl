@@ -64,13 +64,14 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
   or `p -> Binomial(10, p)`.
+  If it captures a fitted parameter, such as `σ` in `m -> Normal(m, σ)`, a
+  compiled ReverseDiff tape gives an error when it is replayed.
 - `law`: A continuous law of the parameter, with support inside the
   parameters `family` accepts. It need not subtype `Distribution`: it needs
   `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the
-  moments and `rand` for sampling. Under AD it also needs a
-  `EpiAwareADTools.primal_distribution` method that returns the same law on
-  primal parameters, so the quadrature window carries no gradient, and a
-  differentiable `pdf`.
+  moments and `rand` for sampling. Under AD it also needs a differentiable
+  `pdf` and an `EpiAwareADTools.map_params` method, which rebuilds the law
+  with a function applied to each parameter.
   A duck-typed law must be continuous; a discrete one gives a mass function
   that is zero everywhere.
 
@@ -291,14 +292,21 @@ It is an integer where the laws of the family are counts.
 
 See also: [`Mixed`](@ref), [`cdf_bracket_quantile`](@ref)
 "
-function Distributions.quantile(d::Mixed, p::Real)
+Distributions.quantile(d::Mixed, p::Real) = _replayed(_mixed_quantile, d, p)
+function _mixed_quantile(d, p)
     _validate_quantile_p(p)
     p == 0 && return minimum(d)
     p == 1 && return maximum(d)
     return _numeric_quantile(d, p)
 end
 
-# The family is a function, whose own parameters cannot be made primal.
+# The family is a function, whose own parameters cannot be reached.
+function EpiAwareADTools.map_params(
+        g::G, d::Mixed{F, D, S}
+    ) where {G, F, D, S}
+    law = map_params(g, d.law)
+    return Mixed{F, typeof(law), S}(d.family, law)
+end
 function EpiAwareADTools.primal_distribution(d::Mixed{F, D, S}) where {F, D, S}
     law = primal_distribution(d.law)
     return Mixed{F, typeof(law), S}(d.family, law)
@@ -306,8 +314,9 @@ end
 
 # `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
 # the rate law at `s - 1`.
-pgf(d::Mixed, s::Real) = _mix(m -> pgf(m, s), d)
-pgf(d::_MixedPoisson, s::Real) = _mgf(d.law, s - 1)
+pgf(d::Mixed, s::Real) = _replayed(_mixed_pgf, d, s)
+_mixed_pgf(d, s) = _mix(m -> pgf(m, s), d)
+_mixed_pgf(d::_MixedPoisson, s) = _mgf(d.law, s - 1)
 
 function Base.rand(rng::AbstractRNG, d::Mixed)
     return rand(rng, d.family(rand(rng, d.law)))

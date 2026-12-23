@@ -556,7 +556,7 @@ accurate when `Y`'s density diverges at zero (shape below one).
 See also: [`logcdf`](@ref)
 "
 function cdf(d::Product, z::Real)
-    return product_cdf(d, (d.x, d.y), z, d.method)
+    return _answer(product_cdf, d, z)
 end
 
 @doc "
@@ -566,7 +566,7 @@ Compute the log cumulative distribution function.
 See also: [`cdf`](@ref)
 "
 function logcdf(d::Product, z::Real)
-    return product_logcdf(d, (d.x, d.y), z, d.method)
+    return _answer(product_logcdf, d, z)
 end
 
 @doc "
@@ -582,11 +582,11 @@ occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
 See also: [`cdf`](@ref)
 "
 function ccdf(d::Product, z::Real)
-    return product_ccdf(d, (d.x, d.y), z, d.method)
+    return _answer(product_ccdf, d, z)
 end
 
 function logccdf(d::Product, z::Real)
-    return product_logccdf(d, (d.x, d.y), z, d.method)
+    return _answer(product_logccdf, d, z)
 end
 
 @doc "
@@ -600,7 +600,7 @@ applies, otherwise the AD-safe numeric Mellin convolution
 See also: [`logpdf`](@ref)
 "
 function pdf(d::Product, z::Real)
-    return product_pdf(d, (d.x, d.y), z, d.method)
+    return _answer(product_pdf, d, z)
 end
 
 @doc "
@@ -610,7 +610,7 @@ Compute the log probability density function.
 See also: [`pdf`](@ref), [`logcdf`](@ref)
 "
 function logpdf(d::Product, z::Real)
-    return product_logpdf(d, (d.x, d.y), z, d.method)
+    return _answer(product_logpdf, d, z)
 end
 
 @doc "
@@ -625,5 +625,5 @@ in core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Product, p::Real)
-    return _law_quantile(product_quantile, d, (d.x, d.y), p)
+    return _replayed(_direct_quantile, d, p, product_quantile)
 end

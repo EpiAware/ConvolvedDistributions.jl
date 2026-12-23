@@ -27,7 +27,7 @@ function _kernel(::_Shortfall, op, R, t, r)
 end
 function _kernel(::_Excess, op, R, t, r)
     base = _uniform_window_base(R)
-    return upper_partial_expectation(base)(r) - r * _survival(base, r)
+    return upper_partial_expectation(base)(r) - r * ccdf_ad_safe(base, r)
 end
 # Past the support these are lines in `r`, which `_windowed_mass` adds.
 _saturated(::Union{_Shortfall, _Excess}, R, above::Bool) = 0.0
@@ -103,8 +103,7 @@ function _windowed_mass(
     # Where `X` is past its support for the whole window the integrand is `w`,
     # and where it is for part of the window, linear.
     t1, t2 = s1 - x_end, s2 - x_end
-    whole = _with_masses(Y)
-    mass += w * (lower ? cdf_ad_safe(whole, t1) : _mass_above(whole, t2))
+    mass += w * (lower ? cdf_ad_safe(Y, t1) : _mass_above(Y, t2))
     D, past, s = _between_masses(Y), _PastSupport(mean(X)), lower ? s2 : s1
     line = _pair_integral(
         _partial(q), _Sum(), quad, D, past, s,

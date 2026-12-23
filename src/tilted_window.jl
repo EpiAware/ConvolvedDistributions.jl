@@ -347,7 +347,7 @@ function tilted_window_ccdf(
     x <= minimum(comp) + pmin && return one(T)
     x >= maximum(comp) + pmax && return zero(T)
     return _tilted_value(
-        (f, excess, e_f, e, q) -> (_survival(comp, q) - excess, e),
+        (f, excess, e_f, e, q) -> (ccdf_ad_safe(comp, q) - excess, e),
         _route_ccdf,
         comp, pmin, pmax, r, x, method, T
     )

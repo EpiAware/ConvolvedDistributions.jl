@@ -1,6 +1,7 @@
 module ConvolvedDistributionsChainRulesCoreExt
 
-using ConvolvedDistributions: _window_quantile, _fold_range,
+using ConvolvedDistributions: _window_quantile, _search_range,
+    _check_count_law, _is_tail_done,
     _settled_range, _is_rest_done,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
@@ -21,8 +22,13 @@ using ChainRulesCore: ChainRulesCore
 # rrule/frule.
 ChainRulesCore.@non_differentiable _window_quantile(::Any, ::Any)
 
+# Where the sum over a law's counts ends.
+ChainRulesCore.@non_differentiable _is_tail_done(
+    ::Any, ::Any, ::Any, ::Any, ::Any
+)
+
 # The range of a mixed fold is a pair of `Int`s, found the same way.
-ChainRulesCore.@non_differentiable _fold_range(::Any, ::Any, ::Any, ::Any)
+ChainRulesCore.@non_differentiable _search_range(::Any, ::Any, ::Any, ::Any)
 ChainRulesCore.@non_differentiable _settled_range(::Any, ::Any, ::Any, ::Any)
 ChainRulesCore.@non_differentiable _is_rest_done(
     ::Any, ::Any, ::Any, ::Any, ::Any, ::Any
@@ -36,6 +42,7 @@ ChainRulesCore.@non_differentiable _check_atoms_visible(::Any)
 # returns `nothing`.
 ChainRulesCore.@non_differentiable _check_parameter_support(::Any, ::Any)
 ChainRulesCore.@non_differentiable _check_law_methods(::Any, ::Any)
+ChainRulesCore.@non_differentiable _check_count_law(::Any, ::Any, ::Any, ::Any)
 ChainRulesCore.@non_differentiable _check_component(::Any, ::Any)
 
 # The numeric quantile is found on primal values and carries no gradient.

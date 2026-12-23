@@ -23,6 +23,7 @@ __precompile__(false)
 
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
+    extinction_probability, top_share, top_fraction,
     tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
@@ -67,8 +68,8 @@ Distributions.var(d::_DuckExponential) = 1 / d.rate^2
 Base.eltype(::Type{<:_DuckExponential}) = Float64
 
 # A mixing law that is not a `Distribution` and has no `quantile`: it gives
-# `mixed` the methods it calls and a `primal_distribution`, which is what a
-# duck-typed law needs under AD.
+# `mixed` the methods it calls and a `map_params`, which is what a duck-typed
+# law needs under AD.
 struct _DuckLaw{D}
     law::D
 end
@@ -78,8 +79,8 @@ Distributions.minimum(d::_DuckLaw) = Distributions.minimum(d.law)
 Distributions.maximum(d::_DuckLaw) = Distributions.maximum(d.law)
 Distributions.mean(d::_DuckLaw) = mean(d.law)
 Distributions.var(d::_DuckLaw) = var(d.law)
-function EpiAwareADTools.primal_distribution(d::_DuckLaw)
-    return _DuckLaw(EpiAwareADTools.primal_distribution(d.law))
+function EpiAwareADTools.map_params(g::G, d::_DuckLaw) where {G}
+    return _DuckLaw(EpiAwareADTools.map_params(g, d.law))
 end
 
 # An `Exponential` delay that starts at `open` and can no longer happen after
@@ -249,6 +250,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), obs
         ),
         [2.0, 1.0], (Constant(obs),)
+    )
+    # The derivative of a narrow Gamma in its shape, which has a large value.
+    _push!(
+        "Convolved narrow Gamma+LogNormal cdf",
+        (θ, xs) -> sum(
+            x -> cdf(convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4)), x), xs
+        ),
+        [400.0, 0.005], (Constant([2.5, 3.7, 6.0]),)
     )
     # A non-default GaussLegendre payload routes through the pluggable
     # `integrate(solver, …)` contract instead of the native quadrature's
@@ -958,6 +967,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 0.4], (Constant(obs_discrete),)
     )
     _push!(
+        "Convolved truncated_ad_safe Poisson+Geometric lattice",
+        (θ, ks) -> sum(ks) do k
+            d = convolved(
+                truncated_ad_safe(Poisson(θ[1]); lower = 1), Geometric(θ[2])
+            )
+            logpdf(d, k + 1) + ccdf(d, k + 1)
+        end,
+        [2.0, 0.3], (Constant(obs_discrete),)
+    )
+    _push!(
+        "Difference and Product Poisson lattice cdf",
+        (θ, ks) -> sum(ks) do k
+            a, b = Poisson(θ[1]), Poisson(θ[2])
+            return cdf(difference(a, b), k) + cdf(product(a, b), k)
+        end,
+        [5.0, 4.0], (Constant([0, 2, 6]),)
+    )
+    _push!(
         "Product Poisson*Poisson lattice",
         (θ, ks) -> sum(
             k -> logpdf(product(Poisson(θ[1]), Poisson(θ[2])), k), ks
@@ -1527,6 +1554,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
+    # In log mean and log dispersion of the law of offspring.
+    offspring(θ) = NegativeBinomial(exp(θ[2]), 1 / (1 + exp(θ[1] - θ[2])))
+    _push!(
+        "Extinction probability of a NegativeBinomial",
+        (θ, ns) -> sum(ns) do n
+            extinction_probability(offspring(θ); generations = n)
+        end,
+        log.([2.0, 0.5]), (Constant([1, 5, 50]),)
+    )
+    _push!(
+        "Top share and top fraction of a NegativeBinomial",
+        (θ, xs) -> sum(xs) do x
+            top_share(offspring(θ); top = x) +
+                top_fraction(offspring(θ); share = x)
+        end,
+        log.([2.5, 0.16]), (Constant([0.2, 0.7]),)
+    )
     # pgf primitive: the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.
