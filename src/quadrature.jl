@@ -711,6 +711,8 @@ _breaks_type(breaks::Tuple) = promote_type(map(typeof, breaks)...)
 _jumps(d) = density_breaks(d)
 _jumps(::Convolved) = ()
 _jumps(d::Difference) = _mixed_slot(d) === nothing ? () : density_breaks(d)
+# A mixture with jumps is taken a part at a time.
+_jumps(::UnivariateMixture) = ()
 _in_pieces(d) = _has_peak(d) || !isempty(_jumps(d))
 _nearest_after(from, t, to) = primal(from) < primal(t) < primal(to) ? t : to
 

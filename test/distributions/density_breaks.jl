@@ -138,6 +138,17 @@ end
     @test density_breaks(censored(g; upper = 2.0)) == (1.0, 3.0)
     @test density_breaks(2.0 * g + 1.0) == (3.0, 7.0)
 
+    # A mixture is taken a part at a time, with a known type for the total.
+    clamp_at(b) = censored(LogNormal(); upper = b)
+    for parts in ([g, g], [clamp_at(3.0), clamp_at(2.0)], [delay, delay])
+        d = convolved(MixtureModel(parts, [0.4, 0.6]), delay)
+        for f in (pdf, logpdf, cdf, logccdf)
+            @test @inferred(f(d, 2.2)) isa Float64
+        end
+        @test @inferred(pdf(d, [2.2, 3.5])) isa Vector{Float64}
+        @test @inferred(cdf(d, [2.2, 3.5])) isa Vector{Float64}
+    end
+
     other = LogNormal(0.2, 0.5)
     mixture = MixtureModel([g, GateLaw(1.0, 0.5, 2.0)], [0.4, 0.6])
     @test density_breaks(mixture) == [1.0, 3.0, 0.5, 2.0]

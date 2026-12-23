@@ -258,7 +258,9 @@ density_breaks(d::Distributions.Censored) = density_breaks(d.uncensored)
 density_breaks(d::Distributions.AffineDistribution) =
     map(x -> d.μ + d.σ * x, density_breaks(d.ρ))
 density_breaks(d::UnivariateMixture) =
-    reduce(vcat, map(c -> collect(density_breaks(c)), components(d)))
+    _joined(map(density_breaks, components(d)))
+_joined(::AbstractVector{Tuple{}}) = ()
+_joined(breaks) = reduce(vcat, map(collect, breaks))
 
 # A combination has a corner where a jump of one part meets an end or a jump of
 # another. One with a count has an end of the other part at each value of the
