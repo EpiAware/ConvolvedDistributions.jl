@@ -156,20 +156,18 @@ function _search_range(q::_Quantity, d, slot::Val, z)
     return t0, t1, seen.largest, clamp(seen.at, t0, max(t0, t1))
 end
 
-# The terms at each end of the range where what is read from `C` has settled at
-# its limit, zero or one, are added as that limit times the mass of `D` there.
-# Beside a count that varies far more than `C` that leaves few to evaluate.
+# Where what is read from `C` has settled at its limit, zero or one, at an end of
+# the range, a term is that limit times the mass of `D`, and `C` is not
+# evaluated. Beside a count that varies far more than `C` that is most terms.
 function _settled_fold(q::_Quantity, d, slot::Val, z)
     t0, t1, s0, s1 = _settled_range(q, d, slot, z)
     total = _fold(q, d, slot, z, s0, s1)
     D, _ = _split_mixed(slot, _fold_pair(d))
     below, above = _limits(q, d, slot)
-    s0 > t0 && below == 1 && (total += cdf_ad_safe(D, s0 - 1))
-    # The survival of a count that may not occur counts that as above.
-    s1 < t1 && above == 1 && (
-        total += isone(occurrence_probability(D)) ? _count_above(D, s1) :
-            _mass_above(D, s1)
-    )
+    # As the masses one by one: the CDF of a count need not have a gradient.
+    masses(a, b) = _lattice_sum(k -> pdf_ad_safe(D, k), a, b)
+    s0 > t0 && below == 1 && (total += masses(t0, s0 - 1))
+    s1 < t1 && above == 1 && (total += masses(s1 + 1, t1))
     return total
 end
 @noinline function _settled_range(q::_Quantity, d, slot::Val, z)
