@@ -219,32 +219,30 @@ function pdf(d::_AtomMixture, z::Real)
 end
 logpdf(d::_AtomMixture, z::Real) = log(pdf(d, z))
 
-# `P(Z_i <= z)` for one copy: the base CDF at the mapped point when the
-# scale is positive, its complement when the scale reflects, and the
-# saturated value when the point lies beyond the base's support.
-function _atom_cdf(d::_AtomMixture, i, z)
+# The mass of one copy below or above `z`: a tail of the base at the mapped
+# point, the other one when the scale reflects, and the saturated value when the
+# point lies beyond the base's support.
+function _atom_mass(q::_Quantity, d::_AtomMixture, i, z)
     y = _atom_point(d, i, z)
     lo = Float64(primal(minimum(d.base)))
     hi = Float64(primal(maximum(d.base)))
     yp = Float64(primal(y))
     T = float(promote_type(typeof(z), eltype(d)))
-    positive = d.sigma[i] > 0
-    if yp < lo
-        return positive ? zero(T) : one(T)
-    elseif yp > hi
-        return positive ? one(T) : zero(T)
-    end
-    return positive ? cdf_ad_safe(d.base, y) : ccdf_ad_safe(d.base, y)
+    lower = (q isa _Below) == (d.sigma[i] > 0)
+    yp < lo && return lower ? zero(T) : one(T)
+    yp > hi && return lower ? one(T) : zero(T)
+    return lower ? cdf_ad_safe(d.base, y) : ccdf_ad_safe(d.base, y)
 end
 
-function cdf(d::_AtomMixture, z::Real)
+function _atom_mass(q::_Quantity, d::_AtomMixture, z)
     acc = zero(float(promote_type(typeof(z), eltype(d))))
     for i in eachindex(d.mu)
-        acc += d.probs[i] * _atom_cdf(d, i, z)
+        acc += d.probs[i] * _atom_mass(q, d, i, z)
     end
     return clamp(acc, zero(acc), one(acc))
 end
-ccdf(d::_AtomMixture, z::Real) = one(cdf(d, z)) - cdf(d, z)
+cdf(d::_AtomMixture, z::Real) = _atom_mass(_Below(), d, z)
+ccdf(d::_AtomMixture, z::Real) = _atom_mass(_Above(), d, z)
 logcdf(d::_AtomMixture, z::Real) = log(cdf(d, z))
 logccdf(d::_AtomMixture, z::Real) = log(ccdf(d, z))
 

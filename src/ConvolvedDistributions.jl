@@ -133,11 +133,11 @@ include("Product.jl")
 # `_panel_integrate`, and before solver_dispatch.jl since the `ratio_*`
 # generics there dispatch on the `Ratio` type itself.
 include("Ratio.jl")
+# The quadrature shared by the four pair operations above.
+include("quadrature.jl")
 # The exact fold of one integer-lattice component with one other component,
 # shared by the sum, the difference and the product.
 include("mixed_fold.jl")
-# The quadrature shared by the four pair operations above.
-include("quadrature.jl")
 # Compound (Z = X_1 + ... + X_N), the random-length sum. After
 # Convolved.jl for `_window_quantile` / `_CONVOLVED_TAIL`, after Ratio.jl
 # for the `_ratio_bound` support guard, and before solver_dispatch.jl
