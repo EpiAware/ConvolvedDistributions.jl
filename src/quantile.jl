@@ -1,16 +1,319 @@
-# Public entry point for the shared numeric quantile (inverse-CDF)
-# inversion. `Convolved`/`Difference`/`Product` have no closed-form
-# quantile in general, so their `Distributions.quantile` methods invert
-# `cdf` numerically; other EpiAware packages facing the same problem
-# (e.g. CensoredDistributions' `PrimaryCensored`/`IntervalCensored`) can
-# reuse the same solve instead of each carrying their own copy.
+# Quantiles by inverting a `cdf`: the public search, and the numeric quantile of
+# the package's own laws built on it.
+
+# Support bound of `dist` as a plain `Float64`, or `default` when `dist` has no
+# `minimum`/`maximum` method. `Base.minimum`/`maximum` exist for any
+# iterable, so `applicable` cannot tell a missing support method from a
+# present one; only the `MethodError` is swallowed and any other error
+# propagates.
+function _support_bound(f, dist, default)
+    return try
+        Float64(primal(f(dist)))
+    catch e
+        e isa MethodError ? default : rethrow()
+    end
+end
+
+@doc raw"""
+    cdf_bracket_quantile(dist, p; tail = :lower, start = nothing)
+
+The smallest `x` with `cdf(dist, x) >= p`, found by bracketing and bisecting.
+
+Use it for a law that has a `cdf` but no `quantile`.
+`minimum` and `maximum` bound the search where `dist` has them.
+That holds where the `cdf` jumps, where it is flat and far into a tail, and a
+law with an integer `eltype` gives an integer.
+Where the `cdf` never reaches `p`, as for a law that may not occur, it is
+`maximum(dist)`.
+
+The `cdf` is evaluated on values stripped with `primal`, so the result is a
+plain `Float64` that carries no gradient.
+
+# Arguments
+- `dist`: a distribution, or any object with `cdf(dist, x)`.
+- `p`: target probability in `[0, 1]`, or with `tail = :logccdf` the log
+  survival target `log(1 - q)` in `[-Inf, 0]`.
+
+# Keyword arguments
+- `tail`: `:lower` (the default) searches the `cdf` for `p`. `:upper` searches
+  the `logccdf` for `log1p(-p)`, which is accurate where `1 - cdf` would round
+  to zero; `dist` then needs a `logccdf` method. `:logccdf` takes `p` as the log
+  survival target itself, for a survival too small for `1 - p` to hold.
+- `start`: a point to search from. A good one saves evaluations and does not
+  change the answer.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+q = ConvolvedDistributions.cdf_bracket_quantile(Gamma(2.0, 1.5), 0.5)
+q ≈ quantile(Gamma(2.0, 1.5), 0.5)
+
+# output
+
+true
+```
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# A quantile far in the upper tail, where `cdf` is within rounding of one.
+p = 1 - 1.0e-12
+q = ConvolvedDistributions.cdf_bracket_quantile(
+    Exponential(1.0), p; tail = :upper
+)
+isapprox(q, -log1p(-p); rtol = 1.0e-10)
+
+# output
+
+true
+```
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# The same quantile from its log survival target, far beyond `1 - p` rounding.
+q = ConvolvedDistributions.cdf_bracket_quantile(
+    Exponential(1.0), -100.0; tail = :logccdf
+)
+isapprox(q, 100.0; rtol = 1.0e-10)
+
+# output
+
+true
+```
+"""
+function cdf_bracket_quantile(
+        dist, p::Real; tail::Symbol = :lower,
+        start::Union{Nothing, Real} = nothing
+    )::Float64
+    tail in (:lower, :upper, :logccdf) || throw(
+        ArgumentError("`tail` must be :lower, :upper or :logccdf, got :$tail.")
+    )
+    log_target = tail === :logccdf
+    (log_target ? p <= 0 : 0 <= p <= 1) || throw(
+        DomainError(
+            p, log_target ? "`p` must lie in [-Inf, 0]." :
+                "`p` must lie in [0, 1]."
+        )
+    )
+    lo = _support_bound(minimum, dist, -Inf)
+    hi = _support_bound(maximum, dist, Inf)
+    iszero(p) && return lo
+    p == (log_target ? -Inf : 1) && return hi
+    # `level` increases, and first reaches `target` at the quantile.
+    pf = Float64(primal(p))
+    target = tail === :lower ? pf : log_target ? -pf : -log1p(-pf)
+    level(x) = tail === :lower ? Float64(primal(cdf(dist, x))) :
+        -Float64(primal(logccdf(dist, x)))
+    # A law on the integers is only asked for its `cdf` at integers.
+    lattice = _component_support(typeof(dist)) === Discrete
+    snap = lattice ? round : identity
+    x = _search_start(start, lo, hi)
+    bracket = _bracket_level(level, target, lo, hi, snap(x), snap)
+    return _first_reaching(level, target, bracket..., snap)
+end
+
+function _search_start(start, lo, hi)
+    x = start === nothing ? NaN : Float64(primal(start))
+    isfinite(x) && return clamp(x, lo, hi)
+    return isfinite(lo) ? lo : isfinite(hi) ? hi : 0.0
+end
+
+# `(a, la, b, lb)` with `la = level(a) < target <= level(b) = lb`, by doubling
+# steps from `x`. A quantile at an end of the support, or at infinity, is
+# returned as both `a` and `b`.
+function _bracket_level(level::F, target, lo, hi, x, snap::S) where {F, S}
+    step = iszero(x) || x == lo ? 1.0 : abs(x) / 4
+    snap === round && (step = max(round(step), 1.0))
+    lx = level(x)
+    if lx < target
+        while true
+            next = min(x + step, hi)
+            next > x && isfinite(next) || return hi, target, hi, target
+            ln = level(next)
+            ln < target || return x, lx, next, ln
+            x, lx, step = next, ln, 2step
+        end
+    end
+    while true
+        next = max(x - step, lo)
+        next < x && isfinite(next) || return lo, target, lo, target
+        ln = level(next)
+        ln < target && return next, ln, x, lx
+        x, lx, step = next, ln, 2step
+    end
+    return
+end
+
+# The smallest `x` in `(a, b]` with `level(x) >= target`, where `la` and `lb`
+# are the levels at the ends and `la < target <= lb`.
 #
-# The stub is declared here so the name is public and documented from
-# the core package, but the method itself -- and the Optimization.jl /
-# OptimizationOptimJL.jl dependency it needs -- lives in
-# ConvolvedDistributionsOptimizationExt, keeping the core package
-# dependency-light. Loading both trigger packages loads the extension,
-# which adds the method.
+# A step to where the levels put the crossing lands close to it, but leaves the
+# end on its other side far away. The next step then goes twice as far as the
+# crossing from the near end, which brings in the other one. Where the two do
+# not halve the bracket, at a jump or a flat stretch, it is bisected. A jump is
+# followed to the float, and a smooth `level` until it no longer changes across
+# the bracket.
+function _first_reaching(
+        level::F, target, a::Float64, la, b::Float64, lb, snap::S
+    ) where {F, S}
+    lattice = snap === round
+    tol = 1.0e-13 * abs(target)
+    fa, fb = la - target, lb - target
+    # The last end given up, for a quadratic through three points.
+    c, fc = NaN, NaN
+    slow = bisections = 0
+    while lattice ? b - a > 1 : nextfloat(a) < b
+        # Around zero no width is small relative to the ends.
+        narrow = b - a <= 1.0e-10 * abs(b) || a <= 0 <= b
+        !lattice && narrow && fb - fa <= tol && break
+        width = b - a
+        x = NaN
+        if slow < 2
+            per_level = width / (fb - fa)
+            x = if slow == 0
+                _crossing(a, fa, b, fb, c, fc)
+            else
+                -fa < fb ? a - 2fa * per_level : b - 2fb * per_level
+            end
+            # Kept off the ends by enough to move the level by half its
+            # tolerance, so that the far end closes in too.
+            margin = max(4 * eps(max(abs(a), abs(b))), tol / 2 * per_level)
+            margin = min(margin, width / 2)
+            x = snap(clamp(x, a + margin, b - margin))
+        end
+        if !(a < x < b)
+            # Every other bisection halves the number of floats rather than the
+            # width, for a quantile many orders of magnitude inside the bracket.
+            bisections += 1
+            x = isodd(bisections) ? a + width / 2 : _middle_float(a, b)
+            x = lattice ? clamp(round(x), a + 1, b - 1) :
+                clamp(x, nextfloat(a), prevfloat(b))
+            slow = 0
+        end
+        fx = level(x) - target
+        if fx < 0
+            c, fc, a, fa = a, fa, x, fx
+        else
+            c, fc, b, fb = b, fb, x, fx
+        end
+        slow = b - a > width / 2 ? slow + 1 : 0
+    end
+    return b
+end
+
+# Where the levels put the crossing: on the inverse quadratic through three
+# points, or on a line where that leaves the bracket.
+function _crossing(a, fa, b, fb, c, fc)
+    line = a - fa * (b - a) / (fb - fa)
+    (isfinite(fc) && fc != fa && fc != fb) || return line
+    x = a * fb * fc / ((fa - fb) * (fa - fc)) +
+        b * fa * fc / ((fb - fa) * (fb - fc)) +
+        c * fa * fb / ((fc - fa) * (fc - fb))
+    return a < x < b ? x : line
+end
+
+# The float halfway between two others in the order of the floats.
+function _middle_float(a::Float64, b::Float64)
+    index(x) = (i = reinterpret(Int64, x); i < 0 ? typemin(Int64) - i : i)
+    i, j = index(a), index(b)
+    m = i + (j >> 1) - (i >> 1)
+    return reinterpret(Float64, m < 0 ? typemin(Int64) - m : m)
+end
+
+# ---------------------------------------------------------------------------
+# The numeric quantile of a law
+# ---------------------------------------------------------------------------
+
+function _validate_quantile_p(p::Real; check_nan::Bool = true)
+    0 <= p <= 1 || !check_nan && isnan(p) ||
+        throw(ArgumentError("p must be in [0, 1], got $p"))
+    return nothing
+end
+
+# `quantile` of every law: the ends of the support, which some closed forms
+# refuse, then the per-law generic.
+function _law_quantile(generic::F, d, components, p) where {F}
+    _validate_quantile_p(p)
+    p == 0 && return minimum(d)
+    p == 1 && return maximum(d)
+    return generic(d, components, p, d.method)
+end
+
+# Above this a continuous quantile is found from the log survival, which
+# resolves the levels next to one. A lattice law keeps the `cdf`, where a level
+# equal to one of its steps compares exactly, unless the `cdf` rounds to below
+# the level however far out.
+const _QUANTILE_UPPER = 0.9
+
+# The quantile of a law with no closed form. A law on the integer lattice has an
+# integer quantile, which carries no derivative.
+function _numeric_quantile(d, p::Real)
+    q = _quantile_search(d, p)
+    _component_support(typeof(d)) === Discrete && return q
+    return _with_quantile_derivative(d, p, q)
+end
+
+# The search runs on primal values and carries no derivative.
+@noinline function _quantile_search(d, p::Real)
+    level = Float64(primal(p))
+    dp = primal_distribution(d)
+    lattice = _component_support(typeof(d)) === Discrete
+    search(tail) = cdf_bracket_quantile(
+        dp, level; start = _quantile_start(dp, level), tail
+    )
+    lattice || return search(level > _QUANTILE_UPPER ? :upper : :lower)
+    q = search(:lower)
+    isfinite(q) || (q = search(:upper))
+    return isfinite(q) ? Int(q) : q
+end
+
+# `q` with the derivative of the quantile. From `cdf(d, q) = p` that is
+# `(dp - dF) / f`, with `f` the density at `q` and `dF` the change of the `cdf`
+# there. The step is zero in value. At an end of the support the quantile is
+# that end. Where the density is zero the derivative has no bound, and it comes
+# out very large rather than zero.
+function _with_quantile_derivative(d, p, q)
+    dp = primal_distribution(d)
+    minimum(dp) < q < maximum(dp) || return float(q)
+    miss = p - cdf(d, q)
+    slope = max(Float64(pdf(dp, q)), floatmin(Float64))
+    return q + (miss - primal(miss)) / slope
+end
+
+# Where to search from: the components' own quantiles combined.
+_quantile_start(d, p) = _window_quantile(d, p)
+function _quantile_start(d::Ratio, p)
+    signed = minimum(d.x) < 0 || minimum(d.y) < 0
+    return signed ? nothing : _window_quantile(d, p)
+end
+function _quantile_start(d::Compound, p)
+    return _window_quantile(d.count, p) * _window_quantile(d.summand, 0.5)
+end
+
+for (generic, T) in (
+            (:convolved_quantile, :Convolved),
+            (:difference_quantile, :Difference),
+        ), M in (:NumericSolver, :FourierSolver)
+    @eval function $generic(d::$T, components::Tuple, p::Real, method::$M)
+        return _numeric_quantile(d, p)
+    end
+end
+for (generic, T) in (
+        (:product_quantile, :Product), (:ratio_quantile, :Ratio),
+        (:compound_quantile, :Compound),
+    )
+    @eval function $generic(
+            d::$T, components::Tuple, p::Real, method::NumericSolver
+        )
+        return _numeric_quantile(d, p)
+    end
+end
+
+# ---------------------------------------------------------------------------
+# The Nelder-Mead inversion, whose method is in the Optimization extension
+# ---------------------------------------------------------------------------
 
 @doc "
 
@@ -72,175 +375,52 @@ function quantile_by_optimisation end
 
 @doc "
 
-Called as `quantile_initial_guess(d, p)`, gives the `initial_guess` for
-[`quantile_by_optimisation`](@ref)'s Nelder-Mead solve, as a length-1
-vector.
+Called as `quantile_initial_guess(d, p)`, gives an `initial_guess` for
+[`quantile_by_optimisation`](@ref), as a length-1 vector.
+It serves only that function: a method for your own law does not change where
+`quantile` searches.
 
-Each of `Convolved`, `Difference`, `Product`, and `Ratio` ships a default
-method. A downstream package overrides it for a more specific type to
-supply a domain-specific starting guess without forking the quantile
-machinery. The override needs the concrete parametrised component type
-and an explicit `p::Real`: `Convolved`'s type parameters are invariant,
-and an untyped `p` is ambiguous with the generic fallback.
-
-Validates `p` and throws `ArgumentError` for an out-of-range or `NaN` `p`
-before building any guess; an override should preserve that behaviour.
-
-# Examples
-```julia
-using ConvolvedDistributions, Distributions
-
-d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
-ConvolvedDistributions.quantile_initial_guess(
-    d::ConvolvedDistributions.Convolved{
-        Tuple{Gamma{Float64}, Uniform{Float64}}},
-    p::Real) = [3.0]
-ConvolvedDistributions.quantile_initial_guess(d, 0.3)
-```
+It has a method for each law of the package, and throws an `ArgumentError` for a
+`p` outside `[0, 1]`.
 
 See also: [`quantile_by_optimisation`](@ref)
 "
 function quantile_initial_guess end
 
-# Rounds a continuous Normal-approximation guess onto the integer lattice
-# when `d` is integer-lattice discrete. `quantile_by_optimisation`'s
-# objective penalises any evaluation point outside `insupport(d, ·)`
-# steeply (`1e10 + q_val^2`, growing away from zero) to guide Nelder-Mead
-# back inside the support; for an integer-lattice `d` a non-integer point
-# is always outside it, so an unrounded continuous guess for an unbounded
-# discrete pair (where the exact lattice quantile route is unreachable,
-# see `quantile(::_DiscreteDifference, p)`/`quantile(::_DiscreteProduct,
-# p)`) gets pulled toward zero by that penalty shape, independent of `p`
-# or how good the guess itself was.
+# On the integer lattice a guess between two integers is outside the support.
 _discrete_guess(::Distributions.DiscreteUnivariateDistribution, guess::Real) =
     round(guess)
 _discrete_guess(::UnivariateDistribution, guess::Real) = guess
 
-# `quantile_initial_guess(d, p)` is a call argument, evaluated before
-# `quantile_by_optimisation`'s body -- so its own `p`-range check never
-# gets a chance to run first. Each `quantile_initial_guess` method builds
-# its guess from a component's own `quantile(comp, p)` (or `1 - p`),
-# which throws its own family-specific error for an out-of-range or `NaN`
-# `p` (e.g. a bare `DomainError` from deep inside `Gamma`'s quantile), so
-# each needs this same guard to surface the clean `ArgumentError` instead.
-# Shared with `quantile_by_optimisation`'s own check (the
-# `ConvolvedDistributionsOptimizationExt` extension), so the condition and
-# message live in one place.
-function _validate_quantile_p(p::Real; check_nan::Bool = true)
-    check_nan && isnan(p) &&
-        throw(ArgumentError("p must be in [0, 1], got $p"))
-    (p < 0 || p > 1) && throw(ArgumentError("p must be in [0, 1], got $p"))
-    return nothing
-end
-
-# ---------------------------------------------------------------------------
-# Numeric quantile of a continuous fold: a bracketed solve on the cdf
-# ---------------------------------------------------------------------------
-
-# The quantile is a root of `cdf(d, q) - p`, found on primal values, so it
-# carries no tangent and needs no solver package. It is bracketed from the
-# initial guess by doubling steps inside the support, then refined by the
-# Illinois form of regula falsi.
-function _quantile_by_bracket(d, p::Real)
+function quantile_initial_guess(d::Convolved, p::Real)
     _validate_quantile_p(p)
-    pf = Float64(primal(p))
-    pf == 0 && return Float64(minimum(d))
-    pf == 1 && return Float64(maximum(d))
-    dp = primal_distribution(d)
-    lo, hi = Float64(minimum(dp)), Float64(maximum(dp))
-    start = clamp(Float64(first(quantile_initial_guess(dp, pf))), lo, hi)
-    f(x) = Float64(cdf(dp, x)) - pf
-    a, b = _bracket_root(f, start, lo, hi)
-    return _illinois_root(f, a, b)
+    return [sum(c -> float(quantile(c, p)), d.components)]
 end
 
-# `[a, b]` inside `[lo, hi]` with `f(a) <= 0 <= f(b)`, where `f` is an
-# increasing function, found by doubling steps away from `x`.
-function _bracket_root(f, x::Float64, lo::Float64, hi::Float64)
-    fx = f(x)
-    fx == 0 && return x, x
-    step = 0.25 * max(abs(x), 1.0)
-    for _ in 1:200
-        if fx < 0
-            b = min(x + step, hi)
-            f(b) >= 0 && return x, b
-            x, step = b, 2step
-        else
-            a = max(x - step, lo)
-            f(a) <= 0 && return a, x
-            x, step = a, 2step
-        end
-    end
-    error("could not bracket the quantile")
+function quantile_initial_guess(d::Difference, p::Real)
+    _validate_quantile_p(p)
+    return [_discrete_guess(d, mean(d) + std(d) * quantile(Normal(), p))]
 end
 
-function _illinois_root(
-        f, a::Float64, b::Float64; xtol = 1.0e-12, maxiter = 200
-    )
-    fa, fb = f(a), f(b)
-    a == b && return a
-    side = 0
-    c = a
-    for _ in 1:maxiter
-        c = (fa * b - fb * a) / (fa - fb)
-        isfinite(c) && a < c < b || (c = (a + b) / 2)
-        fc = f(c)
-        (fc == 0 || b - a <= xtol * max(1.0, abs(c))) && return c
-        if fc > 0
-            b, fb = c, fc
-            side == -1 && (fa /= 2)
-            side = -1
-        else
-            a, fa = c, fc
-            side == 1 && (fb /= 2)
-            side = 1
-        end
-    end
-    return c
+function quantile_initial_guess(d::Product, p::Real)
+    _validate_quantile_p(p)
+    guess = mean(d) + std(d) * quantile(Normal(), p)
+    dmin = minimum(d)
+    clamped = isfinite(dmin) ? max(guess, nextfloat(float(dmin))) : guess
+    return [_discrete_guess(d, clamped)]
 end
 
-# A continuous fold is inverted in core; one on the integer lattice keeps the
-# Nelder-Mead hook, which the Optimization.jl extension supplies.
-function _numeric_quantile(d, p::Real)
-    _component_support(typeof(d)) === Continuous &&
-        return _quantile_by_bracket(d, p)
-    return _lattice_numeric_quantile(d, p)
+function quantile_initial_guess(d::Ratio, p::Real)
+    _validate_quantile_p(p)
+    g = float(quantile(d.x, p)) / float(quantile(d.y, 1 - p))
+    isfinite(g) && return [g]
+    m = float(quantile(d.x, 0.5)) / float(quantile(d.y, 0.5))
+    return [isfinite(m) ? m : zero(m)]
 end
 
-function _lattice_numeric_quantile(d::AbstractConvolvedDistribution, p::Real)
-    error(
-        "the numeric quantile of a $(nameof(typeof(d))) on the integer " *
-            "lattice needs Optimization.jl and OptimizationOptimJL.jl loaded"
-    )
-end
-
-for (generic, T) in (
-            (:convolved_quantile, :Convolved),
-            (:difference_quantile, :Difference),
-        ), M in (:NumericSolver, :FourierSolver)
-    @eval function $generic(d::$T, components::Tuple, p::Real, method::$M)
-        return _numeric_quantile(d, p)
-    end
-end
-
-function product_quantile(
-        d::Product, components::Tuple, p::Real, method::NumericSolver
-    )
-    return _numeric_quantile(d, p)
-end
-
-function ratio_quantile(
-        d::Ratio, components::Tuple, p::Real, method::NumericSolver
-    )
-    return _numeric_quantile(d, p)
-end
-
-# The atom at zero is answered first: for `p <= pdf(count, 0)` the quantile is
-# exactly `0`, the point mass's share, which no solve on the continuous part
-# could locate.
-function compound_quantile(
-        d::Compound, components::Tuple, p::Real, method::NumericSolver
-    )
-    p <= pdf(d.count, 0) && return zero(float(p))
-    return _numeric_quantile(d, p)
+function quantile_initial_guess(d::Compound, p::Real)
+    _validate_quantile_p(p)
+    guess = mean(d) + std(d) * quantile(Normal(), p)
+    clamped = max(guess, float(minimum(d)))
+    return [_discrete_guess(d, clamped)]
 end

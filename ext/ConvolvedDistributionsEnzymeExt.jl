@@ -1,7 +1,6 @@
 module ConvolvedDistributionsEnzymeExt
 
-using ConvolvedDistributions: _window_quantile, _lattice_quantile,
-    _fold_range,
+using ConvolvedDistributions: _window_quantile, _fold_range,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
@@ -9,7 +8,7 @@ using ConvolvedDistributions: _window_quantile, _lattice_quantile,
     _primal_ratio, _primal_tail,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_by_bracket
+    _quantile_search
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -29,9 +28,6 @@ using Enzyme.EnzymeRules: EnzymeRules
 # ship in EpiAwareADTools' Enzyme extension.
 EnzymeRules.inactive(::typeof(_window_quantile), args...) = nothing
 
-# `_lattice_quantile` is the same kind of non-differentiable step
-# function: an `Int` lattice point from a summation scan.
-EnzymeRules.inactive(::typeof(_lattice_quantile), args...) = nothing
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 EnzymeRules.inactive(::typeof(_fold_range), args...) = nothing
 
@@ -46,7 +42,7 @@ EnzymeRules.inactive(::typeof(_check_law_methods), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_component), args...) = nothing
 
 # The numeric quantile is found on primal values and carries no gradient.
-EnzymeRules.inactive(::typeof(_quantile_by_bracket), args...) = nothing
+EnzymeRules.inactive(::typeof(_quantile_search), args...) = nothing
 
 # Bookkeeping around `Convolved(...)`, built on every call inside a model, and
 # the `evaluation_path` query. None of these returns a differentiable value:

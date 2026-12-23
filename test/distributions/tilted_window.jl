@@ -230,3 +230,35 @@ end
         end
     end
 end
+
+@testitem "gradients where the window meets the end of a delay" begin
+    using Distributions
+    using ForwardDiff
+
+    # The lower end of each delay is `s`, and the window ends there exactly.
+    delays = (
+        (s, θ) -> s + Gamma(θ, 1.0),
+        (s, θ) -> s + 2.0 * Gamma(θ, 0.5),
+        (s, θ) -> truncated(LogNormal(0.3 * θ, 0.6); lower = s),
+        (s, θ) -> Uniform(s, s + 3 * θ),
+        (s, θ) -> Pareto(θ, s),
+    )
+    h = 1.0e-6
+    for delay in delays, w in (1.0, 2.0), f in (cdf, ccdf, logccdf)
+        # The shift, the shape, and the start and width of the window.
+        v = [0.5, 2.0, 0.5, w]
+        window(v) = Uniform(v[3], v[3] + v[4])
+        x = 1.0 + w
+        for g in (
+                v -> f(convolved(delay(v[1], v[2]), window(v)), x),
+                v -> f(convolved(window(v), delay(v[1], v[2])), x),
+                v -> sum(f(convolved(delay(v[1], v[2]), window(v)), [x, x + 1])),
+            )
+            fd = map(1:4) do i
+                e = h .* (1:4 .== i)
+                (g(v .+ e) - g(v .- e)) / 2h
+            end
+            @test ForwardDiff.gradient(g, v) ≈ fd rtol = 1.0e-5 atol = 1.0e-6
+        end
+    end
+end
