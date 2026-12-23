@@ -33,7 +33,7 @@ end
     using Distributions
     using Integrals: QuadGKJL
 
-    # 1. Exact closed-form benchmark: Normal + (Normal - Normal)
+    # Three normal laws have a closed form.
     gt_n = Normal(4.0, 1.2)
     ip1_n = Normal(5.0, 1.5)
     ip2_n = Normal(5.0, 1.5)
@@ -48,7 +48,8 @@ end
         @test logccdf(si_n, x) ≈ logccdf(ref_n, x) atol = 1.0e-7
     end
 
-    # 2. P3 epidemiological SI = GI + IP_2 - IP_1 with unequal Gamma scales
+    # A serial interval: a generation time and the gap of two incubation
+    # periods.
     gt = Gamma(2.5, 2.0)
     ip = Gamma(3.0, 1.5)
     si_auto = convolved(gt, difference(ip, ip))
@@ -65,20 +66,18 @@ end
         @test cdf(si_auto, x) ≈ cdf(si_quad, x) atol = 1.0e-7
     end
 
-    # Difference with nested Convolved
     si_diff = difference(convolved(gt, ip), ip)
     for x in (-4.0, 1.0, 5.0, 10.0)
         @test pdf(si_diff, x) ≈ pdf(si_auto, x) atol = 1.0e-9
         @test cdf(si_diff, x) ≈ cdf(si_auto, x) atol = 1.0e-9
     end
 
-    # 3. Reducible pairs still collapse first before counting leaves
+    # A pair with a closed form is one law before the parts are counted.
     collapsed = convolved(Normal(1.0, 1.0), Normal(2.0, 1.5), Gamma(2.0, 1.0))
     collapsed_ref = convolved(Normal(3.0, hypot(1.0, 1.5)), Gamma(2.0, 1.0))
     @test pdf(collapsed, 5.0) ≈ pdf(collapsed_ref, 5.0) atol = 1.0e-12
 
-    # 4. Non-CF empirical quadrature fallback: LogNormal + Gamma - Gamma,
-    # Weibull
+    # A `LogNormal` has no characteristic function of its own.
     d_ln = convolved(
         LogNormal(1.2, 0.4), difference(Gamma(2.5, 1.5), Gamma(2.5, 1.5))
     )
@@ -91,7 +90,6 @@ end
         @test cdf(d_ln, x) ≈ cdf(d_ln_num, x) atol = 1.0e-5
     end
 
-    # 5. Exponential / Uniform multi-term sums
     d_exp3 = convolved(Exponential(1.0), Exponential(2.0), Exponential(3.0))
     d_exp3_num = convolved(
         Exponential(1.0), Exponential(2.0), Exponential(3.0);
@@ -180,11 +178,6 @@ end
     using Distributions
     using ForwardDiff
 
-    # Uniform + (Gamma + LogNormal) has three leaves, so the default
-    # `AnalyticalSolver` takes the Fourier route. The LogNormal leaf has no
-    # closed-form characteristic function, so its quadrature must cover the
-    # whole window, tails included, and its quantile panels move with the
-    # location.
     inner(θ) = convolved(Gamma(2.0, 1.0), LogNormal(θ, 0.4))
     mk(θ, m) = convolved(Uniform(0.0, 1.0), inner(θ); method = m)
     ref_value = 0.2180166577159912
@@ -197,13 +190,6 @@ end
         ref_gradient atol = 1.0e-9
     @test ForwardDiff.derivative(f(NumericSolver()), 0.5) ≈ ref_gradient atol =
         1.0e-9
-
-    # Automatic differentiation agrees with finite differences of the same
-    # default-solver function.
-    h = 1.0e-5
-    fd = (f(AnalyticalSolver())(0.5 + h) - f(AnalyticalSolver())(0.5 - h)) /
-        (2h)
-    @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈ fd atol = 1.0e-8
 end
 
 @testitem "Leaf characteristic function grid matches direct quadrature at large n" begin

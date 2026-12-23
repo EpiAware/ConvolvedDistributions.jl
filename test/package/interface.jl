@@ -51,8 +51,7 @@
     ConvolvedDistributions.AbstractConvolvedDistribution
     @test Compound <: ConvolvedDistributions.AbstractConvolvedDistribution
 
-    # Discrete instances of the lattice-capable types (#85, #89): the
-    # contract holds with an integer `x`.
+    # A combination of counts, at a whole number.
     test_convolved_interface(
         convolved(Poisson(2.0), Poisson(3.0));
         name = "Convolved (discrete)", x = 4
