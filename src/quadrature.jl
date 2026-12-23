@@ -926,19 +926,22 @@ function _numeric_ccdf(d, z::Real)
     return _narrow(S, clamp(p, zero(p), one(p)))
 end
 
-# Whether the survival of `d` can be integrated directly: quadrature is its
-# route, and both components are proper laws with a survival of their own. The
-# survival of any other law is `1 - cdf`.
-function _survives(d)
+# Whether the survival of `d` can be found directly: by a mixed fold
+# (mixed_fold.jl), or by quadrature when both components are proper laws with a
+# survival of their own. The survival of any other law is `1 - cdf`.
+_survives(d) = _survives(_mixed_slot(d), d)
+function _survives(::Nothing, d)
     _, C, R = _pair(d)
     return _has_survival(C) && _has_survival(R)
 end
 
-_route_ccdf(d, z) = _survives(d) ? _numeric_ccdf(d, z) : 1 - _cdf_route(d, z)
+_ccdf_route(d, z) = _mixed_ccdf(_mixed_slot(d), d, z)
+
+_route_ccdf(d, z) = _survives(d) ? _ccdf_route(d, z) : 1 - _cdf_route(d, z)
 
 function _route_logcdf(d, z)
     p = _cdf_route(d, z)
-    primal(p) > _NEAR_ONE && _survives(d) && return log1p(-_numeric_ccdf(d, z))
+    primal(p) > _NEAR_ONE && _survives(d) && return log1p(-_ccdf_route(d, z))
     return p <= 0 ? oftype(float(p), -Inf) : log(p)
 end
 
