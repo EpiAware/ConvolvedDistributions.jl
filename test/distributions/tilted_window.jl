@@ -252,7 +252,9 @@ end
         for g in (
                 v -> f(convolved(delay(v[1], v[2]), window(v)), x),
                 v -> f(convolved(window(v), delay(v[1], v[2])), x),
-                v -> sum(f(convolved(delay(v[1], v[2]), window(v)), [x, x + 1])),
+                v -> sum(
+                    f(convolved(delay(v[1], v[2]), window(v)), [x, x + 1])
+                ),
             )
             fd = map(1:4) do i
                 e = h .* (1:4 .== i)
