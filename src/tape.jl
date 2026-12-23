@@ -11,7 +11,11 @@ function _replayed(f::F, d, x, rest...) where {F}
 end
 
 # `generic`, such as `convolved_cdf`, for the methods of a combination.
-_answer(generic::F, d, x) where {F} = _replayed(_direct, d, x, generic)
+function _answer(generic::F, d, x) where {F}
+    _has_own_rule(d, generic) && return _direct(d, x, generic)
+    return _replayed(_direct, d, x, generic)
+end
+_has_own_rule(d, generic) = false
 _direct(d, x, generic::F) where {F} = generic(d, _parts(d), x, d.method)
 
 _parts(d::Convolved) = d.components

@@ -70,7 +70,7 @@ _underflows(p) = primal(p) < sqrt(floatmin(typeof(primal(p))))
 _is_log(::Val{Q}) where {Q} = Q in (:logcdf, :logccdf)
 _of_upper(::Val{Q}) where {Q} = Q in (:ccdf, :logccdf)
 # A quantity from the smaller tail `p`, or from its log where it underflows.
-function _answer(q::Val, upper, p, log_p::F) where {F}
+function _from_tail(q::Val, upper, p, log_p::F) where {F}
     same = upper == _of_upper(q)
     if _is_log(q)
         _underflows(p) && return same ? log_p() : -exp(log_p())
@@ -80,7 +80,7 @@ function _answer(q::Val, upper, p, log_p::F) where {F}
     p = clamp(p, zero(p), one(p))
     return same ? p : one(p) - p
 end
-_answer_at_end(q::Val, above, ::Type{T}) where {T} =
+_at_end(q::Val, above, ::Type{T}) where {T} =
     convert(
     T, _is_log(q) ? (above == _of_upper(q) ? -Inf : 0) :
         above != _of_upper(q)
@@ -134,10 +134,10 @@ function _visit(
     q, T = Val(Q), typeof(state[4])
     h, w = float(x - a), b - a
     0 < primal(h) < Inf ||
-        return _answer_at_end(q, primal(h) > 0, T), state
+        return _at_end(q, primal(h) > 0, T), state
     upper, v, state = _mean_tail(L, state, h, w, p)
     log_v() = _logtail(L, upper, upper && primal(h) > primal(w) ? h - w : h, p)
-    return T(_answer(q, upper, v, log_v)), state
+    return T(_from_tail(q, upper, v, log_v)), state
 end
 
 # The mass a window leaves on `(from, to]`, or its log. The two windows share an
@@ -189,8 +189,8 @@ function _visit(
     q, T = Val(Q), typeof(state[4])
     h, w = float(x - a), b - a
     l = h - w
-    primal(h) > primal(lo) || return _answer_at_end(q, false, T), state
-    primal(l) < primal(hi) || return _answer_at_end(q, true, T), state
+    primal(h) > primal(lo) || return _at_end(q, false, T), state
+    primal(l) < primal(hi) || return _at_end(q, true, T), state
     top = primal(h) > primal(hi) ? hi : h
     bottom = primal(l) < primal(lo) ? lo : l
     upper, v, state = _mean_tail(L, state, top, top - bottom, p)
@@ -201,7 +201,7 @@ function _visit(
     mean_ = T((v * (top - bottom) + rest) / w)
     far = upper && primal(bottom) > 0 ? bottom : top
     log_v() = _logtail(L, upper, far, p) - log(kept)
-    return T(_answer(q, upper, mean_, log_v)), state
+    return T(_from_tail(q, upper, mean_, log_v)), state
 end
 # The tail a truncated law loses beyond its far bound, and what it keeps.
 function _cut_off(::Type{L}, upper, lo, hi, p, shared) where {L}
@@ -250,4 +250,69 @@ function _window_value(
         _BoundedWindow{Q, _family(law), d isa Truncated}(), x,
         minimum(window), maximum(window), lo, hi, _numbers(law)...
     )
+end
+
+# A window beside one of these laws, in either order.
+const _WindowedLaw = Union{_TailLaw, _BoundedTailLaw}
+for (f, Q) in (
+            (:convolved_cdf, :cdf), (:convolved_ccdf, :ccdf),
+            (:convolved_logcdf, :logcdf), (:convolved_logccdf, :logccdf),
+        ), X in (:Real, :(AbstractVector{<:Real}))
+    q = Val(Q)
+    @eval $f(
+        ::Convolved, parts::Tuple{_WindowedLaw, Uniform}, x::$X,
+        ::AnalyticalSolver
+    ) = _window_value($q, parts[1], parts[2], x)
+    @eval $f(
+        ::Convolved, parts::Tuple{Uniform, _WindowedLaw}, x::$X,
+        ::AnalyticalSolver
+    ) = _window_value($q, parts[2], parts[1], x)
+end
+for (f, Q) in ((:mass, :mass), (:logmass, :logmass))
+    q = Val(Q)
+    @eval $f(
+        d::Convolved{<:Tuple{_TailLaw, Uniform}, <:AnalyticalSolver},
+        from::Real, to::Real
+    ) = _window_mass($q, d.components..., from, to)
+    @eval $f(
+        d::Convolved{<:Tuple{Uniform, _TailLaw}, <:AnalyticalSolver},
+        from::Real, to::Real
+    ) = _window_mass($q, reverse(d.components)..., from, to)
+end
+# These calls have a gradient rule of their own, so a tape needs no other.
+_has_own_rule(
+    ::Convolved{
+        <:Union{Tuple{_WindowedLaw, Uniform}, Tuple{Uniform, _WindowedLaw}},
+        <:AnalyticalSolver,
+    }, ::Union{
+        typeof(convolved_cdf), typeof(convolved_ccdf),
+        typeof(convolved_logcdf), typeof(convolved_logccdf),
+    }
+) = true
+
+uniform_window_cdf(d::_WindowedLaw, window::Uniform, x::Real) =
+    _window_value(Val(:cdf), d, window, x)
+uniform_window_cdf(
+    d::_WindowedLaw, window::Uniform, xs::AbstractVector{<:Real}
+) =
+    _window_value(Val(:cdf), d, window, xs)
+uniform_window_ccdf(d::_WindowedLaw, window::Uniform, x::Real) =
+    _window_value(Val(:ccdf), d, window, x)
+uniform_window_ccdf(
+    d::_WindowedLaw, window::Uniform, xs::AbstractVector{<:Real}
+) =
+    _window_value(Val(:ccdf), d, window, xs)
+
+# The mean times a tail of the size-biased law.
+partial_expectation(d::_TailLaw) = _partial_mean(d, false)
+upper_partial_expectation(d::_TailLaw) = _partial_mean(d, true)
+function _partial_mean(d, upper)
+    L, p = _family(d), _numbers(d)
+    shared = _setup(L, p...)
+    return function (t)
+        m = first(shared)
+        primal(t) > 0 || return (upper ? m : zero(m)) * one(float(t))
+        primal(t) < Inf || return (upper ? zero(m) : m) * one(float(t))
+        return m * last(_tails(L, upper, float(t), p, shared))
+    end
 end

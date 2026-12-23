@@ -109,8 +109,8 @@ function _tilted_terms(comp::Normal, r, q, d, shift)
     shifted = Normal(μ - r * σ^2, σ)
     c = r * (d - μ) + (r * σ)^2 / 2
     return _closed_terms(
-        exp(c - shift + _log_mass(shifted, q, d)),
-        exp(_log_mass(comp, q, d) - shift)
+        exp(c - shift + logmass(shifted, q, d)),
+        exp(logmass(comp, q, d) - shift)
     )
 end
 
@@ -120,8 +120,8 @@ function _tilted_terms(comp::Gamma, r, q, d, shift)
     shifted = Gamma(α, inv(λ + r); check_args = false)
     c = r * d - α * log1p(r / λ)
     return _closed_terms(
-        exp(c - shift + _log_mass(shifted, q, d)),
-        exp(_log_mass(comp, q, d) - shift)
+        exp(c - shift + logmass(shifted, q, d)),
+        exp(logmass(comp, q, d) - shift)
     )
 end
 _tilted_terms(comp::Erlang, r, q, d, shift) = _tilted_terms(
@@ -145,7 +145,7 @@ const _TILT_SERIES_TOL = 1.0e-17
 # `z_t = (log(t) - μ) / σ`.
 function _lognormal_moment(μ, σ, zq, zd, n)
     s = n * σ
-    return n * μ + s^2 / 2 + _log_mass(Normal(), zq - s, zd - s)
+    return n * μ + s^2 / 2 + logmass(Normal(), zq - s, zd - s)
 end
 
 function _tilted_terms(comp::LogNormal, r, q, d, shift)

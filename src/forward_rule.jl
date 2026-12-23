@@ -18,8 +18,9 @@ ForwardDiff.:≺(::Type{_RuleTag}, ::Type{<:ForwardDiff.Tag}) = false
 
 # The ReverseDiff extension has the methods for `Real`.
 _forward_rule(f::F, args::Vararg{Any, N}) where {F, N} = f(args...)
-@inline _forward_rule(f::F, args::Vararg{AbstractFloat, N}) where {F, N} =
-    _forward_call(f, promote(args...)...)
+@inline _forward_rule(
+    f::F, args::Vararg{Union{AbstractFloat, Integer}, N}
+) where {F, N} = _forward_call(f, promote(map(float, args)...)...)
 @noinline _forward_call(f::F, args::Vararg{T, N}) where {
     F, T <: AbstractFloat, N,
 } = f(args...)
@@ -32,6 +33,9 @@ function _forward_rule(
     ) where {F, N}
     return _forward_batch(f, xs, promote(args...)...)
 end
+_forward_rule(
+    f::F, xs::AbstractVector{<:Integer}, args::Vararg{AbstractFloat, N}
+) where {F, N} = _forward_rule(f, float(xs), args...)
 @noinline _forward_batch(
     f::F, xs::AbstractVector{<:AbstractFloat}, args::Vararg{T, N}
 ) where {F, T <: AbstractFloat, N} = _each(f, _Points(xs), args...)

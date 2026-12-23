@@ -41,7 +41,7 @@ Distributions.partype(d::_Between{D, A, B}) where {D, A, B} =
 Base.minimum(d::_Between) = d.lo
 Base.maximum(d::_Between) = d.hi
 Distributions.insupport(d::_Between, x::Real) = d.lo <= x <= d.hi
-occurrence_probability(d::_Between) = _segment_mass(d.inner, d.lo, d.hi)
+occurrence_probability(d::_Between) = mass(d.inner, d.lo, d.hi)
 _has_survival(::_Between) = true
 density_breaks(d::_Between) = density_breaks(d.inner)
 _has_shape(d::_Between) = _has_shape(d.inner)
@@ -51,9 +51,9 @@ function Distributions.pdf(d::_Between, x::Real)
 end
 Distributions.logpdf(d::_Between, x::Real) = log(pdf(d, x))
 Distributions.cdf(d::_Between, x::Real) =
-    _segment_mass(d.inner, d.lo, _min2(_max2(x, d.lo), d.hi))
+    mass(d.inner, d.lo, _min2(_max2(x, d.lo), d.hi))
 Distributions.ccdf(d::_Between, x::Real) =
-    _segment_mass(d.inner, _max2(_min2(x, d.hi), d.lo), d.hi)
+    mass(d.inner, _max2(_min2(x, d.hi), d.lo), d.hi)
 _asks_quantile(d::_Between) = _asks_quantile(d.inner)
 # Where the CDF reaches `p`, which it does up to the mass of the law.
 function Distributions.quantile(d::_Between, p::Real)

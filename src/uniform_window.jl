@@ -180,8 +180,8 @@ _held(h::AbstractFloat) = _fixed(h)
             cdf_ad_safe(component, _held(l))
         return _uniform_window_ibp(
             h, l, F_h, F_l,
-            _partial_expectation_at(pe, _held(h), F_h),
-            _partial_expectation_at(pe, _held(l), F_l), w
+            pe(_held(h)),
+            pe(_held(l)), w
         )
     end
     return _uw_clipped_mass(pe, h, F_h, w)
@@ -196,8 +196,8 @@ end
 function _expectation_between(
         component, pe::F, upe::G, l, h, F_l, F_h
     ) where {F, G}
-    M_l = _partial_expectation_at(pe, l, F_l)
-    M_h = _partial_expectation_at(pe, h, F_h)
+    M_l = pe(l)
+    M_h = pe(h)
     N_l, N_h = _held_finite(upe(l)), _held_finite(upe(h))
     lower, upper = M_h^2, N_l^2
     weight = upper / (lower + upper)
@@ -226,7 +226,7 @@ end
 # `(h F(h) - M(h)) / w` for a window clipped at the support edge, where `M`
 # is the partial expectation: the mass the window puts below `h`.
 @inline function _uw_clipped_mass(pe, h, F_h, w)
-    return (h * F_h - _partial_expectation_at(pe, _held(h), F_h)) / w
+    return (h * F_h - pe(_held(h))) / w
 end
 
 @doc "
@@ -262,92 +262,11 @@ pe(1.0)
 "
 function partial_expectation end
 
-# Recursion P(k+1, y) = P(k, y) - y^k e^{-y}/Γ(k+1) keeps this to one
-# regularised-incomplete-gamma call per endpoint rather than two.
-# Computed in log space: `gamma(k+1)` overflows before `loggamma(k+1)`
-# does, so this stays finite (and correctly underflows to `0`) for
-# shapes where the linear-space product would hit `Inf * 0`.
-#
-# A callable struct rather than a closure so `uniform_window_cdf` can hand it
-# the CDF value it has already computed at the same point: `(g)(t, F)` reuses
-# `F = cdf(component, t)` instead of evaluating the incomplete gamma a second
-# time, and `(g)(t)` computes it, so the public one-argument contract holds.
-struct _GammaPartialExpectation{C <: Gamma, L <: Real}
-    component::C
-    log_g::L
-end
-
-function (g::_GammaPartialExpectation)(t, F)
-    k, θ = shape(g.component), scale(g.component)
-    y = t / θ
-    rem = exp(k * log(y) - y - g.log_g)
-    return k * θ * (F - rem)
-end
-
-function (g::_GammaPartialExpectation)(t)
-    return g(t, cdf_ad_safe(g.component, t))
-end
-
-function partial_expectation(component::Gamma)
-    return _GammaPartialExpectation(
-        component, SpecialFunctions.loggamma(shape(component) + 1)
-    )
-end
-
-# `partial_expectation(pe)(t)` given `F = cdf(component, t)` the caller has
-# already computed: only the Gamma form can use it, any other closure
-# recomputes what it needs.
-@inline _partial_expectation_at(pe, t, F) = pe(t)
-@inline _partial_expectation_at(pe::_GammaPartialExpectation, t, F) = pe(t, F)
-
-# The mass a clipped window puts below `h` for a `Gamma`, `θ E[(y - T)+] / w`
-# with `y = h / θ`. For `y <= 1` it is summed as a series, which keeps the
-# lower tail free of the cancellation between `h F(h)` and `M(h)`:
-# `y^(k+1) / Γ(k+2) * Σ_j (-y)^j / j! * k (k+1) / ((k+j) (k+j+1))`.
-const _GAMMA_LOWER_TERMS = 20
-
-function _gamma_lower_series(k, y)
-    term = one(y)
-    acc = one(y)
-    for j in 1:_GAMMA_LOWER_TERMS
-        term *= -y / j
-        acc += term * (k / (k + j)) * ((k + 1) / (k + j + 1))
-    end
-    return acc
-end
-
-function _gamma_lower_logmass(g::_GammaPartialExpectation, h, w)
-    k, θ = shape(g.component), scale(g.component)
-    y = h / θ
-    return log(θ) + (k + 1) * log(y) - SpecialFunctions.loggamma(k + 2) +
-        log(_gamma_lower_series(k, y)) - log(w)
-end
-
-@inline function _uw_clipped_mass(g::_GammaPartialExpectation, h, F_h, w)
-    if primal(h) / primal(scale(g.component)) <= 1
-        return exp(_gamma_lower_logmass(g, h, w))
-    end
-    return (h * F_h - g(_held(h), F_h)) / w
-end
-
-# The partial expectation is the mean times the CDF of the
-# parameter-shifted LogNormal(μ + σ², σ).
-partial_expectation(component::LogNormal) =
-    _lognormal_expectation(component, cdf_ad_safe, logcdf_ad_safe)
-
-function _lognormal_expectation(
-        component::LogNormal, prob::F, logprob::G
-    ) where {F, G}
-    μ, σ = meanlogx(component), stdlogx(component)
-    shifted = LogNormal(μ + σ^2, σ)
-    return _mean_times(μ + σ^2 / 2, shifted, prob, logprob)
-end
-
 # A probability of `law` times a mean given by its log. A heavy tail has a mean
-# that overflows (a `LogNormal` from σ of about 38), where the probability
-# underflows. From well before that the product is taken in logs, a form that is
-# always right but takes twice as long. A product that itself overflows stays
-# just finite, as a reverse pass would multiply its infinity by zero.
+# that overflows, where the probability underflows. From well before that the
+# product is taken in logs, a form that is always right but takes twice as long.
+# A product that itself overflows stays just finite, as a reverse pass would
+# multiply its infinity by zero.
 function _mean_times(log_m, law, prob::F, logprob::G) where {F, G}
     largest = log(floatmax(float(typeof(primal(log_m))))) - 1
     in_logs = primal(log_m) > 0.7 * largest
@@ -407,21 +326,6 @@ function partial_expectation(component::Beta)
         primal(t) >= 1 && return convert(T, m)
         return convert(T, m * cdf_ad_safe(shifted, t))
     end
-end
-
-function partial_expectation(component::Erlang)
-    g = Gamma(
-        oftype(float(scale(component)), shape(component)), scale(component);
-        check_args = false
-    )
-    return partial_expectation(g)
-end
-
-function partial_expectation(component::Chisq)
-    g = Gamma(
-        dof(component) / 2, oftype(float(dof(component)), 2); check_args = false
-    )
-    return partial_expectation(g)
 end
 
 function partial_expectation(component::Uniform)
@@ -508,29 +412,6 @@ upe(1.0)
 "
 function upper_partial_expectation end
 
-# Q(k + 1, y) = Q(k, y) + y^k e^{-y}/Γ(k+1), the survival mirror of the
-# recursion `partial_expectation(::Gamma)` uses. A sum of non-negative
-# terms, so the thinning tail never cancels against the mean. Built from
-# `exp(logccdf_ad_safe(...))`, not linear-space `ccdf_ad_safe(...)`:
-# `ccdf_ad_safe(::Gamma)` is `1 - _gamma_cdf(...)`, which loses accuracy
-# in exactly the far right tail this recursion exists to stay accurate
-# in, while `logccdf_ad_safe(::Gamma)` computes the survival directly and
-# stays accurate there. The remainder term is the same log-space
-# computation as `partial_expectation(::Gamma)`, for the same reason.
-function upper_partial_expectation(component::Gamma)
-    k, θ = shape(component), scale(component)
-    log_g = SpecialFunctions.loggamma(k + 1)
-    return function (t)
-        t <= 0 && return k * θ * one(float(t))
-        y = t / θ
-        rem = exp(k * log(y) - y - log_g)
-        return k * θ * (exp(logccdf_ad_safe(component, t)) + rem)
-    end
-end
-
-upper_partial_expectation(component::LogNormal) =
-    _lognormal_expectation(component, ccdf_ad_safe, logccdf_ad_safe)
-
 function upper_partial_expectation(component::Weibull)
     k, λ = shape(component), scale(component)
     above = _weibull_expectation(k, λ, ccdf_ad_safe, logccdf_ad_safe)
@@ -568,21 +449,6 @@ function upper_partial_expectation(component::Beta)
         primal(t) >= 1 && return zero(T)
         return convert(T, m * ccdf_ad_safe(shifted, t))
     end
-end
-
-function upper_partial_expectation(component::Erlang)
-    g = Gamma(
-        oftype(float(scale(component)), shape(component)), scale(component);
-        check_args = false
-    )
-    return upper_partial_expectation(g)
-end
-
-function upper_partial_expectation(component::Chisq)
-    g = Gamma(
-        dof(component) / 2, oftype(float(dof(component)), 2); check_args = false
-    )
-    return upper_partial_expectation(g)
 end
 
 function upper_partial_expectation(component::Uniform)
@@ -641,18 +507,6 @@ function upper_partial_expectation(component::Pareto)
         t <= xm && return convert(T, m)
         return convert(T, m * (xm / t)^(α - 1))
     end
-end
-
-# Canonical base for uniform-window families whose EpiAwareADTools CDF rules
-# live on Gamma (Erlang, Chisq).
-@inline _uniform_window_base(d) = d
-@inline function _uniform_window_base(d::Erlang)
-    return Gamma(
-        oftype(float(scale(d)), shape(d)), scale(d); check_args = false
-    )
-end
-@inline function _uniform_window_base(d::Chisq)
-    return Gamma(dof(d) / 2, oftype(float(dof(d)), 2); check_args = false)
 end
 
 # Integrated CDF K_1(t) = ∫_{x_m}^t F(u) du for Pareto, finite for all alpha > 0
@@ -767,7 +621,7 @@ end
 end
 
 const _WINDOW_FAMILIES = Union{
-    Gamma, LogNormal, Weibull, Exponential, Normal, Beta, Erlang, Chisq,
+    Weibull, Exponential, Normal, Beta,
 }
 const _SPECIAL_WINDOW_FAMILIES = Union{Pareto, InverseGamma, LogLogistic}
 
@@ -868,8 +722,8 @@ function convolved_cdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    base = _uniform_window_base(component)
-    return uniform_window_cdf(base, window, x, partial_expectation(base))
+    pe = partial_expectation(component)
+    return uniform_window_cdf(component, window, x, pe)
 end
 
 # Mirrored component order: dispatch, not a runtime route lookup,
@@ -914,8 +768,8 @@ function convolved_cdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    base = _uniform_window_base(component)
-    return uniform_window_cdf(base, window, x, partial_expectation(base))
+    pe = partial_expectation(component)
+    return uniform_window_cdf(component, window, x, pe)
 end
 
 function convolved_cdf(
@@ -1158,35 +1012,6 @@ end
 _uw_logcdf(component, window, x, pe) =
     _uw_log_prob(uniform_window_cdf(component, window, x, pe))
 
-# A `Gamma` window mass in the lower tail underflows in linear space long
-# before its log does, so a window clipped at zero is evaluated in log space:
-# by the series of `_gamma_lower_logmass` for `h <= θ`, and otherwise from the
-# log CDFs of the shape-`k` and shape-`k + 1` gammas when the linear value is
-# `0`. This is the same quantity `uniform_window_cdf` returns where that is
-# positive.
-function _uw_logcdf(
-        component::Gamma, window, x, pe::_GammaPartialExpectation
-    )
-    a = minimum(window)
-    w = maximum(window) - a
-    h = x - a
-    T = promote_type(float(typeof(x)), partype(component), partype(window))
-    if !(primal(h) > 0 && primal(h) <= primal(w) && isfinite(primal(h)))
-        return _uw_log_prob(uniform_window_cdf(component, window, x, pe))
-    end
-    if primal(h) / primal(scale(component)) <= 1
-        return convert(T, min(_gamma_lower_logmass(pe, h, w), zero(T)))::T
-    end
-    p = uniform_window_cdf(component, window, x, pe)
-    primal(p) > 0 && return log(p)
-    k, θ = shape(component), scale(component)
-    log_hF = log(h) + logcdf_ad_safe(component, h)
-    log_M = log(k * θ) + logcdf_ad_safe(Gamma(k + 1, θ), h)
-    primal(log_M) < primal(log_hF) || return oftype(float(p), -Inf)
-    out = log_hF + log1p(-exp(log_M - log_hF)) - log(w)
-    return convert(T, min(out, zero(out)))::T
-end
-
 # Close to one, the log CDF is read from the survival, whose digits rounding
 # towards one would lose. A closed form is right to a few `eps`, so further out
 # the log keeps about ten digits without a second evaluation.
@@ -1202,8 +1027,7 @@ function convolved_logcdf(
         m::AnalyticalSolver
     )
     component, window = components
-    base = _uniform_window_base(component)
-    l = _uw_logcdf(base, window, x, partial_expectation(base))
+    l = _uw_logcdf(component, window, x, partial_expectation(component))
     return _log_near_one(l, d, components, x, m)
 end
 
@@ -1256,11 +1080,10 @@ function convolved_ccdf(
         ::AnalyticalSolver
     )
     component, window = components
-    base = _uniform_window_base(component)
     return uniform_window_ccdf(
-        base, window, x,
-        partial_expectation(base),
-        upper_partial_expectation(base)
+        component, window, x,
+        partial_expectation(component),
+        upper_partial_expectation(component)
     )
 end
 
@@ -1351,33 +1174,6 @@ function convolved_logccdf(
     return convolved_logccdf(d, reverse(components), x, m)
 end
 
-_none_below(d, x) = primal(x) <= primal(minimum(d))
-
-# The mass of `d` on `[lo, hi]` and its log, from whichever tail keeps its
-# digits. An end at or past the support has none beyond it, and is not
-# evaluated: the derivative of a CDF there can be `NaN`.
-function _segment_mass(d, lo, hi)
-    below = _none_below(d, lo)
-    above = primal(hi) >= primal(maximum(d))
-    below && above && return one(_quad_eltype(d, lo))
-    above && return ccdf_ad_safe(d, lo)
-    F = cdf_ad_safe(d, hi)
-    below && return F
-    primal(F) > 0.5 || return F - cdf_ad_safe(d, lo)
-    return ccdf_ad_safe(d, lo) - ccdf_ad_safe(d, hi)
-end
-function _log_mass(d, lo, hi)
-    below = _none_below(d, lo)
-    above = primal(hi) >= primal(maximum(d))
-    below && above && return zero(_quad_eltype(d, lo))
-    above && return logccdf_ad_safe(d, lo)
-    l = logcdf_ad_safe(d, hi)
-    below && return l
-    primal(l) > -log(2) || return l + log1mexp(logcdf_ad_safe(d, lo) - l)
-    s = logccdf_ad_safe(d, lo)
-    return s + log1mexp(logccdf_ad_safe(d, hi) - s)
-end
-
 # f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. A mass at the noise
 # floor is found on the log scale instead. Some families' AD-safe log
 # probabilities are `-Inf` that deep in a tail (traded away for shape
@@ -1387,16 +1183,16 @@ function _uniform_window_pdf(component, x::Real, window::Uniform)
     a, b = minimum(window), maximum(window)
     w = b - a
     hi, lo = x - a, x - b
-    mass = _segment_mass(component, lo, hi)
-    if lo > minimum(component) && mass < sqrt(eps(typeof(mass)))
-        lg = _log_mass(component, lo, hi)
+    held = mass(component, lo, hi)
+    if lo > minimum(component) && held < sqrt(eps(typeof(held)))
+        lg = logmass(component, lo, hi)
         isfinite(lg) && return exp(lg) / w
         m = x - (a + b) / 2
         δ = w / (2 * sqrt(oftype(w, 3)))
         return (pdf_ad_safe(component, m - δ) + pdf_ad_safe(component, m + δ)) /
             2
     end
-    return max(mass, zero(mass)) / w
+    return max(held, zero(held)) / w
 end
 
 function convolved_pdf(
@@ -1463,7 +1259,7 @@ function _uniform_window_logpdf(component, x::Real, window::Uniform)
     S = _quad_eltype(component, float(hi))
     minimum(component) < hi && lo < maximum(component) ||
         return convert(S, isnan(x) ? NaN : -Inf)
-    result = _log_mass(component, lo, hi) - log(b - a)
+    result = logmass(component, lo, hi) - log(b - a)
     isfinite(result) && return result
     p = _uniform_window_pdf(component, x, window)
     return p <= 0 ? oftype(float(p), -Inf) : log(p)
