@@ -194,16 +194,8 @@ end
 end
 
 @testitem "evaluation_path covers every quantity's route check" begin
-    # #92's per-quantity route check (`_resolve_closed_form`, resolved
-    # once at construction -- review B) is only ever exercised through
-    # `evaluation_path`'s default `(pdf, cdf)` or an explicit `cdf`/`pdf`
-    # elsewhere in the suite, so the `logcdf`/`ccdf`/`logccdf`/`logpdf`
-    # entries go untouched without this.
-    #
-    # The uniform-window pair (Gamma + Uniform) registers a pair-specific
-    # closed form for every quantity -- `pdf`/`logpdf`/`cdf` and also
-    # `logcdf`/`ccdf`/`logccdf` -- so `:analytic` is the correct answer
-    # across the board for this pair.
+    # The default asks about `pdf` and `cdf` alone. A `Gamma` through a window
+    # has a closed form for all six.
     using ConvolvedDistributions: evaluation_path
     using Distributions
 

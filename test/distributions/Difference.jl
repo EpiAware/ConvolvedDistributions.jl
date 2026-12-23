@@ -1,9 +1,7 @@
 @testitem "Difference of Convolved cdf ForwardDiff gradient" begin
     using Distributions, ForwardDiff
 
-    # Gradient of the cdf w.r.t. the minuend's Gamma parameters through
-    # the previously-throwing nested-Convolved window path (issue #45),
-    # checked against central finite differences.
+    # The integration window comes from the quantiles of a nested `Convolved`.
     f = θ -> cdf(
         difference(
             convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4)),

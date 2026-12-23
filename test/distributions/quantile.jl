@@ -304,10 +304,7 @@ end
     using ConvolvedDistributions: quantile_by_optimisation
     using Distributions, Optimization, OptimizationOptimJL
 
-    # Works directly on any UnivariateDistribution, not only the
-    # Convolved/Difference/Product family -- this is the shared entry
-    # point other EpiAware packages reuse instead of their own copy of
-    # the same solve (#112).
+    # It takes any univariate distribution, as other packages call it too.
     d = Normal(2.0, 1.5)
     for p in (0.1, 0.5, 0.9)
         q = quantile_by_optimisation(d, p, [2.0])
