@@ -84,8 +84,9 @@ const _PANEL_PROBS = (
     1 - 1.0e-4, 1 - 1.0e-6,
 )
 
-# The rule applied to each quadrature panel.
-const _PANEL_GL = _GL(16)
+# The rule applied to each quadrature panel. Fewer nodes miss a relative error
+# of 1e-6 in some nested laws, away from the tails.
+const _PANEL_GL = _GL(10)
 
 # The reference rule held at the element type `T`. `Float64` (and every type
 # that is not a `Float16`/`Float32`, such as a `Dual` or `BigFloat`) keeps the

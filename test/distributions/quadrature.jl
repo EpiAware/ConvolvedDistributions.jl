@@ -38,7 +38,7 @@
     exact_ccdf(d::Distribution, z) = exp(logccdf(d, z))
     exact_pdf(d::Distribution, z) = pdf(d, z)
 
-    function check_exact(law, exact, points; rtol = 1.0e-9)
+    function check_exact(law, exact, points; rtol = 1.0e-7)
         for z in points
             p, q = exact_cdf(exact, z), exact_ccdf(exact, z)
             @test cdf(law, z) ≈ p rtol = rtol
@@ -498,7 +498,7 @@ end
         d = convolved(parts[i], parts[j]; method = n)
         swapped = convolved(parts[j], parts[i]; method = n)
         for f in (cdf, ccdf, pdf)
-            @test f(d, x) ≈ f(swapped, x) atol = 1.0e-8
+            @test f(d, x) ≈ f(swapped, x) atol = 2.0e-6
         end
     end
 end

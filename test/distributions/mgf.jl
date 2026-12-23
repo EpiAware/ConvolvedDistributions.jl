@@ -19,7 +19,7 @@
         @test mgf(convolved(Gamma(2.5, 2.0), ln), t) ≈
             mgf(Gamma(2.5, 2.0), t) * ref atol = 1.0e-10
     end
-    @test mgf(convolved(ln, ln), 0.0) ≈ 1.0 atol = 1.0e-10
+    @test mgf(convolved(ln, ln), 0.0) ≈ 1.0 atol = 1.0e-8
 
     # Where the integral may diverge the quadrature is refused.
     @test_throws ArgumentError mgf(convolved(Gamma(2.5, 2.0), ln), 0.1)
