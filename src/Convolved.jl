@@ -462,11 +462,19 @@ const _CONVOLVED_TAIL = 1.0e-8
     _has_own_quantile(comp, p) ||
         return _window_bound(cdf_bracket_quantile(pd, level), p, T)
     q = try
-        float(quantile(pd, level))
+        _float_quantile(pd, level)
     catch e
         e isa DomainError ? NaN : rethrow()
     end
     return _window_bound(q, p, T)
+end
+
+# `Distributions` rounds the ends of a truncated count to `Int`, which an open
+# upper end refuses.
+_float_quantile(d, p) = float(quantile(d, p))
+function _float_quantile(d::Distributions.Truncated{<:Any, Discrete}, p)
+    x = _float_quantile(d.untruncated, d.lcdf + p * d.tp)
+    return clamp(x, float(minimum(d)), float(maximum(d)))
 end
 
 # The primal law of a component, or the component itself when it names no

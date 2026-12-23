@@ -98,6 +98,8 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     D, C = map(_primal_law, _split_mixed(slot, _fold_pair(d)))
     zp = Float64(primal(z))
     bottom, top = Float64(_fold_minimum(d, D)), Float64(maximum(D))
+    few = _few_terms(q, d, slot, C, zp, bottom, top)
+    few === nothing || return few
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     isfinite(bottom) && (t0 = max(t0, ceil(Int, bottom)))
     t1 < t0 && return t0, t1
@@ -128,9 +130,27 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     return t0, t1
 end
 
+# The whole range the supports leave, where it is short enough to need no search
+# for the terms that count.
+const _FEW_TERMS = 32
+function _few_terms(q::_Density, d, slot, C, z, bottom, top)
+    ends = _fold_position(d, slot, z, Float64(primal(minimum(C)))),
+        _fold_position(d, slot, z, Float64(primal(maximum(C))))
+    return _short_range(max(bottom, minimum(ends)), min(top, maximum(ends)))
+end
+_few_terms(::_Below, d::Convolved, slot, C, z, bottom, top) = _short_range(
+    bottom, min(top, _fold_position(d, slot, z, Float64(primal(minimum(C)))))
+)
+_few_terms(q, d, slot, C, z, bottom, top) = nothing
+# One more at each end, as rounding can move an atom out.
+function _short_range(lo, hi)
+    isfinite(hi - lo) && hi - lo <= _FEW_TERMS || return nothing
+    return floor(Int, lo), ceil(Int, hi)
+end
+
 # A duck-typed count need not define `ccdf`.
 _count_above(D, k) = _mass_above(D, k)
-_count_above(D::UnivariateDistribution, k) = ccdf(D, k)
+_count_above(D::UnivariateDistribution, k) = ccdf_ad_safe(D, k)
 
 # Where `_fold_range` looks for the largest term, when the middle of `D` has
 # none above `_FOLD_BULK`: the lattice points that put `C` at these levels.
