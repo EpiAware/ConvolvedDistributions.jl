@@ -89,6 +89,10 @@ public convolve_pair, difference_pair, product_pair, ratio_pair,
 # Distributions.jl itself).
 public pgf
 
+# Of a law of offspring or of the sizes of units: the chance that a branching
+# process dies out, and how unequally a total is shared out.
+public extinction_probability, top_share, top_fraction
+
 # Quantile of any law with a `cdf`, by bracketing and bisecting it.
 public cdf_bracket_quantile
 

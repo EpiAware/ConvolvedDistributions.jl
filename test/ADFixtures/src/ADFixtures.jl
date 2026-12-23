@@ -23,6 +23,7 @@ __precompile__(false)
 
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
+    extinction_probability, top_share, top_fraction,
     tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
@@ -1556,6 +1557,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # pgf primitive: the closed-form Poisson pgf differentiated
     # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
     # The `obs` context is unused but keeps the scenario shape uniform.
+    # In log mean and log dispersion of the law of offspring.
+    offspring(θ) = NegativeBinomial(exp(θ[2]), 1 / (1 + exp(θ[1] - θ[2])))
+    _push!(
+        "Extinction probability of a NegativeBinomial",
+        (θ, ns) -> sum(ns) do n
+            extinction_probability(offspring(θ); generations = n)
+        end,
+        log.([2.0, 0.5]), (Constant([1, 5, 50]),)
+    )
+    _push!(
+        "Top share and top fraction of a NegativeBinomial",
+        (θ, xs) -> sum(xs) do x
+            top_share(offspring(θ); top = x) +
+                top_fraction(offspring(θ); share = x)
+        end,
+        log.([2.5, 0.16]), (Constant([0.2, 0.7]),)
+    )
     _push!(
         "pgf Poisson closed form wrt rate",
         (θ, _obs) -> pgf(Poisson(θ[1]), 0.6),
