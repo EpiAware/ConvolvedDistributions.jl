@@ -666,7 +666,8 @@ for (q, f) in (
 end
 
 function _count_fold(q::_Quantity, d::Compound, z::Real)
-    return _fold(q, d, Val(1), z, _fold_range(q, d, Val(1), z)...)
+    from, to = _search_range(q, d, Val(1), z)
+    return _fold(q, d, Val(1), z, from, to)
 end
 
 function _pdf_route(d::_ContinuousCompound, z::Real)

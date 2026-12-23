@@ -250,6 +250,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.0], (Constant(obs),)
     )
+    # The derivative of a narrow Gamma in its shape, which has a large value.
+    _push!(
+        "Convolved narrow Gamma+LogNormal cdf",
+        (θ, xs) -> sum(
+            x -> cdf(convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4)), x), xs
+        ),
+        [400.0, 0.005], (Constant([2.5, 3.7, 6.0]),)
+    )
     # A non-default GaussLegendre payload routes through the pluggable
     # `integrate(solver, …)` contract instead of the native quadrature's
     # fast path, but reduces through the same AD-safe weighted-sum
