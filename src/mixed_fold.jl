@@ -180,6 +180,9 @@ end
             _component_support(typeof(C)) === Discrete || !(largest > 0) ||
             !isone(occurrence_probability(C))
     ) && return t0, t1, t0, t1
+    # A law of Distributions costs less to read than its end takes to find.
+    C isa AbstractConvolvedDistribution || t1 - t0 > 8 * _FEW_TERMS ||
+        return t0, t1, t0, t1
     zp = Float64(primal(z))
     below, above = _limits(q, d, slot)
     negligible = eps() * largest
