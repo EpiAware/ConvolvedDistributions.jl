@@ -48,8 +48,8 @@
     check(batch, [0.3, 0.8], [0.6, 0.5])
 end
 
-# A law from another package with no `map_params` cannot be rebuilt on a tape, so
-# its calls are recorded step by step.
+# A law from another package with no `map_params` cannot be rebuilt on a tape,
+# so its calls are recorded step by step.
 @testitem "A law a tape cannot rebuild still has a gradient" tags = [
     :ad, :reversediff,
 ] begin
