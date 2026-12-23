@@ -15,24 +15,31 @@ using ..Batches: Batches, carry, visit
 # A law writes `tails(L, upper, t, p, c)` once: its tail at `t`, and the tail of
 # its size-biased law, which gives the integral. `upper` is `nothing` for
 # whichever side is smaller, and is returned with them. `setup` holds what every
-# point shares, with the mean first.
+# point shares, with the mean first, and is `nothing` outside a window, where the
+# second tail is not needed.
 
 setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)
-function tails(::Type{LogNormal}, side, t, (μ, σ), _)
+function tails(::Type{LogNormal}, side, t, (μ, σ), c)
     z = (log(t) - μ) / σ
     upper = side === nothing ? z > 0 : side
     s = upper ? invsqrt2 : -invsqrt2
-    return upper, erfc(s * z) / 2, erfc(s * (z - σ)) / 2
+    F = erfc(s * z) / 2
+    c === nothing && return upper, F, F
+    return upper, F, erfc(s * (z - σ)) / 2
 end
 function logtail(::Type{LogNormal}, upper, t, (μ, σ))
     return logerfc((upper ? invsqrt2 : -invsqrt2) * (log(t) - μ) / σ) - logtwo
 end
 
 setup(::Type{Gamma}, k, θ) = (k * θ, loggamma(k + 1))
-function tails(::Type{Gamma}, side, t, (k, θ), (_, log_g))
+function tails(::Type{Gamma}, side, t, (k, θ), c)
     y = t / θ
     upper = side === nothing ? y > k : side
-    term = exp(k * log(y) - y - log_g)
+    if c === nothing
+        F = gamma_tail(upper, promote(y, k)...)
+        return upper, F, F
+    end
+    term = exp(k * log(y) - y - c[2])
     upper || (G = gamma_tail(false, promote(y, k + 1)...); return upper, G + term, G)
     F = gamma_tail(true, promote(y, k)...)
     return upper, F, F + term
@@ -81,7 +88,7 @@ struct Tail{Q, L} end
 function (::Tail{Q, L})(x, p::Vararg{Real, N}) where {Q, L, N}
     T = typeof(float(+(x, p...)))
     0 < x < Inf || return T(finish(Val(Q), x > 0, zero(T)))
-    upper, F, _ = tails(L, nothing, x, p, setup(L, p...))
+    upper, F, _ = tails(L, nothing, x, p, nothing)
     return T(answer(Val(Q), upper, F, () -> logtail(L, upper, x, p)))
 end
 

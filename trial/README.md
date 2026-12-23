@@ -10,19 +10,25 @@ A family writes one function of plain numbers.
 It returns the smaller tail at a point and the tail of the size-biased law, which gives the integral.
 
 ```julia
-setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)    # the mean
-function tails(::Type{LogNormal}, side, t, (μ, σ), _)
+setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)
+function tails(::Type{LogNormal}, side, t, (μ, σ), c)
     z = (log(t) - μ) / σ
     upper = side === nothing ? z > 0 : side
     s = upper ? invsqrt2 : -invsqrt2
-    return upper, erfc(s * z) / 2, erfc(s * (z - σ)) / 2
+    F = erfc(s * z) / 2
+    c === nothing && return upper, F, F
+    return upper, F, erfc(s * (z - σ)) / 2
 end
 
 setup(::Type{Gamma}, k, θ) = (k * θ, loggamma(k + 1))
-function tails(::Type{Gamma}, side, t, (k, θ), (_, log_g))
+function tails(::Type{Gamma}, side, t, (k, θ), c)
     y = t / θ
     upper = side === nothing ? y > k : side
-    term = exp(k * log(y) - y - log_g)
+    if c === nothing
+        F = gamma_tail(upper, promote(y, k)...)
+        return upper, F, F
+    end
+    term = exp(k * log(y) - y - c[2])
     upper || (G = gamma_tail(false, promote(y, k + 1)...); return upper, G + term, G)
     F = gamma_tail(true, promote(y, k)...)
     return upper, F, F + term
@@ -66,18 +72,20 @@ So most of what is left between the design and the hand-written model is outside
 
 A batch of 30 days of a Gamma `logccdf` goes from 14 to 2.7 µs for the value, and its gradients are 7 to 100 times faster.
 
-**Slower than today:**
+**Slower than today**, all for one call at a time:
 
-- one Gamma `cdf`, in or out of a window: 31 to 33 ns for the tail, 99 to 110 ns for the window;
-- one LogNormal `cdf` or `ccdf` on Enzyme forward: 33 to 57 ns, as Enzyme can skip the value when only a gradient is asked for;
-- one LogNormal `logccdf` without a window, by up to a third on some backends;
+- the value of a Gamma `cdf`: by about 10% for the tail and 5 to 10% in a window;
+- the gradient of a LogNormal `cdf` or `ccdf` tail on Enzyme forward: 33 to 55 ns, as Enzyme can skip the value when only a gradient is asked for;
+- the gradient of a LogNormal `logccdf` tail: 45 to 80 ns on ForwardDiff, and up to about twice on Enzyme forward;
 - the first Enzyme reverse gradient of a LogNormal window: 13 to 28 s, where a Gamma falls from 48 to 34 s. This was measured on the earlier version, and none of the trial is precompiled.
+
+Every window gradient, and every batch, is faster or level on every backend.
 
 ## Which special cases can go
 
 Errors are against 2,200-bit arithmetic, for 12 delays common in models and 12 extreme ones.
 Windows run from a minute to a week, at 0.5 to 80 days, with probabilities down to 1e-12.
-The design's worst errors on the common delays are 5e-10 in a value and 4e-5 in a gradient.
+The design's worst errors on the common delays are 1e-9 in a value and 4e-5 in a gradient.
 
 | Special case today | Protects | Error without it, common delays | Code lines |
 |---|---|---|---|
@@ -86,7 +94,7 @@ The design's worst errors on the common delays are 5e-10 in a value and 4e-5 in 
 | Series and log forms for a Gamma's lower tail | lower tail, underflow | value 1e-11 | 49 |
 | Mean times a tail, in logs | a mean that overflows | none; 3% for a LogNormal with σ = 40 | 14 |
 | Choice between two partial means | heavy tails | none; value 3e-5 and gradient 8e-4 for σ = 6 and a one-minute window | 12 |
-| Short rule for narrow windows | windows far narrower than the delay | value 5e-10 for a one-minute window | 7 |
+| Short rule for narrow windows | windows far narrower than the delay | value 1e-9 for a one-minute window | 7 |
 
 **Three cases stay**, at one to four lines each:
 
@@ -94,7 +102,7 @@ The design's worst errors on the common delays are 5e-10 in a value and 4e-5 in 
 - **The first term of a tail that underflows.** Without it 36 of 432 log values on the extreme delays are infinite.
 - **A limit on the mean.** Without it a LogNormal with σ = 40 gives `NaN`.
 
-The two families' windows and tails come to 99 code lines, against about 470 today.
+The two families' windows and tails come to 105 code lines, against about 470 today.
 The gradient rules are another 356, and should replace most of the per-law rules in the EpiAwareADTools extensions. I have not counted that.
 
 **Likely to go, not yet measured in a window:**
