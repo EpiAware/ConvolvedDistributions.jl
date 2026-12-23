@@ -1,10 +1,27 @@
 # The total size of a branching process, from the law of offspring.
 
 @doc raw"""
-The distribution of the total number of cases in chains of transmission; see
+The distribution of the total number of cases in chains of transmission, made by
 [`chain_size`](@ref).
 
-$(TYPEDFIELDS)
+# Arguments
+- `law`: the distribution of the number of cases that each case causes.
+- `seeds`: the number of starting cases.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+sizes = ConvolvedDistributions.chain_size(Bernoulli(0.5))
+# Each case passes the infection on to one other with probability a half.
+round(pdf(sizes, 3); digits = 3)
+
+# output
+
+0.125
+```
+
+See also: [`chain_size`](@ref)
 """
 struct ChainSize{D} <: DiscreteUnivariateDistribution
     "The law of the number of cases that each case causes."
