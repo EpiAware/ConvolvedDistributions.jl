@@ -37,6 +37,11 @@
         @test cdf(d, q) ≈ p rtol = 1.0e-8
         @test ccdf(d, q) ≈ 1 - p rtol = 1.0e-6
     end
+    # A sum of a random number of terms, above its mass at zero.
+    d = compound(Poisson(3.0), Gamma(2.0, 1.0))
+    for p in (0.1, 0.25, 0.5, 0.75, 0.9)
+        @test cdf(d, quantile(d, p)) ≈ p atol = 1.0e-9
+    end
     # A denominator that crosses zero.
     crossing = ratio(Normal(0.0, 2.0), Logistic(0.0, 1.0))
     for p in (0.25, 0.5, 0.75)
@@ -69,6 +74,9 @@ end
             difference(Poisson(30.0), Poisson(20.0)),
             difference(Binomial(10, 0.5), Poisson(5.0)),
             product(dice(1, 3), dice(1, 4)),
+            compound(Poisson(3.0), Poisson(2.0)),
+            compound(Poisson(2.0), Bernoulli(0.3)),
+            compound(NegativeBinomial(3.0, 0.4), Geometric(0.3)),
         )
         for p in (1.0e-6, 0.05, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99, 1 - 1.0e-6)
             q = quantile(d, p)

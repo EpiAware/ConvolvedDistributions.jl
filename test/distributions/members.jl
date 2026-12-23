@@ -30,11 +30,14 @@
 end
 
 @testitem "a combination holds its parts and its solver" begin
-    using ConvolvedDistributions: Difference, Product, Ratio
+    using ConvolvedDistributions: Convolved, Difference, Product, Ratio
     using Distributions, Random
 
     x, y, n = Gamma(2.0, 1.0), LogNormal(0.5, 0.4), Poisson(3.0)
+    @test components(convolved(x, y)) === (x, y)
+    @test components === Distributions.components
     for (build, T, fields, parts) in (
+            (convolved, Convolved, (), (x, y)),
             (difference, Difference, (:x, :y), (x, y)),
             (product, Product, (:x, :y), (x, y)),
             (ratio, Ratio, (:x, :y), (x, y)),
@@ -43,7 +46,8 @@ end
         )
         d = build(parts...)
         @test d isa T
-        @test map(f -> getproperty(d, f), fields) == parts
+        isempty(fields) ||
+            @test map(f -> getproperty(d, f), fields) == parts
         @test params(d) == map(params, parts)
         @test eltype(d) == eltype(parts[2])
         @test sampler(d) === d
@@ -59,6 +63,8 @@ end
     x, y = Gamma(3.0, 1.0), Gamma(2.0, 1.0)
     standard = Normal(0.0, 1.0)
     for (d, ends) in (
+            (convolved(x, standard), (-Inf, Inf)),
+            (convolved(Uniform(0.0, 1.0), Uniform(0.0, 2.0)), (0.0, 3.0)),
             (difference(x, y), (-Inf, Inf)),
             (difference(Uniform(0.0, 1.0), Uniform(0.0, 2.0)), (-2.0, 1.0)),
             (difference(standard, standard), (-Inf, Inf)),
@@ -81,6 +87,7 @@ end
 
     unit, y = Uniform(0.0, 1.0), LogNormal(0.5, 0.4)
     for (d, below, inside, above) in (
+            (convolved(Uniform(0.0, 2.0), Uniform(0.0, 3.0)), -1.0, 2.5, 6.0),
             (difference(unit, Uniform(0.0, 2.0)), -3.0, -0.5, 2.0),
             (product(Uniform(1.0, 2.0), Uniform(3.0, 4.0)), 2.9, 5.0, 8.1),
             (ratio(Uniform(1.0, 2.0), Uniform(3.0, 4.0)), 0.2, 0.3, 0.7),
@@ -94,8 +101,18 @@ end
         @test cdf(d, below) == 0.0 && logccdf(d, below) == 0.0
         @test cdf(d, above) == 1.0 && logccdf(d, above) == -Inf
     end
+    # A batch with points on both sides, and one that is all outside.
+    d = convolved(unit, Uniform(0.0, 2.0))
+    @test cdf(d, [-1.0, 1.0, 4.0]) == [0.0, cdf(d, 1.0), 1.0]
+    @test logpdf(d, [-1.0, 1.0, 4.0]) ≈ [-Inf, logpdf(d, 1.0), -Inf]
+    for f in (cdf, pdf)
+        @test f(d, [-3.0, -2.0, -1.0]) == zeros(3)
+    end
     # The end of a half line carries no density.
-    for d in (product(Gamma(3.0, 1.0), y), ratio(Gamma(3.0, 1.0), y)),
+    for d in (
+                convolved(Gamma(3.0, 1.0), y),
+                product(Gamma(3.0, 1.0), y), ratio(Gamma(3.0, 1.0), y),
+            ),
             z in (0.0, -1.0)
         @test pdf(d, z) == 0.0
         @test logpdf(d, z) == -Inf
@@ -108,6 +125,23 @@ end
     using Distributions
 
     for (build, parts, law, zs) in (
+            (
+                convolved, (Normal(1.0, 2.0), Normal(-0.5, 1.5)),
+                Normal(0.5, 2.5), -5.0:1.0:8.0,
+            ),
+            (
+                convolved,
+                (Normal(1.0, 2.0), Normal(-0.5, 1.5), Normal(0.5, 1.0)),
+                Normal(1.0, sqrt(7.25)), -5.0:1.0:8.0,
+            ),
+            (
+                convolved, (Gamma(2.0, 1.5), Gamma(3.0, 1.5)),
+                Gamma(5.0, 1.5), 0.5:1.0:12.0,
+            ),
+            (
+                convolved, (Exponential(1.5), Exponential(1.5)),
+                Gamma(2.0, 1.5), 0.3:1.0:10.0,
+            ),
             (
                 difference, (Normal(5.0, 1.5), Normal(2.0, 2.0)),
                 Normal(3.0, 2.5), -6.0:1.0:10.0,
@@ -159,6 +193,15 @@ end
     n = 400_000
     rng = MersenneTwister(42)
     for (build, op, a, b, zs) in (
+            (convolved, +, Gamma(2.0, 1.0), y, (1.5, 2.5, 4.0, 6.0)),
+            # Families with no closed form together, and a part with no lower
+            # end.
+            (convolved, +, Gamma(2.0, 1.0), Gamma(3.0, 2.0), (5.0, 8.0)),
+            (convolved, +, Exponential(1.0), Exponential(2.0), (1.0, 3.0)),
+            (
+                convolved, +, Gamma(2.0, 1.0), Normal(0.0, 1.0),
+                (-1.0, 1.0, 3.0, 5.0),
+            ),
             (difference, -, x, y, (-1.0, 0.5, 2.0, 4.0)),
             # A part that is itself a combination, and one with no lower end.
             (
@@ -194,7 +237,13 @@ end
     x, y = Gamma(3.0, 1.0), LogNormal(0.0, 0.3)
     second(d) = var(d) + mean(d)^2
     unit = Uniform(0.0, 1.0)
+    sum_of_three = convolved(x, y, Normal(-0.5, 0.8))
     for (d, m, v) in (
+            (sum_of_three, mean(x) + mean(y) - 0.5, var(x) + var(y) + 0.64),
+            (
+                convolved(sum_of_three, Exponential(2.0)),
+                mean(x) + mean(y) + 1.5, var(x) + var(y) + 4.64,
+            ),
             (difference(x, y), mean(x) - mean(y), var(x) + var(y)),
             (
                 product(x, y), mean(x) * mean(y),
@@ -220,6 +269,8 @@ end
     # Midpoints, as the density of the product of two uniforms is infinite at 0.
     midpoints(lo, hi, h) = (lo + h / 2):h:hi
     for (d, lo, hi, h) in (
+            (convolved(wide, wider), 0.0, 5.0, 0.01),
+            (convolved(x, y), 0.0, 40.0, 0.02),
             (difference(wide, wider), -3.0, 2.0, 0.01),
             (difference(x, y), -8.0, 14.0, 0.02),
             (product(wide, wider), 0.0, 6.0, 0.01),
@@ -311,8 +362,11 @@ end
     # first `cdf` of the two laws agrees, as this part is the law of its own
     # reciprocal. The window leaves out 1e-8 of a part that is taken away.
     x, heavy = Gamma(2.0, 1.0), LogNormal(0.0, 1.5)
+    added = convolved(x, heavy)
     taken, scaled = difference(x, heavy), product(x, heavy)
     for (d, z, F, f, atol) in (
+            (added, 3.0, 0.455300951911572, 0.180646198535104, 1.0e-9),
+            (added, 10.0, 0.912194823510679, 0.0147490090653485, 1.0e-9),
             (taken, 0.0, 0.39674977955541, 0.205525747410054, 5.0e-8),
             (taken, 1.0, 0.631761989136144, 0.221923353983705, 5.0e-8),
             (scaled, 1.0, 0.39674977955541, 0.226346442279101, 1.0e-9),
