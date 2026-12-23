@@ -625,5 +625,5 @@ in core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Product, p::Real)
-    return _answer(product_quantile, d, p)
+    return _replayed(_direct_quantile, d, p, product_quantile)
 end

@@ -64,6 +64,8 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
   or `p -> Binomial(10, p)`.
+  If it captures a fitted parameter, such as `σ` in `m -> Normal(m, σ)`, a
+  compiled ReverseDiff tape gives an error when it is replayed.
 - `law`: A continuous law of the parameter, with support inside the
   parameters `family` accepts. It need not subtype `Distribution`: it needs
   `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the

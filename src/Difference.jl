@@ -364,5 +364,5 @@ core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Difference, p::Real)
-    return _answer(difference_quantile, d, p)
+    return _replayed(_direct_quantile, d, p, difference_quantile)
 end

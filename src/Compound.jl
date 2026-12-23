@@ -861,5 +861,5 @@ pair (the Bernoulli-thinning identities) is answered exactly. A
 See also: [`cdf`](@ref)
 "
 function quantile(d::Compound, p::Real)
-    return _answer(compound_quantile, d, p)
+    return _replayed(_direct_quantile, d, p, compound_quantile)
 end
