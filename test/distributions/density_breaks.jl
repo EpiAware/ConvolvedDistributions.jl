@@ -247,3 +247,19 @@ end
         @test ForwardDiff.gradient(k, v) ≈ fd rtol = 1.0e-6 atol = 1.0e-8
     end
 end
+
+@testitem "a shifted law at the lower end of its support" begin
+    using ConvolvedDistributions, Distributions
+    using EpiAwareADTools: cdf_ad_safe, ccdf_ad_safe
+
+    delay = Gamma(2.0, 1.0)
+    # With a mass there, and with none.
+    for (d, mass) in (
+            (censored(delay; lower = 1.0) + 2.0, cdf(delay, 1.0)),
+            (delay + 2.0, 0.0),
+        )
+        @test cdf_ad_safe(d, minimum(d)) ≈ mass
+        @test ccdf_ad_safe(d, minimum(d)) ≈ 1 - mass
+        @test iszero(cdf_ad_safe(d, minimum(d) - 0.1))
+    end
+end

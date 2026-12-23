@@ -504,5 +504,5 @@ the `NumericSolver` arm, which inverts the `cdf` in core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Ratio, p::Real)
-    return _answer(ratio_quantile, d, p)
+    return _replayed(_direct_quantile, d, p, ratio_quantile)
 end

@@ -760,7 +760,7 @@ fold that gets stuck inverts its `cdf` with
 See also: [`cdf`](@ref)
 "
 function quantile(d::Convolved, p::Real)
-    return _answer(convolved_quantile, d, p)
+    return _replayed(_direct_quantile, d, p, convolved_quantile)
 end
 
 # ---------------------------------------------------------------------------
