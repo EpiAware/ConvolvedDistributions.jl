@@ -1368,22 +1368,24 @@ end
 # evaluated: the derivative of a CDF there can be `NaN`.
 function _segment_mass(d, lo, hi)
     below = primal(lo) <= primal(minimum(d))
+    above = primal(hi) >= primal(maximum(d))
+    below && above && return one(cdf_ad_safe(d, lo))
+    above && return ccdf_ad_safe(d, lo)
     F = cdf_ad_safe(d, hi)
     below && return F
     primal(F) > 0.5 || return F - cdf_ad_safe(d, lo)
-    S = ccdf_ad_safe(d, lo)
-    return primal(hi) >= primal(maximum(d)) ? S : S - ccdf_ad_safe(d, hi)
+    return ccdf_ad_safe(d, lo) - ccdf_ad_safe(d, hi)
 end
 function _log_mass(d, lo, hi)
     below = primal(lo) <= primal(minimum(d))
+    above = primal(hi) >= primal(maximum(d))
+    below && above && return zero(logcdf_ad_safe(d, lo))
+    above && return logccdf_ad_safe(d, lo)
     l = logcdf_ad_safe(d, hi)
     below && return l
-    if primal(l) > -log(2)
-        s = logccdf_ad_safe(d, lo)
-        primal(hi) >= primal(maximum(d)) && return s
-        return s + log1mexp(logccdf_ad_safe(d, hi) - s)
-    end
-    return l + log1mexp(logcdf_ad_safe(d, lo) - l)
+    primal(l) > -log(2) || return l + log1mexp(logcdf_ad_safe(d, lo) - l)
+    s = logccdf_ad_safe(d, lo)
+    return s + log1mexp(logccdf_ad_safe(d, hi) - s)
 end
 
 # f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. A mass at the noise
