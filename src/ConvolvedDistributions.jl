@@ -158,6 +158,7 @@ include("fourier.jl")
 include("tilted_window.jl")
 include("uniform_window.jl")
 include("windowed_sum.jl")
+include("point_masses.jl")
 # Exact closed forms for finite-support discrete components
 # (`DiscreteNonParametric`): two atom sets collapse to one, and an atom
 # set next to a continuous component is a finite mixture of shifted or

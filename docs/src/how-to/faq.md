@@ -83,6 +83,10 @@ A discrete component that no exact route can take is refused at construction.
 Examples are a shifted count such as `Poisson(3.0) + 0.5` next to a `Gamma`, or a `ratio` of two counts.
 Quadrature integrates densities and cannot see point masses, so the alternative would be a density of zero returned silently.
 
+A delay clamped with `Distributions.censored` has point masses too, at its bounds, and so has a mixture with such a part.
+Each of these is added as a term of its own beside the integral.
+A sum in which every delay has point masses works on its own, but is refused as a part of another combination.
+
 ## Why is the package called ConvolvedDistributions when it also has `difference` and `product`?
 
 Every member is a convolution in the generalised sense.
