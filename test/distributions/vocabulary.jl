@@ -163,29 +163,41 @@ end
     @test occurrence_probability(difference(y, y)) == 1.0
 end
 
-@testitem "Only a law with quantiles of its own is asked for them" begin
+@testitem "A law with quantiles of its own is asked for them" begin
     using Distributions, Test
-    using ConvolvedDistributions: _asks_quantile
+    using ConvolvedDistributions: _window_quantile, _mesh_points, _MESH_LEVELS
 
+    # A law of another package, which counts how often it is asked.
+    struct CountedLaw <: ContinuousUnivariateDistribution
+        scale::Float64
+    end
+    const ASKED = Ref(0)
+    Distributions.params(d::CountedLaw) = (d.scale,)
+    Distributions.cdf(d::CountedLaw, x::Real) = cdf(Exponential(d.scale), x)
+    function Distributions.quantile(d::CountedLaw, p::Real)
+        ASKED[] += 1
+        return quantile(Exponential(d.scale), p)
+    end
+    @test _mesh_points(CountedLaw(2.0), Float64) ==
+        _mesh_points(Exponential(2.0), Float64)
+    @test ASKED[] == length(_MESH_LEVELS)
+
+    # Laws with only a `cdf` are searched, also inside another law.
     struct CdfOnlyLaw <: ContinuousUnivariateDistribution end
     Distributions.cdf(::CdfOnlyLaw, x::Real) = cdf(Exponential(), x)
+    Distributions.logcdf(::CdfOnlyLaw, x::Real) = logcdf(Exponential(), x)
+    Base.minimum(::CdfOnlyLaw) = 0.0
+    Base.maximum(::CdfOnlyLaw) = Inf
     struct QuantileOnlyDuck end
     Distributions.quantile(::QuantileOnlyDuck, p::Real) = p
-
-    asked = (
-        Gamma(2.0, 1.0), truncated(Gamma(2.0, 1.0); upper = 3.0),
-        2.0 * Gamma(2.0, 1.0) + 1.0, censored(Normal(), -1.0, 1.0),
-        MixtureModel([Normal(), Normal(3.0, 1.0)]), QuantileOnlyDuck(),
-    )
-    searched = (
-        CdfOnlyLaw(), truncated(CdfOnlyLaw(), 0.0, 3.0),
-        MixtureModel([CdfOnlyLaw(), CdfOnlyLaw()]),
-    )
-    for d in asked
-        @test @inferred(_asks_quantile(d))
-    end
-    for d in searched
-        @test !@inferred(_asks_quantile(d))
+    e = Exponential()
+    for p in (1.0e-6, 0.3, 0.999)
+        @test _window_quantile(CdfOnlyLaw(), p) ≈ quantile(e, p)
+        @test _window_quantile(truncated(CdfOnlyLaw(), 0.5, 3.0), p) ≈
+            quantile(truncated(e, 0.5, 3.0), p)
+        @test _window_quantile(2.0 * CdfOnlyLaw() + 1.0, p) ≈
+            quantile(2.0 * e + 1.0, p)
+        @test _window_quantile(QuantileOnlyDuck(), p) == p
     end
 end
 

@@ -446,14 +446,16 @@ const _CONVOLVED_TAIL = 1.0e-8
 # Wrapped in `float(...)`: `quantile` on a discrete distribution returns
 # an `Int` for some families (`Poisson`) and a `Float64` for others
 # (`Geometric`), and Enzyme rejects the union a caller would infer.
-@noinline function _window_quantile(comp, p::Real)
-    # Rebuilt on primal parameters when the component has `params`.
+@noinline _window_quantile(comp, p::Real) =
+    _level_quantile(comp, _primal_law(comp), p)
+# `pd` is `comp` rebuilt on primal parameters where it has `params`, which a
+# caller after several levels does once.
+function _level_quantile(comp, pd, p::Real)
     # A defective component's `cdf` levels off at its occurrence probability
     # `q`, so the quantile of the law conditional on occurrence is where the
     # `cdf` reaches `p * q`; without this the bracket never closes for large
     # `p`, and a `quantile` above the mass may throw.
     occ = primal(occurrence_probability(comp))
-    pd = _primal_law(comp)
     T = _window_float(pd)
     level = _window_level(T, occ == 1 ? p : p * occ)
     _asks_quantile(comp) ||
@@ -461,7 +463,11 @@ const _CONVOLVED_TAIL = 1.0e-8
     q = try
         _float_quantile(pd, level)
     catch e
-        e isa DomainError ? NaN : rethrow()
+        if e isa MethodError && comp isa UnivariateDistribution
+            cdf_bracket_quantile(pd, level)
+        else
+            e isa DomainError ? NaN : rethrow()
+        end
     end
     return _window_bound(q, p, T)
 end
@@ -504,18 +510,13 @@ function _window_level(::Type{T}, p) where {T <: Union{Float16, Float32}}
     return T(min(p, 1 - eps(T) / 2))
 end
 
-# Whether to ask a law for its quantiles rather than search its `cdf`. Those of
-# Distributions.jl have a method of their own, if any law inside them does. Any
-# other type is searched, unless it has no `cdf`: a missing `quantile` method
-# cannot be seen by dispatch, as `Statistics.quantile` accepts anything.
+# Whether to ask a law for its quantiles rather than search its `cdf`. A
+# distribution is expected to have them, and `_window_quantile` searches when
+# the call finds no method. A duck type is searched, unless it has no `cdf`: a
+# missing `quantile` method cannot be seen by dispatch, as `Statistics.quantile`
+# accepts anything.
 _asks_quantile(d) = !hasmethod(cdf, Tuple{typeof(d), Float64})
-_asks_quantile(d::UnivariateDistribution) =
-    parentmodule(typeof(d)) === Distributions
-_asks_quantile(d::Distributions.Truncated) = _asks_quantile(d.untruncated)
-_asks_quantile(d::Distributions.Censored) = _asks_quantile(d.uncensored)
-_asks_quantile(d::Distributions.AffineDistribution) = _asks_quantile(d.ρ)
-_asks_quantile(d::UnivariateMixture) =
-    all(_asks_quantile, Distributions.components(d))
+_asks_quantile(::UnivariateDistribution) = true
 
 # Finite window bound from a primal quantile `q` at probability `p`.
 function _window_bound(q, p::Real, ::Type{T}) where {T}

@@ -46,3 +46,19 @@ let
         ConvolvedDistributions.cdf_bracket_quantile($(Gamma(2.5, 1.7)), 0.55)
     end
 end
+
+# A sum with a law from outside Distributions that has a quantile of its own,
+# which places the panels.
+struct OutsideLaw <: ContinuousUnivariateDistribution
+    shape::Float64
+end
+_inner(d::OutsideLaw) = Gamma(d.shape, 1.5)
+Distributions.params(d::OutsideLaw) = (d.shape,)
+Base.minimum(::OutsideLaw) = 0.0
+Base.maximum(::OutsideLaw) = Inf
+for f in (:pdf, :logpdf, :cdf, :ccdf, :quantile)
+    @eval Distributions.$f(d::OutsideLaw, x::Real) = $f(_inner(d), x)
+end
+const OUTSIDE_SUM = convolved(OutsideLaw(2.0), LogNormal(1.0, 0.5))
+SUITE["Quantile"]["panels of a law from outside"] =
+    @benchmarkable cdf($OUTSIDE_SUM, 4.0)

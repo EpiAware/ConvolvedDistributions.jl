@@ -104,12 +104,17 @@ const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
     # Inside a broadcast over a tuple that inference is not cached, and a
     # nested sum repeats it at every depth.
     points = map(_ -> T(NaN), _MESH_LEVELS)
+    pd = comp isa AbstractConvolvedDistribution ? comp : _primal_law(comp)
     for i in eachindex(points)
-        x = T(_window_quantile(comp, _MESH_LEVELS[i]))
+        x = T(_level_quantile(comp, pd, _MESH_LEVELS[i]))
         points = Base.setindex(points, x, i)
     end
     return points
 end
+
+# A combination has a `_window_quantile` from those of its parts.
+_level_quantile(d::AbstractConvolvedDistribution, pd, p::Real) =
+    _window_quantile(d, p)
 
 function _bounds_quantiles(comp)
     _asks_quantile(comp) || return true
