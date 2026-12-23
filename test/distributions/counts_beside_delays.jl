@@ -110,7 +110,9 @@ end
 ] begin
     # Most values of the count put the delay past where its CDF is one or zero,
     # and those are added as the mass of the count.
-    counts = (Poisson(60.0), Poisson(1000.0), Binomial(400, 0.3), Geometric(0.02))
+    counts = (
+        Poisson(60.0), Poisson(1000.0), Binomial(400, 0.3), Geometric(0.02),
+    )
     delays = (Exponential(1.0), Gamma(2.0, 1.0), Normal(0.0, 2.0), LogNormal())
     for count in counts, delay in delays, p in (0.02, 0.5, 1 - 1.0e-9)
         # A whole number is the end of a delay from zero, where one term counts.

@@ -176,7 +176,8 @@ end
     # A sum over counts alone is cheap, and a law that may not occur has other
     # limits.
     (
-        C isa DiscreteUnivariateDistribution || !(largest > 0) ||
+        C isa DiscreteUnivariateDistribution ||
+            _component_support(typeof(C)) === Discrete || !(largest > 0) ||
             !isone(occurrence_probability(C))
     ) && return t0, t1, t0, t1
     zp = Float64(primal(z))
