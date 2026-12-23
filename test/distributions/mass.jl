@@ -86,4 +86,10 @@ end
         slopes = ForwardDiff.gradient(F, p)
         @test all(isfinite, slopes) && all(>(0), slopes)
     end
+
+    # The log has no step where the mass starts to underflow.
+    d = convolved(Gamma(2.0, 20.0), window)
+    logs = [logmass(d, x, x + 1.0) for x in 7000.0:7300.0]
+    @test all(<(0.03), abs.(diff(logs) .+ 0.05))
+    @test any(<(-360), logs)
 end

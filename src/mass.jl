@@ -33,7 +33,8 @@ true
 # See also
 - [`logmass`](@ref): its log
 """
-function mass(d, from::Real, to::Real)
+mass(d, from::Real, to::Real) = _replayed(_mass, d, from, to)
+function _mass(d, from, to)
     T = _quad_eltype(d, float(promote(from, to)[1]))
     (isnan(primal(from)) || isnan(primal(to))) && return T(NaN)
     primal(from) < primal(to) || return zero(T)
@@ -74,7 +75,8 @@ true
 # See also
 - [`mass`](@ref): the mass itself
 """
-function logmass(d, from::Real, to::Real)
+logmass(d, from::Real, to::Real) = _replayed(_logmass, d, from, to)
+function _logmass(d, from, to)
     p = mass(d, from, to)
     _underflows(p) || return log(p)
     nothing_there = oftype(p, -Inf)

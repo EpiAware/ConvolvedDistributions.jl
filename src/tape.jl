@@ -6,7 +6,8 @@
 # law rebuilt by `map_params`.
 function _replayed(f::F, d, x, rest...) where {F}
     # A number on a tape is not held in plain bits.
-    isbits(d) && isbitstype(eltype(x)) && return f(d, x, rest...)
+    isbits(d) && isbitstype(eltype(x)) && all(isbits, rest) &&
+        return f(d, x, rest...)
     return forward_differentiated(f, d, x, rest...)
 end
 

@@ -187,8 +187,10 @@ function (::_WindowMass{Q, L})(
     mass = max(upper ? v_l - v_h : v_h - v_l, zero_)
     Q === :logmass || return mass
     _underflows(mass) || return log(mass)
-    # The larger of the two tails is all there is of it.
-    return T(_log_mean_tail(L, upper, upper ? l : h, w, p))
+    larger = _log_mean_tail(L, upper, upper ? l : h, w, p)
+    primal(l) > 0 || return T(larger)
+    smaller = _log_mean_tail(L, upper, upper ? h : l, w, p)
+    return T(larger + log1mexp(smaller - larger))
 end
 
 # A law truncated to `[lo, hi]`, or censored at its ends. Inside them its tail
