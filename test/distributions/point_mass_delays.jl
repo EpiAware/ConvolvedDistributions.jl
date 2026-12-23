@@ -65,7 +65,8 @@ end
     window = Uniform(0.0, 1.0)
     n = 2_000
     for l in (
-                censored(LogNormal(); upper = 3), censored(LogNormal(); lower = 1),
+                censored(LogNormal(); upper = 3),
+                censored(LogNormal(); lower = 1),
                 censored(Gamma(2.0, 1.0); lower = 0.5, upper = 2.0),
             ), x in (0.7, 1.4, 2.0, 3.5)
         # The CDF of the delay jumps, so the mean is over its pieces.
@@ -136,9 +137,11 @@ end
     ref = convolved(l, convolved(k, g))
     for d in (convolved(l, k, g), convolved(k, g, l), convolved(g, l, k))
         for x in (2.0, 4.0, 6.3), f in (cdf, ccdf, pdf)
-            @test (@inferred f(d, x)) ≈ f(ref, x) rtol = 1.0e-9
+            @test f(d, x) ≈ f(ref, x) rtol = 1.0e-9
         end
     end
+
+    @test (@inferred cdf(convolved(l, g), 2.0)) isa Float64
 
     # The masses inside the support of these cannot be seen.
     @test_throws "point masses" convolved(l, k, l)

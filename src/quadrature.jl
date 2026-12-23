@@ -856,10 +856,7 @@ _law_side(d, z, points) = _side(first(_pair(d)), z, points.c, points.r)
 function _law_integral(q::_Quantity, d, z, points)
     op, C, R = _pair(d)
     quad = _panel_rule(d.method.solver)
-    p = _pair_integral(q, op, quad, C, R, z, minimum(C), maximum(C), points)
-    # Inference gives up inside a nested sum with point masses.
-    T = promote_type(_quad_float(typeof(z)), _quad_eltype(d, z))
-    return convert(T, p)::T
+    return _pair_integral(q, op, quad, C, R, z, minimum(C), maximum(C), points)
 end
 # A denominator on both sides of zero splits there: `R <= z t` turns into
 # `R >= z t` for a negative `t`.

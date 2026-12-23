@@ -5,7 +5,8 @@
 # The point masses of `d`, as `(place, mass)`, on live values.
 _masses(d) = ()
 _masses(d::Distributions.Censored{<:ContinuousUnivariateDistribution}) = (
-    _lower_mass(d.uncensored, d.lower)..., _upper_mass(d.uncensored, d.upper)...,
+    _lower_mass(d.uncensored, d.lower)...,
+    _upper_mass(d.uncensored, d.upper)...,
 )
 _lower_mass(d, ::Nothing) = ()
 _lower_mass(d, x) = ((x, cdf_ad_safe(d, x)),)
