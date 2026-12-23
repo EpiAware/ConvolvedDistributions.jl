@@ -175,6 +175,14 @@ occurrence_probability(d::Convolved) =
 function occurrence_probability(d::Union{Difference, Product, Ratio})
     return occurrence_probability(d.x) * occurrence_probability(d.y)
 end
+occurrence_probability(d::Distributions.AffineDistribution) =
+    occurrence_probability(d.ρ)
+# As one less what never occurs, which is exactly one where every part does.
+function occurrence_probability(d::UnivariateMixture)
+    return 1 - sum(zip(components(d), probs(d))) do (c, p)
+        p * (1 - occurrence_probability(c))
+    end
+end
 
 get_dist(d::Convolved) = collect(d.components)
 get_dist(d::Difference) = [d.x, d.y]
@@ -216,4 +224,60 @@ end
 # summand's occurrence probability `q`.
 function occurrence_probability(d::Compound)
     return pgf(d.count, occurrence_probability(d.summand))
+end
+
+@doc raw"""
+    density_breaks(d)
+
+The points inside the support of `d` where its density jumps or has a corner.
+
+A sum, difference, product or ratio ends a panel of its quadrature at each of
+them, as a panel that crosses a jump loses accuracy.
+A package whose distribution has such points, such as a delay with a hazard that
+changes at given times, adds a method that returns them as a tuple or a vector.
+The fallback returns none.
+The ends of the support are known already and need not be listed.
+
+# Arguments
+- `d`: a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.density_breaks(Gamma(2.0, 1.5))
+
+# output
+
+()
+```
+"""
+density_breaks(d) = ()
+density_breaks(d::Distributions.Truncated) = density_breaks(d.untruncated)
+density_breaks(d::Distributions.Censored) = density_breaks(d.uncensored)
+density_breaks(d::Distributions.AffineDistribution) =
+    map(x -> d.μ + d.σ * x, density_breaks(d.ρ))
+density_breaks(d::UnivariateMixture) =
+    _joined(map(density_breaks, components(d)))
+_joined(::AbstractVector{Tuple{}}) = ()
+_joined(breaks) = reduce(vcat, map(collect, breaks))
+
+# A combination has a corner where a jump of one part meets an end or a jump of
+# another. Without a jump in any part it lists none, though it may have corners
+# at the ends alone, which the quadrature finds for itself.
+_places(d) = (minimum(d), maximum(d), density_breaks(d)...)
+_meetings(op, xs, ys) =
+    filter(isfinite ∘ primal, vec([op(x, y) for x in xs, y in ys]))
+function density_breaks(d::Convolved)
+    all(c -> isempty(density_breaks(c)), d.components) && return ()
+    return mapreduce(
+        _places, (xs, ys) -> _meetings(+, xs, ys), d.components
+    )
+end
+density_breaks(d::Difference) = _pair_breaks(-, d)
+density_breaks(d::Product) = _pair_breaks(*, d)
+density_breaks(d::Ratio) = _pair_breaks(/, d)
+function _pair_breaks(op, d)
+    isempty(density_breaks(d.x)) && isempty(density_breaks(d.y)) && return ()
+    return _meetings(op, _places(d.x), _places(d.y))
 end
