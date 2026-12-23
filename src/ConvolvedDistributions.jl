@@ -67,7 +67,7 @@ using Distributions: Distributions, UnivariateDistribution,
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf
 
-using LogExpFunctions: log1mexp, logsubexp
+using LogExpFunctions: log1mexp
 
 # The shared EpiAware AD-safety layer: the tape-strip pair keeps quadrature
 # hyperparameters (window endpoints, panel breaks) off the AD path, and the
@@ -161,6 +161,7 @@ include("fourier.jl")
 include("tilted_window.jl")
 include("uniform_window.jl")
 include("windowed_sum.jl")
+include("point_masses.jl")
 # Exact closed forms for finite-support discrete components
 # (`DiscreteNonParametric`): two atom sets collapse to one, and an atom
 # set next to a continuous component is a finite mixture of shifted or

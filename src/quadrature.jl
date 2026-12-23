@@ -603,7 +603,9 @@ struct _PairPoints{T}
     cpeaks::NTuple{2, T}
     rpeaks::NTuple{2, T}
 end
-@noinline function _pair_points(C, R, ::Type{T}) where {T}
+@noinline _pair_points(C, R, ::Type{T}) where {T} =
+    _smooth_pair_points(_between_masses(C), _between_masses(R), T)
+function _smooth_pair_points(C, R, ::Type{T}) where {T}
     c, r = _mesh_points(C, T), _mesh_points(R, T)
     return _PairPoints{T}(
         c, r, _mesh_powers(C, c), _mesh_powers(R, r),
@@ -613,8 +615,19 @@ end
 
 # ∫ K(r(t)) f_C(t) dt over `t` in the branch `[tlo, thi]` of `C`'s support, for
 # the quantity `q` at `z`; see the top of this file. `quad(g, a, b)` integrates
-# one panel.
-function _pair_integral(
+# one panel. The point masses of a law are terms of their own.
+function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
+    isempty(_masses(C)) && isempty(_masses(R)) &&
+        return _smooth_integral(q, op, quad, C, R, z, tlo, thi, points)
+    D = _between_masses(C)
+    # A CDF of `R` has its masses, and only a density leaves them out.
+    S = q isa _Density ? _between_masses(R) : _with_masses(R)
+    lo, hi = _max2(tlo, minimum(D)), _min2(thi, maximum(D))
+    return _mass_terms(q, op, C, R, D, S, z, tlo, thi) +
+        _smooth_integral(q, op, quad, D, S, z, lo, hi, points)
+end
+
+function _smooth_integral(
         q::Q, op::O, quad::F, C, R, z, tlo, thi, points::_PairPoints{P}
     ) where {Q <: _Quantity, O <: _PairOp, F, P}
     r1, r2 = minimum(R), maximum(R)
@@ -833,7 +846,7 @@ end
 # The operation of a law, its integration component `C` and the other, `R`. A
 # sum splits into halves, so its depth grows with the log of its length.
 function _pair(d::Convolved)
-    first_half, second_half = _halves(d.components)
+    first_half, second_half = _groups(d.components)
     return _Sum(), _rest_distribution(second_half, d.method),
         _rest_distribution(first_half, d.method)
 end
@@ -1010,7 +1023,9 @@ function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
         minimum(X), maximum(X), x
     )
 end
-@noinline function _expectation_points(X, points)
+@noinline _expectation_points(X, points) =
+    _smooth_expectation_points(_between_masses(X), points)
+function _smooth_expectation_points(X, points)
     x = _mesh_points(X, Float64)
     none = (Inf, Inf)
     return _PairPoints{Float64}(

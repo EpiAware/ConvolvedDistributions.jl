@@ -132,18 +132,6 @@ _tilted_terms(comp::Chisq, r, q, d, shift) = _tilted_terms(
     r, q, d, shift
 )
 
-# The log of the mass on `[q, d]`, from whichever tail keeps its digits.
-function _log_mass(dist, q, d)
-    primal(q) <= primal(minimum(dist)) && return logcdf_ad_safe(dist, d)
-    upper = primal(q) > primal(mean(dist))
-    if upper
-        la = logccdf_ad_safe(dist, q)
-        return la + log1mexp(logccdf_ad_safe(dist, d) - la)
-    end
-    lb = logcdf_ad_safe(dist, d)
-    return lb + log1mexp(logcdf_ad_safe(dist, q) - lb)
-end
-
 # A `LogNormal` has no closed form, but `exp(-r u)` can be expanded in powers of
 # `u`: with `M_n = ∫_q^d u^n f(u) du`,
 #   D = (exp(r d) - 1) M_0 + exp(r d) Σ_{n ≥ 1} (-r)^n M_n / n!

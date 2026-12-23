@@ -103,12 +103,18 @@ function _windowed_mass(
     # Where `X` is past its support for the whole window the integrand is `w`,
     # and where it is for part of the window, linear.
     t1, t2 = s1 - x_end, s2 - x_end
-    mass += w * (lower ? cdf_ad_safe(Y, t1) : _mass_above(Y, t2))
+    whole = _with_masses(Y)
+    mass += w * (lower ? cdf_ad_safe(whole, t1) : _mass_above(whole, t2))
+    D, past, s = _between_masses(Y), _PastSupport(mean(X)), lower ? s2 : s1
     line = _pair_integral(
-        _partial(q), _Sum(), quad, Y, _PastSupport(mean(X)), lower ? s2 : s1,
-        _max2(t1, minimum(Y)), _min2(t2, maximum(Y)),
-        _past_support(points)
+        _partial(q), _Sum(), quad, D, past, s,
+        _max2(t1, minimum(D)), _min2(t2, maximum(D)), _past_support(points)
     )
+    # A mass at `t1` is in the terms above.
+    for (t, m) in _masses(Y)
+        primal(t1) < primal(t) <= primal(t2) || continue
+        line += m * _kernel(_partial(q), _Sum(), past, t, s - t)
+    end
     return larger + line, mass + line
 end
 
