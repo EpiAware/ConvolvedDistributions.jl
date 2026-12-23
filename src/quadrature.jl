@@ -141,11 +141,21 @@ function _combined(::_Quotient, c, c_opposite, r::T) where {T}
 end
 
 # The outermost levels hold too little mass to need panels, except those of the
-# end that a tail comes from. Past them all, every level can matter.
-function _drop_tails(x::_MeshPoints{T}, side::Int) where {T}
+# end that a tail comes from. Past them all, every level can matter. They are
+# also kept by a jump inside the support, as a panel that crosses one misplaces
+# the mass of the levels it skips.
+function _drop_tails(x::_MeshPoints{T}, side::Int, ends) where {T}
     n = length(x)
-    keep(i) = (i > 2 || side < 0) && (i < n - 1 || side > 0)
+    low = side < 0 || _starts_inside(x, ends[1])
+    high = side > 0 || _starts_inside(reverse(x), ends[2])
+    keep(i) = (i > 2 || low) && (i < n - 1 || high)
     return ntuple(i -> keep(i) ? x[i] : T(NaN), Val(length(_MESH_LEVELS)))
+end
+# Whether the quantiles close in on a point that is not the end of the support:
+# there is no mass before it, and the density jumps there.
+function _starts_inside(x, support_end)
+    near, far = abs(x[2] - x[1]), abs(x[3] - x[2])
+    return 20 * near < far && abs(x[1] - support_end) > far
 end
 # The end of `C` that a tail of the combination comes from.
 _side_of_c(::Union{_Sum, _Scaled}, side) = side
@@ -289,8 +299,8 @@ _edge_points(c::Union{Convolved, Difference}) = _kinks(c)
 _kinks(d::Difference) =
     Float64[primal(p) for p in _peaks(d) if isfinite(primal(p))]
 function _edge_points(c)
-    ends = (Float64(primal(minimum(c))), Float64(primal(maximum(c))))
-    return Float64[e for e in ends if isfinite(e)]
+    points = (minimum(c), maximum(c), density_breaks(c)...)
+    return Float64[primal(p) for p in points if isfinite(primal(p))]
 end
 
 # ---------------------------------------------------------------------------
@@ -475,8 +485,8 @@ end
     tail = _side(op, z, cpts, rpts)
     bulk = tail == 0
     far = _side(op, z, cpts, rpts, _OUTERMOST) != 0
-    cmesh = far ? cpts : _drop_tails(cpts, _side_of_c(op, tail))
-    rmesh = far ? rpts : _drop_tails(rpts, tail)
+    cmesh = far ? cpts : _drop_tails(cpts, _side_of_c(op, tail), cends)
+    rmesh = far ? rpts : _drop_tails(rpts, tail, rends)
     up = _increasing(op, z)
     to_t(r) = _inverse(op, z, r)
     to_r(t) = _partner(op, z, t)
@@ -601,7 +611,12 @@ function _pair_integral(
         q::Q, op::O, quad::F, C, R, z, tlo, thi, points::_PairPoints{P}
     ) where {Q <: _Quantity, O <: _PairOp, F, P}
     r1, r2 = minimum(R), maximum(R)
-    T = float(promote_type(map(typeof, (z, tlo, thi, r1, r2))..., P))
+    T = float(
+        promote_type(
+            map(typeof, (z, tlo, thi, r1, r2))...,
+            _breaks_type(density_breaks(C)), _breaks_type(density_breaks(R)), P
+        )
+    )
     a, b = T(tlo), T(thi)
     up = _increasing(op, primal(z))
     t1, t2 = _ordered((T(_inverse(op, z, r1)), T(_inverse(op, z, r2))), up)
@@ -628,24 +643,27 @@ function _pair_integral(
         (T(minimum(C)), T(maximum(C))), (T(r1), T(r2)),
         points.cpowers, points.rpowers
     )
-    _has_peak(C) || _has_peak(R) || return result +
+    _in_pieces(C) || _in_pieces(R) || return result +
         _window_integral(q, op, quad, C, R, z, lo, hi, ends, points)
-    # One piece between each two peaks.
+    # One piece between each two peaks or breaks, with live ends, as the integral
+    # changes when a jump moves.
     at_c, at_r = _peaks_or_ends(C), _peaks_or_ends(R)
     from = lo
     while primal(from) < primal(hi)
         to = hi
+        for t in density_breaks(C)
+            to = _nearest_after(from, T(t), to)
+        end
+        for r in density_breaks(R)
+            to = _nearest_after(from, T(_inverse(op, z, r)), to)
+        end
         for i in 1:2
             isfinite(points.cpeaks[i]) || continue
-            t = T(at_c[i])
-            primal(from) < primal(t) < primal(to) || continue
-            to = t
+            to = _nearest_after(from, T(at_c[i]), to)
         end
         for i in 1:2
             isfinite(points.rpeaks[i]) || continue
-            t = T(_inverse(op, z, at_r[i]))
-            primal(from) < primal(t) < primal(to) || continue
-            to = t
+            to = _nearest_after(from, T(_inverse(op, z, at_r[i])), to)
         end
         piece = _piece_ends(op, z, ends, at_c, at_r, points, from, to, up)
         result += _window_integral(
@@ -655,6 +673,11 @@ function _pair_integral(
     end
     return result
 end
+
+_breaks_type(breaks) = eltype(breaks)
+_breaks_type(breaks::Tuple) = promote_type(map(typeof, breaks)...)
+_in_pieces(d) = _has_peak(d) || !isempty(density_breaks(d))
+_nearest_after(from, t, to) = primal(from) < primal(t) < primal(to) ? t : to
 
 # The ends of a window: where the rough ends of `C` and `R` are, live, each as a
 # value of its own component, and their powers.

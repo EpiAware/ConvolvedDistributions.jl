@@ -175,6 +175,10 @@ occurrence_probability(d::Convolved) =
 function occurrence_probability(d::Union{Difference, Product, Ratio})
     return occurrence_probability(d.x) * occurrence_probability(d.y)
 end
+occurrence_probability(d::Distributions.AffineDistribution) =
+    occurrence_probability(d.ρ)
+occurrence_probability(d::UnivariateMixture) =
+    sum(((c, p),) -> p * occurrence_probability(c), zip(components(d), probs(d)))
 
 get_dist(d::Convolved) = collect(d.components)
 get_dist(d::Difference) = [d.x, d.y]
@@ -217,3 +221,36 @@ end
 function occurrence_probability(d::Compound)
     return pgf(d.count, occurrence_probability(d.summand))
 end
+
+@doc raw"""
+    density_breaks(d)
+
+The points inside the support of `d` where its density jumps or has a corner.
+
+A sum, difference, product or ratio ends a panel of its quadrature at each of
+them, as a panel that crosses a jump loses accuracy.
+A package whose distribution has such points, such as a delay with a hazard that
+changes at given times, adds a method that returns them as a tuple or a vector.
+The fallback returns none.
+The ends of the support are known already and need not be listed.
+
+# Arguments
+- `d`: a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.density_breaks(Gamma(2.0, 1.5))
+
+# output
+
+()
+```
+"""
+density_breaks(d) = ()
+density_breaks(d::Distributions.Truncated) = density_breaks(d.untruncated)
+density_breaks(d::Distributions.AffineDistribution) =
+    map(x -> d.μ + d.σ * x, density_breaks(d.ρ))
+density_breaks(d::UnivariateMixture) =
+    reduce(vcat, map(c -> collect(density_breaks(c)), components(d)))
