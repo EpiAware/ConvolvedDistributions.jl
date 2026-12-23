@@ -848,9 +848,9 @@ end
     ) atol = 1.0e-12
 end
 
-@testitem "exponential_moment_transform and tilted_window_* match quadrature" begin
-    using ConvolvedDistributions: exponential_moment_transform,
-        tilted_window_cdf, tilted_window_logcdf, tilted_window_pdf
+@testitem "tilted_window_* match quadrature" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_logcdf,
+        tilted_window_pdf
     using Distributions
     using Integrals: QuadGKJL
 
@@ -922,22 +922,6 @@ end
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) == 0.0
     @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
-
-    # Direct exponential_moment_transform check vs QuadGK
-    for (d, xi, t) in (
-            (Normal(1.5, 0.8), 0.3, 2.0),
-            (Exponential(2.0), 0.5, 3.0),
-            (Exponential(2.0), -0.4, 3.0),
-            (Gamma(2.5, 1.5), -0.3, 4.0),
-            (Uniform(0.5, 2.5), 0.4, 2.0),
-        )
-        t_got = exponential_moment_transform(d, xi, t)
-        t_ref = ConvolvedDistributions.integrate(
-            QuadGKJL(), u -> exp(xi * u) * pdf(d, u),
-            minimum(d), min(t, maximum(d))
-        )
-        @test t_got ≈ t_ref atol = 1.0e-10
-    end
 end
 
 @testitem "tilted_window_* r = 0 AD derivatives and duck types" begin

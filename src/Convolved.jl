@@ -640,32 +640,6 @@ end
     return resize!(breaks, n)
 end
 
-# Quantile-panelled scalar quadrature: integrate `f` over `[lo, hi]` by
-# splitting the window at the integration component's quantile breaks
-# and applying the `_PANEL_GL` rule per panel, so node density follows
-# the component's mass even when a heavy tail stretches the window
-#. The interior breaks are primal constants (see
-# `_panel_breaks`); the outermost panels keep the live `lo`/`hi`
-# endpoints, so gradient flow through the window bounds matches the old
-# single-window rule. A window with no interior breaks (within one
-# quantile band, or in a far tail) falls back to the single-window
-# `_CONVOLVED_GL` rule unchanged.
-function _panel_integrate(f::F, lo, hi, comp) where {F}
-    T = _small_float(promote_type(typeof(primal(lo)), typeof(primal(hi))))
-    lop, hip = T(primal(lo)), T(primal(hi))
-    breaks = _panel_breaks(comp, lop, hip)
-    isempty(breaks) && return gl_integrate(f, lo, hi)
-    n = length(breaks)
-    acc = gl_integrate(f, lo, _fixed(breaks, 1), _PANEL_GL)
-    for i in 1:(n - 1)
-        acc += gl_integrate(
-            f, _fixed(breaks, i), _fixed(breaks, i + 1), _PANEL_GL
-        )
-    end
-    acc += gl_integrate(f, _fixed(breaks, n), hi, _PANEL_GL)
-    return acc
-end
-
 # `q` (an occurrence probability) as the working float type `T`: the mass a
 # defective law's cdf saturates at. A plain `Float64` is converted to `T` so
 # `Float32` routes keep one concrete type; an AD number (a defective
@@ -703,20 +677,12 @@ _quad_eltype(d, z::Real) = float(promote_type(typeof(z), safe_partype(d)))
 _rest_distribution(c::Tuple{Any}, method) = c[1]
 _rest_distribution(c::Tuple, method) = Convolved(c, method)
 
-# Scalar min/max helpers, promoting to a common type first. Every
-# continuous-only call site historically had `a` and `b` already the
-# same type (Float64 bounds on both sides), so a bare `a < b ? a : b`
-# was type-stable in practice; a discrete component's `minimum`/`maximum`
-# is often `Int` (e.g. `minimum(Poisson) == 0`) while the other side is
-# `Float64`, and without promotion the ternary infers a
-# `Union{Int, Float64}` result. That union is harmless for the
-# continuous numeric path (later arithmetic resolves it), but it reaches
-# the differentiated closure on the exact discrete lattice fold and
-# Enzyme's type analysis rejects unions outright
-# (`IllegalTypeAnalysisException`), so promoting here — not deeper in
-# the call chain — is what keeps every route AD-safe.
-_min2(a, b) = ((pa, pb) = promote(a, b); pa < pb ? pa : pb)
-_max2(a, b) = ((pa, pb) = promote(a, b); pa > pb ? pa : pb)
+# Scalar min/max helpers. The arguments are promoted first, as the end of a
+# discrete component is often an `Int`, and Enzyme refuses the union the ternary
+# would then return. Values alone are compared, as `<` on ForwardDiff numbers
+# goes on to their derivatives; where they are equal the second is returned.
+_min2(a, b) = ((pa, pb) = promote(a, b); primal(pa) < primal(pb) ? pa : pb)
+_max2(a, b) = ((pa, pb) = promote(a, b); primal(pa) > primal(pb) ? pa : pb)
 
 # ---------------------------------------------------------------------------
 # Route selection: numeric quadrature vs the exact discrete lattice fold

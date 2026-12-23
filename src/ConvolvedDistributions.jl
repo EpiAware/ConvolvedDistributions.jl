@@ -1,23 +1,18 @@
 @doc """
     ConvolvedDistributions
 
-Raw-distribution convolution and the shared numeric quadrature machinery for
-the EpiAware distribution-operations stack. Provides [`Convolved`](@ref) (the
-sum of independent components), [`Difference`](@ref) (the `X - Y` dual),
-[`Product`](@ref) (the `X * Y` Mellin convolution for non-negative
-components), [`Ratio`](@ref) (the `X / Y` quotient), [`Compound`](@ref)
-(the random-length sum `X_1 + ... + X_N`), the pluggable Gauss-Legendre
-`integrate`/`gl_integrate` layer, the solver-method types
-`AnalyticalSolver`/`NumericSolver` selecting the analytic-vs-numeric
-backend, and, for discrete distributions, the probability generating
-function primitive `pgf`. Operates on any
-`Distributions.UnivariateDistribution`; no censoring. A combination whose
-components are all integer-lattice discrete distributions is itself
-discrete and evaluates exactly (an integer-lattice fold replaces
-quadrature; see [`is_exact`](@ref)), and a finite-support
-`DiscreteNonParametric` component (a discretised delay on any grid)
-combines exactly in closed form with another such component or with a
-continuous one.
+The distribution of a sum, difference, product or ratio of independent
+quantities, such as the total of an incubation period and a reporting delay.
+
+- [`convolved`](@ref): the sum of two or more independent quantities.
+- [`difference`](@ref): `X - Y`, such as the gap between two events.
+- [`product`](@ref) and [`ratio`](@ref): `X * Y` and `X / Y`.
+- [`compound`](@ref): the sum of a random number of values.
+- [`mixed`](@ref): a distribution with a random parameter.
+
+Each takes any univariate distribution from Distributions.jl and returns one.
+An exact formula is used where one exists, a sum over whole numbers for counts,
+and numerical integration otherwise; see [`is_exact`](@ref).
 
 # Examples
 ```jldoctest
@@ -83,7 +78,7 @@ using LogExpFunctions: log1mexp, logsubexp
 import EpiAwareADTools
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
-    logccdf_ad_safe, safe_partype
+    logccdf_ad_safe, logpdf_ad_safe, safe_partype
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
 # `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
