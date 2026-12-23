@@ -819,7 +819,7 @@ end
 # The operation of a law, its integration component `C` and the other, `R`. A
 # sum splits into halves, so its depth grows with the log of its length.
 function _pair(d::Convolved)
-    first_half, second_half = _halves(d.components)
+    first_half, second_half = _groups(d.components)
     return _Sum(), _rest_distribution(second_half, d.method),
         _rest_distribution(first_half, d.method)
 end
@@ -856,7 +856,10 @@ _law_side(d, z, points) = _side(first(_pair(d)), z, points.c, points.r)
 function _law_integral(q::_Quantity, d, z, points)
     op, C, R = _pair(d)
     quad = _panel_rule(d.method.solver)
-    return _pair_integral(q, op, quad, C, R, z, minimum(C), maximum(C), points)
+    p = _pair_integral(q, op, quad, C, R, z, minimum(C), maximum(C), points)
+    # Inference gives up inside a nested sum with point masses.
+    T = promote_type(_quad_float(typeof(z)), _quad_eltype(d, z))
+    return convert(T, p)::T
 end
 # A denominator on both sides of zero splits there: `R <= z t` turns into
 # `R >= z t` for a negative `t`.

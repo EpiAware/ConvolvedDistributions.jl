@@ -79,6 +79,13 @@ Distributions.partype(d::_WithMasses{D, A, B}) where {D, A, B} =
     promote_type(safe_partype(d.inner), A, B)
 Base.minimum(d::_WithMasses) = d.lo
 Base.maximum(d::_WithMasses) = d.hi
+# There is a mass at the lower end.
+_none_below(d::_WithMasses, x) = primal(x) < primal(d.lo)
+function Distributions.pdf(d::_WithMasses, x::Real)
+    f = pdf_ad_safe(d.inner, x)
+    return d.lo < x < d.hi ? f : zero(f)
+end
+Distributions.logpdf(d::_WithMasses, x::Real) = log(pdf(d, x))
 function Distributions.cdf(d::_WithMasses, x::Real)
     F = cdf_ad_safe(d.inner, x)
     return x < d.lo ? zero(F) : x >= d.hi ? one(F) : F
@@ -86,17 +93,6 @@ end
 function Distributions.ccdf(d::_WithMasses, x::Real)
     S = _survival(d.inner, x)
     return x < d.lo ? one(S) : x >= d.hi ? zero(S) : S
-end
-
-# The mass of `d` on `[lo, hi]`, from whichever tail keeps its digits. An end
-# past the support has none beyond it, and is not evaluated, as the derivative
-# of a CDF there can be `NaN`.
-function _segment_mass(d, lo, hi)
-    F = cdf_ad_safe(d, hi)
-    primal(lo) <= primal(minimum(d)) && return F
-    primal(F) > 0.5 || return F - cdf_ad_safe(d, lo)
-    S = _survival(d, lo)
-    return primal(hi) >= primal(maximum(d)) ? S : S - _survival(d, hi)
 end
 
 # Whether `d` has point masses that `_masses` does not give, as a sum does of
@@ -109,6 +105,16 @@ _hides_masses(d::Union{Difference, Product, Ratio}) =
 _hides_masses(d::UnivariateMixture) = any(_has_masses, components(d))
 _hides_masses(d::Distributions.Truncated) = _has_masses(d.untruncated)
 
+# The two halves of a sum. Where every delay in one of them has point masses, a
+# delay with some is on its own instead, so that the others keep one without.
+function _groups(c::Tuple)
+    first_half, second_half = _halves(c)
+    _hides_masses(first_half) && return (first(c),), Base.tail(c)
+    _hides_masses(second_half) && return Base.front(c), (last(c),)
+    return first_half, second_half
+end
+_hides_masses(c::Tuple) = length(c) > 1 && all(_has_masses, c)
+
 # The terms of an integral of `_pair_integral` for the masses of `C`, and for a
 # density those of `R`. `S` and `D` are the laws between the masses. The density
 # of two masses that meet is infinite at a point and is left out.
@@ -120,8 +126,12 @@ function _mass_terms(q, op, C, R, D, S, z, tlo, thi)
     q isa _Density || return of_c
     return of_c + sum(_masses(R); init = 0.0) do (r, m)
         t = _inverse(op, z, r)
-        primal(tlo) <= primal(t) <= primal(thi) && isfinite(primal(t)) ||
-            return zero(t * m)
+        # The density is that just above `z`, so of the two ends of `C` the one
+        # that `t` moves past is left out.
+        up = op isa _Quotient ? primal(r) < 0 : !(op isa _Gap)
+        inside = up ? primal(tlo) <= primal(t) < primal(thi) :
+            primal(tlo) < primal(t) <= primal(thi)
+        inside && isfinite(primal(t)) || return zero(t * m)
         return m * pdf_ad_safe(D, t) * _inverse_slope(op, z, r) *
             _density_weight(op, t)
     end
@@ -145,15 +155,15 @@ function _check_masses(d, residual::Tuple)
         ArgumentError(
             "$(nameof(typeof(d))) of components $(_family_names(d)) would " *
                 "integrate over a combination of delays that all have point " *
-                "masses, which quadrature cannot see; group each delay with " *
-                "point masses with one that has none"
+                "masses, which quadrature cannot see; combine each of them " *
+                "with a delay that has none first"
         )
     )
 end
 _nested_parts(d, residual) = residual
 function _nested_parts(d::Convolved, residual)
     length(residual) > 2 || return residual
-    first_half, second_half = _halves(residual)
+    first_half, second_half = _groups(residual)
     return (
         _rest_distribution(first_half, d.method),
         _rest_distribution(second_half, d.method),

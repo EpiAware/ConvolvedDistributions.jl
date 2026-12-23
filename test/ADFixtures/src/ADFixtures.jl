@@ -28,7 +28,7 @@ using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
-    truncated
+    truncated, censored
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -577,6 +577,44 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             xs
         ),
         [2.0, 3.0, -0.3], (Constant(cdf_obs),)
+    )
+    # Delays with point masses at the censoring points, which are fitted too.
+    mass_obs = [0.9, 2.7, 4.4]
+    _push!(
+        "Convolved censored(Gamma)+Uniform logpdf",
+        (θ, xs) -> sum(
+            logpdf(
+                convolved(
+                    censored(Gamma(θ[1], θ[2]); lower = θ[3], upper = θ[4]),
+                    Uniform(0.0, 1.0)
+                ), xs
+            )
+        ),
+        [2.0, 1.0, 0.5, 4.0], (Constant(mass_obs),)
+    )
+    _push!(
+        "Convolved censored(LogNormal)+Gamma numeric cdf",
+        (θ, xs) -> sum(
+            cdf(
+                convolved(
+                    censored(LogNormal(θ[1], θ[2]); upper = θ[3]),
+                    Gamma(θ[4], 1.5)
+                ), xs
+            )
+        ),
+        [0.1, 0.9, 3.0, 2.2], (Constant(mass_obs),)
+    )
+    _push!(
+        "Difference Gamma-censored(LogNormal) numeric logpdf",
+        (θ, xs) -> sum(
+            x -> logpdf(
+                difference(
+                    Gamma(θ[4], 1.5),
+                    censored(LogNormal(θ[1], θ[2]); lower = θ[3])
+                ), x
+            ), xs
+        ),
+        [0.1, 0.9, 0.6, 2.2], (Constant(mass_obs),)
     )
     # The first two points are inside the first window.
     for (name, make, θ0) in (
