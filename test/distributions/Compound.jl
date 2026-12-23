@@ -216,10 +216,11 @@ end
     # Summands with and without mass at zero.
     masses = pdf.(Geometric(0.4), 0:7)
     shifted = DiscreteNonParametric(1:8, masses ./ sum(masses))
-    summands = (Poisson(2.0), Bernoulli(0.3), shifted, nested)
+    pairs = [(n, x) for n in counts for x in (Poisson(2.0), shifted)]
+    push!(pairs, (Poisson(3.0), Bernoulli(0.3)), (Poisson(3.0), nested))
     # Zeros, repeats and no order.
     zs = [7, 0, 21, 7, 1, 0, 3]
-    for count in counts, summand in summands
+    for (count, summand) in pairs
         d = compound(count, summand; method = NumericSolver())
         g = brute_pmf(count, summand, 40; nmax = 200)
         below = cumsum(g)

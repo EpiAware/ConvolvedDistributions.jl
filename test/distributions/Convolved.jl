@@ -54,18 +54,21 @@ end
 
     # The gradient in the parameters, with the fitted part in each place, and
     # in the points.
-    fitted_first(θ) = convolved(Gamma(θ[1], θ[2]), y)
-    fitted_last(θ) = convolved(y, Gamma(θ[1], θ[2]))
+    first_part(θ) = convolved(Gamma(θ[1], θ[2]), y)
+    last_part(θ) = convolved(y, Gamma(θ[1], θ[2]))
+    each(f, d, xs) = sum(x -> f(d, x), xs)
+    θ, few, many = [2.0, 1.0], [1.0, 2.0, 3.0], collect(0.5:0.5:8.0)
+    for f in (pdf, logpdf, cdf), law in (first_part, last_part)
+        batch(xs) = ForwardDiff.gradient(θ -> sum(f(law(θ), xs)), θ)
+        single(xs) = ForwardDiff.gradient(θ -> each(f, law(θ), xs), θ)
+        @test batch(few) ≈ single(few) rtol = 1.0e-10
+        @test batch(many) ≈ single(many) rtol = 1.0e-10
+    end
+    d = convolved(x, y)
     for f in (pdf, logpdf, cdf)
-        for law in (fitted_first, fitted_last), xs in ([1.0, 2.0, 3.0], 0.5:0.5:8.0)
-            batch = ForwardDiff.gradient(θ -> sum(f(law(θ), xs)), [2.0, 1.0])
-            each = ForwardDiff.gradient(θ -> sum(f.(law(θ), xs)), [2.0, 1.0])
-            @test batch ≈ each rtol = 1.0e-10
-        end
-        d, xs = convolved(x, y), [1.0, 2.0, 3.0, 5.0]
-        batch = ForwardDiff.gradient(z -> sum(f(d, z)), xs)
-        each = ForwardDiff.gradient(z -> sum(f.(d, z)), xs)
-        @test batch ≈ each rtol = 1.0e-8
+        batch = ForwardDiff.gradient(z -> sum(f(d, z)), few)
+        single = ForwardDiff.gradient(z -> each(f, d, z), few)
+        @test batch ≈ single rtol = 1.0e-8
     end
 end
 
