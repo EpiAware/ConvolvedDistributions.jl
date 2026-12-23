@@ -4,15 +4,17 @@
     :ad, :reversediff_compiled,
 ] begin
     using ConvolvedDistributions, Distributions
+    using EpiAwareADTools: truncated_ad_safe
     import ForwardDiff, ReverseDiff
 
     window = Uniform(0.0, 1.0)
+    cut_off(k, θ) = truncated_ad_safe(Gamma(k, θ), 1.0, 12.5)
     laws = (
         (LogNormal, [1.5, 0.5], [1.5, 9.0]),
         (LogNormal, [1.5, 9.0], [2.0, 0.6]),
         (Gamma, [2.0, 1.0], [2.0, 20.0]), (Gamma, [2.0, 20.0], [2.0, 1.0]),
         (Gamma, [2.0, 20.0], [2.0, 0.01]),
-        ((k, θ) -> truncated(Gamma(k, θ), 1.0, 11.5), [2.0, 1.0], [2.0, 20.0]),
+        (cut_off, [2.0, 1.0], [2.0, 20.0]),
         (Pareto, [2.0, 1.5], [0.3, 1.5]), (Pareto, [0.3, 1.5], [2.0, 1.5]),
     )
     for (law, recorded, replayed) in laws
