@@ -80,21 +80,51 @@ end
     end
 end
 
-# A law from another package with no `map_params` cannot be rebuilt on a tape,
-# so its calls are recorded step by step.
-@testitem "A law a tape cannot rebuild still has a gradient" tags = [
-    :ad, :reversediff,
+# A law of another type is rebuilt from its `params`, and one whose `params` do
+# not build it is refused.
+@testitem "A tape rebuilds a law of another type or says it cannot" tags = [
+    :ad, :reversediff_compiled,
 ] begin
     using ADFixtures: _GatedExponential
     using ConvolvedDistributions, Distributions
-    using ConvolvedDistributions: _rebuilds
     import ForwardDiff, ReverseDiff
 
-    law(x) = convolved(_GatedExponential(x[1], x[2], x[3]), Gamma(2.0, 0.7))
-    @test !_rebuilds(law([2.0, 1.0, 3.0]))
-    for f in (cdf, logpdf)
-        g(x) = f(law(x), 3.4)
-        x = [2.0, 1.0, 3.0]
-        @test ReverseDiff.gradient(g, x) ≈ ForwardDiff.gradient(g, x)
+    f(x) = cdf(
+        convolved(_GatedExponential(x[1], x[2], x[3]), Gamma(2.0, 0.7)), x[4]
+    )
+    tape = ReverseDiff.compile(
+        ReverseDiff.GradientTape(f, [2.0, 1.0, 3.0, 3.4])
+    )
+    gradient = zeros(4)
+    # The gate opens after the point, and closes before it.
+    for x in ([2.0, 1.0, 3.0, 0.6], [1.4, 0.5, 2.0, 6.0])
+        ReverseDiff.gradient!(gradient, tape, x)
+        @test gradient ≈ ForwardDiff.gradient(f, x) rtol = 1.0e-8
     end
+
+    struct Shifted{T} <: ContinuousUnivariateDistribution
+        law::Gamma{T}
+        shift::T
+    end
+    Distributions.params(d::Shifted) = (params(d.law)..., d.shift)
+    Distributions.minimum(d::Shifted) = d.shift
+    Distributions.maximum(::Shifted) = Inf
+    Distributions.pdf(d::Shifted, x::Real) = pdf(d.law, x - d.shift)
+    Distributions.cdf(d::Shifted, x::Real) = cdf(d.law, x - d.shift)
+    Distributions.quantile(d::Shifted, p::Real) = quantile(d.law, p) + d.shift
+    law(x) = Shifted(Gamma(x[1], x[2]), x[3])
+    g(x) = cdf(convolved(law(x), Exponential(1.0)), 3.0)
+    @test_throws "map_params" ReverseDiff.gradient(g, [2.0, 1.0, 0.5])
+
+    # A parameter captured by the family of a mixed law cannot be reached, so
+    # its tape gives the gradient it was recorded for and refuses a replay.
+    spread(x) = mixed(m -> Normal(m, x[3]), Gamma(x[1], x[2]))
+    h(x) = cdf(convolved(spread(x), Exponential(1.0)), 3.4)
+    recorded = [2.0, 1.0, 3.0]
+    @test ReverseDiff.gradient(h, recorded) ≈
+        ForwardDiff.gradient(h, recorded)
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(h, recorded))
+    @test_throws ArgumentError ReverseDiff.gradient!(
+        zeros(3), tape, [1.5, 1.2, 2.0]
+    )
 end
