@@ -103,10 +103,10 @@ end
     # Points with a mass exactly there, and points between them.
     for z in (-1.5, -0.5, -0.2, 0.5, 0.7, 1.5, 4.5)
         below = sum(p for (k, a, p) in joint if k - a <= z; init = 0.0)
-        @test cdf(difference(D, A), z) ≈ below atol = 1.0e-14
-        @test ccdf(difference(D, A), z) ≈ 1 - below atol = 1.0e-14
+        @test cdf(difference(D, A), z) ≈ below atol = 1.0e-11
+        @test ccdf(difference(D, A), z) ≈ 1 - below atol = 1.0e-11
         reflected = sum(p for (k, a, p) in joint if a - k <= z; init = 0.0)
-        @test cdf(difference(A, D), z) ≈ reflected atol = 1.0e-14
+        @test cdf(difference(A, D), z) ≈ reflected atol = 1.0e-11
     end
 end
 

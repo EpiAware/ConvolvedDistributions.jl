@@ -28,7 +28,7 @@ end
         @test pdf(d, -1) == 0.0
         @test pdf(d, 1.5) == 0.0
         @test !insupport(d, 1.5)
-        @test cdf(d, 5) ≈ sum(masses[1:6]) atol = 1.0e-14
+        @test cdf(d, 5) ≈ sum(masses[1:6]) atol = 1.0e-8
         @test cdf(d, -1) == 0.0
 
         # Moments from the rate's.

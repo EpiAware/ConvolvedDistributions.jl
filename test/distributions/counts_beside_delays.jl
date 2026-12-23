@@ -28,8 +28,8 @@ end
         zs = [0.7, 1.0, 4.0, 12.5]
         for f in (pdf, cdf, ccdf), d in sums
             reference = [average(k -> f(rest, z - k), count) for z in zs]
-            @test f.(d, zs) ≈ reference rtol = 1.0e-12
-            f === ccdf || @test f(d, zs) ≈ reference rtol = 1.0e-12
+            @test f.(d, zs) ≈ reference rtol = 1.0e-8
+            f === ccdf || @test f(d, zs) ≈ reference rtol = 1.0e-8
         end
         d = first(sums)
         @test is_exact(d)

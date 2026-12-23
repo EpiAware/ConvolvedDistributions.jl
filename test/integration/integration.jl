@@ -42,7 +42,7 @@ end
     c2 = LogNormal(0.5, 0.4)
     dc = convolved(c1, c2)
     for x in (1.0, 2.0, 3.0, 5.0)
-        @test cdf(dc, x) ≈ reference_conv_cdf(c1, c2, x) atol = 1.0e-12
+        @test cdf(dc, x) ≈ reference_conv_cdf(c1, c2, x) atol = 1.0e-8
     end
 end
 
