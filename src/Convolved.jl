@@ -20,7 +20,7 @@ every component is an integer-lattice discrete distribution (discrete
 with `eltype <: Integer`), `Convolved` is itself `Discrete` and its
 density/CDF are computed by an exact fold over the integer lattice
 instead of quadrature (see [`is_exact`](@ref)). Otherwise it is
-`Continuous`, as before. The lattice fold costs `O(window)` lattice
+`Continuous`. The lattice fold costs `O(window)` lattice
 points per evaluation (and multiplies across nested components), so
 evaluating at a very large point is correspondingly expensive; no cap is
 imposed.
@@ -30,17 +30,12 @@ support is read from `Base.eltype` alone. Base's fallback returns `Any`,
 which reads as continuous. A discrete duck-typed leaf must therefore
 define `Base.eltype` as an `Integer` type to reach the exact fold.
 Without it the leaf is integrated by quadrature over a comb of point
-masses and the answer is silently wrong.
+masses and the answer is wrong with no error.
 
-A two-component `Convolved` with exactly one integer-lattice discrete
-side and one non-integer-lattice side also evaluates exactly, by summing
-the other side's density/CDF over the discrete component's own lattice
-window rather than falling back to quadrature, which cannot
-integrate a component whose density is a comb of point masses. Three or
-more components with a mixed discrete/continuous split do not get this
-treatment yet and fall back to ordinary quadrature over the discrete
-side's near-zero-everywhere density -- tracked separately, not attempted
-here.
+Counts beside other components are summed over: the density or CDF is
+that of the sum of the other components, averaged over the values of the
+sum of the counts. A duck-typed count beside a continuous component throws
+an `ArgumentError`.
 
 # CDF computation
 
@@ -225,7 +220,7 @@ _family_names(d::Convolved) = nameof.(typeof.(d.components))
 # the atoms guard (`_check_atoms_visible`, interface.jl).
 function _residual_components(d::Convolved)
     d.method isa NumericSolver && return d.components
-    remaining = d.components
+    remaining = _sum_terms(d.components...)
     while length(remaining) > 1
         reduced = _collapse_analytic_pair(remaining)
         reduced === nothing && return remaining

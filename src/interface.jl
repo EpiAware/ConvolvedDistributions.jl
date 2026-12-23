@@ -576,14 +576,15 @@ function _quadrature_over_atoms(
     return !_exact_fold_route(d, residual)
 end
 
-# The integer-lattice fold takes an all-lattice residual of any arity;
-# the mixed fold takes a two-component residual with exactly one
-# integer-lattice side, both sides genuine `UnivariateDistribution`s
-# (see `_mixed_slot`).
-function _exact_fold_route(::AbstractConvolvedDistribution, residual::Tuple)
+# The integer-lattice fold takes an all-lattice residual of any arity. The
+# mixed fold takes one count and one other component, both genuine
+# `UnivariateDistribution`s (see `_mixed_slot`), and a sum is regrouped into
+# such a pair.
+_residual_pair(d, residual::Tuple) = residual
+function _exact_fold_route(d::AbstractConvolvedDistribution, residual::Tuple)
     all(c -> _component_support(typeof(c)) === Discrete, residual) &&
         return true
-    return _mixed_slot(residual) !== nothing
+    return _mixed_slot(_residual_pair(d, residual)) !== nothing
 end
 
 # ---------------------------------------------------------------------------
