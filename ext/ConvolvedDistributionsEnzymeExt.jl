@@ -96,4 +96,6 @@ EnzymeRules.inactive(::typeof(_fixed), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_route), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_strict), args...) = nothing
 
+include("enzyme_forward_rule.jl")
+
 end

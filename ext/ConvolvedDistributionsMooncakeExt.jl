@@ -145,4 +145,6 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any, Any}
 
+include("mooncake_forward_rule.jl")
+
 end

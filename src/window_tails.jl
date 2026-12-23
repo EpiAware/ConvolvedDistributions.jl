@@ -1,0 +1,249 @@
+# A delay seen through a uniform window, for the families that write `_tails`.
+#
+# The mean of a CDF over a window `[l, h]` is
+# `(h F(h) - l F(l) - m (G(h) - G(l))) / (h - l)`, with `m` the mean of the law
+# and `G` the CDF of its size-biased law. The same holds for the two survivals.
+# So a family writes one function, of plain numbers, that gives both tails.
+#
+# A branch compares plain values: two equal `Dual`s compare by their derivatives.
+#
+# Probabilities are read from the smaller tail, which keeps small ones right.
+# The aim is a relative error of 1e-6 in a value and 1e-4 in a gradient, and
+# logs that stay finite beyond that.
+
+# `_setup(L, p...)` is what every point of a family shares: the mean first.
+# `_tails(L, side, t, p, shared)` is whether the tail is the upper one, the tail
+# at `t > 0`, and that of the size-biased law. `side` is `nothing` for whichever
+# is smaller. `_logtail` is the log of a tail that underflows.
+
+_setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)
+function _tails(::Type{LogNormal}, side, t, (μ, σ), _)
+    z = (log(t) - μ) / σ
+    upper = side === nothing ? primal(z) > 0 : side
+    s = upper ? invsqrt2 : -invsqrt2
+    return upper, erfc(s * z) / 2, erfc(s * (z - σ)) / 2
+end
+function _logtail(::Type{LogNormal}, upper, t, (μ, σ))
+    z = (log(t) - μ) / σ
+    return logerfc((upper ? invsqrt2 : -invsqrt2) * z) - logtwo
+end
+
+# `P(k, y) = P(k + 1, y) + y^k e^-y / Γ(k + 1)`, so one incomplete gamma gives
+# both tails.
+_setup(::Type{Gamma}, k, θ) = (k * θ, loggamma(k + 1))
+function _tails(::Type{Gamma}, side, t, (k, θ), (_, log_g))
+    y = t / θ
+    upper = side === nothing ? primal(y) > primal(k) : side
+    term = exp(k * log(y) - y - log_g)
+    if upper
+        S = _gamma_tail(true, promote(y, k)...)
+        return true, S, S + term
+    end
+    G = _gamma_tail(false, promote(y, k + 1)...)
+    return false, G + term, G
+end
+# The first term of the tail.
+function _logtail(::Type{Gamma}, upper, t, (k, θ))
+    y = t / θ
+    log_term = k * log(y) - y - loggamma(k + 1)
+    return log_term + (upper ? log(k / (y - k + 1)) : -log1p(-y / (k + 1)))
+end
+
+_gamma_tail(upper, y::T, k::T) where {T <: AbstractFloat} =
+    gamma_inc(k, y)[1 + upper]
+# The derivative in the shape is a one-sided difference, of the log as that is
+# nearly straight. The step's own error is smooth. A smaller step would let
+# rounding through, which a narrow window multiplies.
+function _gamma_tail(upper, y::D, k::D) where {T, D <: Dual{T}}
+    y0, k0 = ForwardDiff.value(y), ForwardDiff.value(k)
+    F(k) = _gamma_tail(upper, y0, k)
+    F0, δ = F(k0), 2 * cbrt(eps(typeof(primal(k0)))) * min(k0, one(k0))
+    dy = (upper ? -1 : 1) * exp((k0 - 1) * log(y0) - y0 - loggamma(k0))
+    dk = iszero(partials(k)) || iszero(F0) ? zero(k0) :
+        F0 * log(F(k0 + δ) / F0) / δ
+    return Dual{T}(F0, dy * partials(y) + dk * partials(k))
+end
+
+# The four quantities.
+
+_underflows(p) = primal(p) < sqrt(floatmin(typeof(primal(p))))
+_is_log(::Val{Q}) where {Q} = Q in (:logcdf, :logccdf)
+_of_upper(::Val{Q}) where {Q} = Q in (:ccdf, :logccdf)
+# A quantity from the smaller tail `p`, or from its log where it underflows.
+function _answer(q::Val, upper, p, log_p::F) where {F}
+    same = upper == _of_upper(q)
+    if _is_log(q)
+        _underflows(p) && return same ? log_p() : -exp(log_p())
+        p = min(p, one(p))
+        return same ? log(p) : log1p(-p)
+    end
+    p = clamp(p, zero(p), one(p))
+    return same ? p : one(p) - p
+end
+_answer_at_end(q::Val, above, ::Type{T}) where {T} =
+    convert(
+    T, _is_log(q) ? (above == _of_upper(q) ? -Inf : 0) :
+        above != _of_upper(q)
+)
+
+# An end is evaluated as a plain number, so that neighbouring windows can share
+# it. Its derivative is put back from the slope of the mean.
+_held_end(x) = x
+_held_end(x::Dual) = ForwardDiff.value(x)
+_moved(v, slope, x) = v
+_moved(v, slope, x::Dual) = v + slope * (x - ForwardDiff.value(x))
+
+# What the next window can use: the shared numbers, and the tails at the end of
+# the last one.
+function _start(::Type{L}, zero_, h, p::Vararg{Real, N}) where {L, N}
+    return _setup(L, p...), oftype(_held_end(h), NaN), false, zero_, zero_
+end
+
+# Whether the smaller tail is the upper one, and its mean over `[h - w, h]`. A
+# `side` asks for one tail.
+@inline function _mean_tail(
+        ::Type{L}, state, h, w, p, side = nothing
+    ) where {L}
+    shared, t, t_upper, F_t, G_t = state
+    T = typeof(F_t)
+    h0, w0 = _held_end(h), _held_end(w)
+    l0 = h0 - w0
+    upper, F_h, G_h = _tails(L, side, h0, p, shared)
+    F_l, G_l = if l0 === t && upper == t_upper
+        F_t, G_t
+    elseif primal(l0) <= 0
+        T(upper), T(upper)
+    else
+        Base.tail(_tails(L, upper, l0, p, shared))
+    end
+    # A mean that overflows would meet a tail of zero.
+    m = min(first(shared), sqrt(floatmax(typeof(primal(h0)))))
+    v = (h0 * F_h - l0 * F_l - m * (G_h - G_l)) / w0
+    v = _moved(_moved(v, (F_h - F_l) / w0, h), (F_l - v) / w0, w)
+    return upper, T(v), (shared, h0, upper, T(F_h), T(G_h))
+end
+
+struct _Window{Q, L} end
+(f::_Window)(x, a, b, p::Vararg{Real, N}) where {N} =
+    first(_visit(f, _carry(f, x, a, b, p...), x, a, b, p...))
+_carry(::_Window{Q, L}, x, a, b, p::Vararg{Real, N}) where {Q, L, N} =
+    _start(L, zero(float(+(x, a, b, p...))), float(x - a), p...)
+function _visit(
+        ::_Window{Q, L}, state, x, a, b, p::Vararg{Real, N}
+    ) where {Q, L, N}
+    q, T = Val(Q), typeof(state[4])
+    h, w = float(x - a), b - a
+    0 < primal(h) < Inf ||
+        return _answer_at_end(q, primal(h) > 0, T), state
+    upper, v, state = _mean_tail(L, state, h, w, p)
+    log_v() = _logtail(L, upper, upper && primal(h) > primal(w) ? h - w : h, p)
+    return T(_answer(q, upper, v, log_v)), state
+end
+
+# The mass a window leaves on `(from, to]`, or its log. The two windows share an
+# end if they are a width apart, as the days of a daily count are.
+struct _WindowMass{Q, L} end
+function (::_WindowMass{Q, L})(from, to, a, b, p::Vararg{Real, N}) where {Q, L, N}
+    zero_ = zero(float(+(from, to, a, b, p...)))
+    T, w = typeof(zero_), b - a
+    l, h = float(from - a), float(to - a)
+    primal(h) > 0 && primal(h) > primal(l) ||
+        return T(Q === :logmass ? -Inf : 0)
+    state = _start(L, zero_, h, p...)
+    if !(primal(h) < Inf)
+        q = Q === :logmass ? :logccdf : :ccdf
+        return T(_Window{q, L}()(from, a, b, p...))
+    end
+    upper = first(_tails(L, nothing, _held_end(h), p, first(state)))
+    v_l = T(upper)
+    if primal(l) > 0
+        _, v_l, state = _mean_tail(L, state, l, w, p, upper)
+    end
+    _, v_h, _ = _mean_tail(L, state, h, w, p, upper)
+    mass = max(upper ? v_l - v_h : v_h - v_l, zero_)
+    Q === :logmass || return mass
+    _underflows(mass) || return log(mass)
+    # The larger of the two tails is all there is of it.
+    return T(_logtail(L, upper, upper && primal(l) > primal(w) ? l - w : h, p))
+end
+
+# A law truncated to `[lo, hi]`, or censored at its ends. Inside them its tail is
+# that of the law, less what is cut off and over what is kept if it is
+# truncated. So a window is the mean above over the part inside, and 0 or 1 on
+# the rest.
+struct _BoundedWindow{Q, L, Cut} end
+(f::_BoundedWindow)(x, a, b, p::Vararg{Real, N}) where {N} =
+    first(_visit(f, _carry(f, x, a, b, p...), x, a, b, p...))
+function _carry(
+        ::_BoundedWindow{Q, L}, x, a, b, lo, hi, p::Vararg{Real, N}
+    ) where {Q, L, N}
+    zero_ = zero(float(+(x, a, b, p...))) + zero(lo) + zero(hi)
+    return _start(L, zero_, float(x - a), p...)
+end
+function _visit(
+        ::_BoundedWindow{Q, L, Cut}, state, x, a, b, lo, hi,
+        p::Vararg{Real, N}
+    ) where {Q, L, Cut, N}
+    q, T = Val(Q), typeof(state[4])
+    h, w = float(x - a), b - a
+    l = h - w
+    primal(h) > primal(lo) || return _answer_at_end(q, false, T), state
+    primal(l) < primal(hi) || return _answer_at_end(q, true, T), state
+    top = primal(h) > primal(hi) ? hi : h
+    bottom = primal(l) < primal(lo) ? lo : l
+    upper, v, state = _mean_tail(L, state, top, top - bottom, p)
+    cut, kept = Cut ? _cut_off(L, upper, lo, hi, p, first(state)) :
+        (zero(T), one(T))
+    v = (v - cut) / kept
+    rest = upper ? bottom - l : h - top
+    mean_ = T((v * (top - bottom) + rest) / w)
+    log_v() = _logtail(L, upper, upper && primal(bottom) > 0 ? bottom : top, p) -
+        log(kept)
+    return T(_answer(q, upper, mean_, log_v)), state
+end
+# The tail a truncated law loses beyond its far bound, and what it keeps.
+function _cut_off(::Type{L}, upper, lo, hi, p, shared) where {L}
+    T = typeof(float(+(lo, p...)))
+    above = primal(hi) < Inf ? _tails(L, upper, hi, p, shared)[2] : T(!upper)
+    below = primal(lo) > 0 ? _tails(L, upper, lo, p, shared)[2] : T(upper)
+    return upper ? (above, below - above) : (below, above - below)
+end
+
+# The laws that take this route, as a family and its numbers.
+
+const _TailLaw = Union{Gamma, LogNormal, Erlang, Chisq}
+const _BoundedTailLaw = Union{
+    Truncated{<:_TailLaw}, Distributions.Censored{<:_TailLaw},
+}
+_family(::Union{Gamma, Erlang, Chisq}) = Gamma
+_family(::LogNormal) = LogNormal
+_numbers(d::Union{Gamma, LogNormal}) = params(d)
+_numbers(d::Erlang) = (float(shape(d)), scale(d))
+_numbers(d::Chisq) = (dof(d) / 2, oftype(float(dof(d)), 2))
+
+function _window_value(::Val{Q}, d::_TailLaw, window::Uniform, x) where {Q}
+    return _forward_rule(
+        _Window{Q, _family(d)}(), x, minimum(window), maximum(window),
+        _numbers(d)...
+    )
+end
+# The mass of `d` seen through `window` on `(from, to]`, or its log.
+function _window_mass(::Val{Q}, d::_TailLaw, window::Uniform, from, to) where {Q}
+    return _forward_rule(
+        _WindowMass{Q, _family(d)}(), from, to, minimum(window),
+        maximum(window), _numbers(d)...
+    )
+end
+_inner(d::Truncated) = d.untruncated
+_inner(d::Distributions.Censored) = d.uncensored
+function _window_value(
+        ::Val{Q}, d::_BoundedTailLaw, window::Uniform, x
+    ) where {Q}
+    law = _inner(d)
+    lo = d.lower === nothing ? 0.0 : float(d.lower)
+    hi = d.upper === nothing ? Inf : float(d.upper)
+    return _forward_rule(
+        _BoundedWindow{Q, _family(law), d isa Truncated}(), x,
+        minimum(window), maximum(window), lo, hi, _numbers(law)...
+    )
+end
