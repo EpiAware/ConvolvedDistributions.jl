@@ -35,6 +35,7 @@ true
 """
 function mass(d, from::Real, to::Real)
     T = _quad_eltype(d, float(promote(from, to)[1]))
+    (isnan(primal(from)) || isnan(primal(to))) && return T(NaN)
     primal(from) < primal(to) || return zero(T)
     _reaches_end(d, from) && return zero(T)
     starts, ends = _none_below(d, from), _reaches_end(d, to)

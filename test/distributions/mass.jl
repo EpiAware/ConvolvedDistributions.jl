@@ -1,0 +1,89 @@
+# The probability a law puts on an interval, and its log.
+
+@testitem "the mass of an interval counts its upper end only" begin
+    using ConvolvedDistributions: mass, logmass
+    using Distributions
+
+    counts = (
+        Poisson(3.0), convolved(Poisson(3.0), Geometric(0.4)),
+        difference(Poisson(3.0), Poisson(2.0)),
+        compound(Poisson(3.0), Poisson(2.0)),
+        DiscreteNonParametric([1, 2, 5], [0.5, 0.3, 0.2]),
+    )
+    ends = (
+        (-1, 0), (0, 1), (2, 7), (-Inf, 3), (4, Inf), (-Inf, Inf), (2.5, 4.5),
+        (3, 3), (5, 2),
+    )
+    for d in counts, (from, to) in ends
+        expected = sum(k -> from < k <= to ? pdf(d, k) : 0.0, -60:200)
+        @test mass(d, from, to) ≈ expected atol = 1.0e-9
+        @test logmass(d, from, to) ≈ log(mass(d, from, to)) rtol = 1.0e-9
+    end
+
+    delay = Gamma(2.0, 1.5)
+    held = censored(delay, 1.0, 8.0)
+    @test mass(held, 1.0, 2.0) ≈ cdf(delay, 2.0) - cdf(delay, 1.0)
+    @test mass(held, 0.5, 1.0) ≈ cdf(delay, 1.0)
+    @test mass(held, 7.0, 8.0) ≈ ccdf(delay, 7.0)
+
+    total = compound(Poisson(3.0), delay)
+    @test mass(total, -1.0, 0.0) ≈ pdf(total, 0.0)
+    @test mass(total, 0.0, Inf) ≈ 1 - pdf(total, 0.0)
+end
+
+@testitem "the mass of an interval works for a law of one's own" begin
+    using ConvolvedDistributions: mass, logmass
+    using Distributions
+
+    struct Waiting <: ContinuousUnivariateDistribution
+        rate::Float64
+    end
+    Distributions.cdf(d::Waiting, x::Real) = x <= 0 ? 0.0 : -expm1(-d.rate * x)
+    Distributions.minimum(::Waiting) = 0.0
+    Distributions.maximum(::Waiting) = Inf
+    Distributions.params(d::Waiting) = (d.rate,)
+
+    @test mass(Waiting(2.0), 1.0, 2.0) ≈ exp(-2) - exp(-4)
+    @test logmass(Waiting(2.0), 1.0, 2.0) ≈ log(exp(-2) - exp(-4))
+    @test logmass(Waiting(2.0), -3.0, -1.0) == -Inf
+end
+
+@testitem "the mass of a delay seen through a window" begin
+    using ConvolvedDistributions: mass, logmass
+    using Distributions, ForwardDiff
+
+    window = Uniform(0.0, 1.0)
+    makes = (
+        p -> Gamma(p...), p -> LogNormal(p...),
+        p -> truncated(Gamma(p...), 0.5, 40.0),
+        p -> censored(LogNormal(p...), 0.5, 1.0e4),
+        p -> Weibull(p...),
+    )
+    p = [2.0, 0.5]
+    for make in makes
+        d = convolved(make(p), window)
+        @test isnan(mass(d, NaN, 2.0)) && isnan(logmass(d, 2.0, NaN))
+        @test mass(d, 3.0, 3.0) == mass(d, -3.0, -1.0) == 0.0
+        for (from, to) in ((-1.0, 0.8), (1.0, 2.0), (2.0, 9.0), (3.0, Inf))
+            F(p) = logmass(convolved(make(p), window), from, to)
+            @test mass(d, from, to) ≈ cdf(d, to) - cdf(d, from) atol = 1.0e-12
+            @test F(p) ≈ log(mass(d, from, to)) rtol = 1.0e-12
+            @test mass(convolved(window, make(p)), from, to) ==
+                mass(d, from, to)
+            differences = map(1:2) do i
+                e = 1.0e-5 .* (1:2 .== i)
+                (F(p .+ e) - F(p .- e)) / 2.0e-5
+            end
+            @test ForwardDiff.gradient(F, p) ≈ differences rtol = 1.0e-4
+        end
+    end
+
+    # The mass underflows long before its log does.
+    for make in (p -> Gamma(p...), p -> LogNormal(p[1], p[2] / 10))
+        F(p) = logmass(convolved(make(p), window), 2000.0, 2001.0)
+        @test mass(convolved(make(p), window), 2000.0, 2001.0) == 0.0
+        @test -1.0e5 < F(p) < -1000.0
+        slopes = ForwardDiff.gradient(F, p)
+        @test all(isfinite, slopes) && all(>(0), slopes)
+    end
+end

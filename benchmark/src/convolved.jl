@@ -47,6 +47,15 @@ SUITE["Convolved"]["uniform window"]["logcdf in the upper tail"] =
     @benchmarkable logcdf($CONVOLVED_WINDOW, 12.0)
 SUITE["Convolved"]["uniform window"]["logpdf scalar"] =
     @benchmarkable logpdf($CONVOLVED_WINDOW, 1.5)
+SUITE["Convolved"]["uniform window"]["cdf of 30 days"] =
+    @benchmarkable cdf($CONVOLVED_WINDOW, $(collect(1.0:30.0)))
+SUITE["Convolved"]["uniform window"]["cdf of 30 days, truncated delay"] =
+    @benchmarkable cdf(
+    $(convolved(truncated(Gamma(2.0, 1.5), 0.0, 30.0), Uniform(0.0, 1.0))),
+    $(collect(1.0:30.0))
+)
+SUITE["Convolved"]["uniform window"]["log mass of a day"] =
+    @benchmarkable ConvolvedDistributions.logmass($CONVOLVED_WINDOW, 2.0, 3.0)
 SUITE["Convolved"]["uniform window"]["construction"] = @benchmarkable convolved(
     Gamma(2.0, 1.5), Uniform(0.0, 1.0)
 )

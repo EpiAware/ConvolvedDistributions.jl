@@ -24,7 +24,7 @@ __precompile__(false)
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction,
-    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf
+    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, logmass
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
@@ -511,6 +511,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             cdf(convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0)), xs)
         ),
         [2.0, 1.5], (Constant(cdf_obs),)
+    )
+    # Days of a delay cut off at bounds that are fitted too: inside them, across
+    # them and beyond.
+    _push!(
+        "Convolved truncated and censored delay+Uniform logccdf",
+        (θ, xs) -> sum((truncated, censored)) do bound
+            delay = bound(LogNormal(θ[1], θ[2]), θ[3], θ[4])
+            d = convolved(delay, Uniform(0.0, 1.0))
+            return sum(logccdf(d, xs)) + logcdf(d, xs[2])
+        end,
+        [1.0, 0.5, 0.7, 8.0], (Constant([0.4, 1.3, 3.0, 8.5]),)
+    )
+    # The last day is far enough out for the mass to underflow.
+    _push!(
+        "Convolved delay+Uniform log mass of days",
+        (θ, days) -> begin
+            window = Uniform(0.0, θ[4])
+            sum((Gamma(θ[1], θ[2]), LogNormal(θ[3], θ[2]))) do delay
+                d = convolved(delay, window)
+                return sum(x -> logmass(d, x, x + 1), days)
+            end
+        end,
+        [2.0, 0.4, 1.0, 1.0], (Constant([-0.5, 1.0, 2.0, 400.0]),)
     )
     # The generic uniform-window density: `convolved_pdf`/
     # `convolved_logpdf` dispatch on any delay + `Uniform`. Gamma+Uniform
