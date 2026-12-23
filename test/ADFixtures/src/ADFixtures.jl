@@ -1257,20 +1257,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # A batch of counts, with zeros, repeats and no order. Each count can be
     # zero, and the first summand of each pair has mass at zero.
     unsorted = [7, 0, 3, 7, 1]
-    _push!(
-        "Compound Poisson/NegativeBinomial/Geometric batch of counts",
-        (θ, ks) -> begin
-            total = zero(eltype(θ))
-            for count in (
+    # One summand to a scenario, as the objective infers a concrete type only
+    # with four law combinations or fewer.
+    for (name, summand) in (
+            ("Poisson", θ -> Poisson(θ[3])),
+            ("Geometric", θ -> Geometric(θ[2])),
+        )
+        _push!(
+            "Compound Poisson/NegativeBinomial/Geometric∘$name batch of counts",
+            (θ, ks) -> begin
+                total = zero(eltype(θ))
+                for count in (
                         Poisson(θ[1]), NegativeBinomial(θ[1], θ[2]),
                         Geometric(θ[2]),
-                    ), summand in (Poisson(θ[3]), Geometric(θ[2]))
-                total += sum(logpdf(compound(count, summand), ks))
-            end
-            return total
-        end,
-        [2.5, 0.4, 1.5], (Constant(unsorted),)
-    )
+                    )
+                    total += sum(logpdf(compound(count, summand(θ)), ks))
+                end
+                return total
+            end,
+            [2.5, 0.4, 1.5], (Constant(unsorted),)
+        )
+    end
     _push!(
         "Compound Binomial batch of counts",
         (θ, ks) -> begin
