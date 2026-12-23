@@ -3,7 +3,7 @@ module ConvolvedDistributionsChainRulesCoreExt
 using ConvolvedDistributions: _window_quantile, _fold_range,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_search, _mesh_points, _end_powers, _pair_points,
+    _quantile_search, _primal_search, _mesh_points, _end_powers, _pair_points,
     _pair_mesh, _kinks, _expectation_points, _decay_points, _family_points,
     _primal_ratio, _primal_tail,
     _fixed
@@ -34,6 +34,7 @@ ChainRulesCore.@non_differentiable _check_component(::Any, ::Any)
 
 # The numeric quantile is found on primal values and carries no gradient.
 ChainRulesCore.@non_differentiable _quantile_search(::Any, ::Any)
+ChainRulesCore.@non_differentiable _primal_search(::Any, ::Any, ::Any, ::Any)
 
 # The adaptive-quadrature segment edges are a quadrature hyperparameter
 # found on primal values, so they carry no gradient.

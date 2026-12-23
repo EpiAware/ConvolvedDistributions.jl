@@ -459,12 +459,12 @@ function _level_quantile(comp, pd, p::Real)
     T = _window_float(pd)
     level = _window_level(T, occ == 1 ? p : p * occ)
     _asks_quantile(comp) ||
-        return _window_bound(cdf_bracket_quantile(pd, level), p, T)
+        return _window_bound(_cdf_search(pd, level), p, T)
     q = try
         _float_quantile(pd, level)
     catch e
         if e isa MethodError && comp isa UnivariateDistribution
-            cdf_bracket_quantile(pd, level)
+            _cdf_search(pd, level)
         else
             e isa DomainError ? NaN : rethrow()
         end

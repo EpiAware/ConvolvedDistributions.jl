@@ -158,3 +158,16 @@ end
     @test derivative(by_scale(PlainDelay()), 1.0) ≈
         derivative(by_scale(same), 1.0)
 end
+
+@testitem "the bracketed quantile of a law with live parameters" begin
+    using ConvolvedDistributions: cdf_bracket_quantile
+    using Distributions
+    using ForwardDiff
+
+    # The law is searched on plain values, as `cdf` of a `Gamma` takes no other.
+    seen = Ref{Any}()
+    f(k) = (seen[] = cdf_bracket_quantile(Gamma(k, 1.5), 0.9); k)
+    ForwardDiff.derivative(f, 2.0)
+    @test seen[] isa Float64
+    @test seen[] ≈ quantile(Gamma(2.0, 1.5), 0.9)
+end

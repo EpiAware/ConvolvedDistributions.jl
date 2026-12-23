@@ -26,7 +26,7 @@ law with an integer `eltype` gives an integer.
 Where the `cdf` never reaches `p`, as for a law that may not occur, it is
 `maximum(dist)`.
 
-The `cdf` is evaluated on values stripped with `primal`, so the result is a
+The law is searched on parameters stripped with `primal`, so the result is a
 plain `Float64` that carries no gradient.
 
 # Arguments
@@ -83,8 +83,18 @@ isapprox(q, 100.0; rtol = 1.0e-10)
 true
 ```
 """
-function cdf_bracket_quantile(
-        dist, p::Real; tail::Symbol = :lower,
+cdf_bracket_quantile(
+    dist, p::Real; tail::Symbol = :lower,
+    start::Union{Nothing, Real} = nothing
+) = _primal_search(dist, p, tail, start)
+
+# Differentiation stops here, before the parameters are stripped.
+@noinline _primal_search(dist, p, tail, start) =
+    _cdf_search(_primal_law(dist), p, tail, start)
+
+# The search, for a law already on primal parameters.
+function _cdf_search(
+        dist, p::Real, tail::Symbol = :lower,
         start::Union{Nothing, Real} = nothing
     )::Float64
     tail in (:lower, :upper, :logccdf) || throw(
@@ -268,9 +278,7 @@ end
     level = Float64(primal(p))
     dp = _primal_law(d)
     lattice = _component_support(typeof(d)) === Discrete
-    search(tail) = cdf_bracket_quantile(
-        dp, level; start = _quantile_start(dp, level), tail
-    )
+    search(tail) = _cdf_search(dp, level, tail, _quantile_start(dp, level))
     if lattice
         q = search(:lower)
         isfinite(q) || (q = search(:upper))

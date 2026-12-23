@@ -8,7 +8,7 @@ using ConvolvedDistributions: _window_quantile, _fold_range,
     _primal_ratio, _primal_tail,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_search
+    _quantile_search, _primal_search
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
@@ -43,6 +43,7 @@ EnzymeRules.inactive(::typeof(_check_component), args...) = nothing
 
 # The numeric quantile is found on primal values and carries no gradient.
 EnzymeRules.inactive(::typeof(_quantile_search), args...) = nothing
+EnzymeRules.inactive(::typeof(_primal_search), args...) = nothing
 
 # Bookkeeping around `Convolved(...)`, built on every call inside a model, and
 # the `evaluation_path` query. None of these returns a differentiable value:

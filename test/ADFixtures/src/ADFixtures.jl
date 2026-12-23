@@ -23,6 +23,7 @@ __precompile__(false)
 
 using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
+    cdf_bracket_quantile,
     tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
@@ -35,7 +36,8 @@ using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
 using Integrals: QuadGKJL
-using EpiAwareADTools: EpiAwareADTools, truncated_ad_safe
+using EpiAwareADTools: EpiAwareADTools, truncated_ad_safe, logpdf_ad_safe,
+    logccdf_ad_safe
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
@@ -590,6 +592,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             xs
         ),
         [0.5, 2.0, 0.5, 1.0], (Constant([2.0, 3.0]),)
+    )
+    # The bracketed quantile is a constant, here one that picks a branch.
+    _push!(
+        "Branch on a bracketed quantile of a Gamma",
+        (θ, xs) -> begin
+            d = Gamma(θ[1], θ[2])
+            q = cdf_bracket_quantile(d, 0.9)
+            sum(x -> x < q ? logpdf_ad_safe(d, x) : logccdf_ad_safe(d, x), xs)
+        end,
+        [2.0, 1.5], (Constant([1.0, 3.0, 9.0]),)
     )
     # The second point is the end of the window exactly.
     _push!(
