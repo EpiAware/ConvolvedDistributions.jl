@@ -1,0 +1,108 @@
+@doc raw"""
+
+    mass(d, from, to)
+
+The probability that `d` puts after `from`, up to and including `to`.
+
+For a count or a law with point masses, mass at `from` is left out and mass at
+`to` is counted, so neighbouring intervals share nothing and miss nothing.
+Either end can be infinite. The value is read from whichever tail is smaller,
+so it stays right where the `cdf` rounds to one.
+
+It works for any law with a `cdf`, `ccdf`, `minimum` and `maximum`. A law that
+may never occur gives the probability of the interval itself, not divided by
+that of occurring. A sum of a delay and a uniform window has a faster form.
+
+# Arguments
+- `d`: The distribution.
+- `from`, `to`: The ends of the interval.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: mass
+
+d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0))
+mass(d, 2.0, 3.0) ≈ cdf(d, 3.0) - cdf(d, 2.0)
+
+# output
+
+true
+```
+
+# See also
+- [`logmass`](@ref): its log
+"""
+function mass(d, from::Real, to::Real)
+    T = _quad_eltype(d, float(promote(from, to)[1]))
+    primal(from) < primal(to) || return zero(T)
+    _reaches_end(d, from) && return zero(T)
+    starts, ends = _none_below(d, from), _reaches_end(d, to)
+    total = occurrence_probability(d)
+    starts && ends && return convert(T, total)
+    ends && return convert(T, ccdf_ad_safe(d, from) - (one(total) - total))
+    F = cdf_ad_safe(d, to)
+    starts && return convert(T, F)
+    primal(F) > 0.5 || return convert(T, F - cdf_ad_safe(d, from))
+    return convert(T, ccdf_ad_safe(d, from) - ccdf_ad_safe(d, to))
+end
+
+@doc raw"""
+
+    logmass(d, from, to)
+
+The log of [`mass`](@ref), which stays finite where the mass itself underflows.
+
+# Arguments
+- `d`: The distribution.
+- `from`, `to`: The ends of the interval.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: logmass
+
+d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0))
+isfinite(logmass(d, 2000.0, 2001.0))
+
+# output
+
+true
+```
+
+# See also
+- [`mass`](@ref): the mass itself
+"""
+function logmass(d, from::Real, to::Real)
+    p = mass(d, from, to)
+    _underflows(p) || return log(p)
+    nothing_there = oftype(p, -Inf)
+    primal(from) < primal(to) || return nothing_there
+    _reaches_end(d, from) && return nothing_there
+    starts, ends = _none_below(d, from), _reaches_end(d, to)
+    # The larger log tail, less the smaller. A log at zero has no derivative.
+    if starts || primal(cdf_ad_safe(d, to)) <= 0.5
+        larger = logcdf_ad_safe(d, to)
+        starts && return convert(typeof(p), larger)
+        smaller = logcdf_ad_safe(d, from)
+    else
+        larger = logccdf_ad_safe(d, from)
+        ends && return convert(typeof(p), larger)
+        smaller = logccdf_ad_safe(d, to)
+    end
+    primal(smaller) < primal(larger) || return nothing_there
+    return convert(typeof(p), larger + log1mexp(smaller - larger))
+end
+
+_reaches_end(d, x) = primal(x) >= primal(maximum(d))
+# Whether `d` has no mass at or below `x`.
+function _none_below(d, x)
+    lo = primal(minimum(d))
+    return primal(x) < lo || (primal(x) == lo && !_starts_with_mass(d))
+end
+function _starts_with_mass(d)
+    Distributions.value_support(typeof(d)) === Discrete && return true
+    return any(((x, _),) -> primal(x) == primal(minimum(d)), _masses(d))
+end
+# The count may be zero.
+_starts_with_mass(::Compound) = true

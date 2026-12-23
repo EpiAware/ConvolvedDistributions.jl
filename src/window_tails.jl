@@ -5,7 +5,7 @@
 # and `G` the CDF of its size-biased law. The same holds for the two survivals.
 # So a family writes one function, of plain numbers, that gives both tails.
 #
-# A branch compares plain values: two equal `Dual`s compare by their derivatives.
+# A branch compares plain values, as equal `Dual`s compare by their derivatives.
 #
 # Probabilities are read from the smaller tail, which keeps small ones right.
 # The aim is a relative error of 1e-6 in a value and 1e-4 in a gradient, and
@@ -143,7 +143,9 @@ end
 # The mass a window leaves on `(from, to]`, or its log. The two windows share an
 # end if they are a width apart, as the days of a daily count are.
 struct _WindowMass{Q, L} end
-function (::_WindowMass{Q, L})(from, to, a, b, p::Vararg{Real, N}) where {Q, L, N}
+function (::_WindowMass{Q, L})(
+        from, to, a, b, p::Vararg{Real, N}
+    ) where {Q, L, N}
     zero_ = zero(float(+(from, to, a, b, p...)))
     T, w = typeof(zero_), b - a
     l, h = float(from - a), float(to - a)
@@ -167,8 +169,8 @@ function (::_WindowMass{Q, L})(from, to, a, b, p::Vararg{Real, N}) where {Q, L, 
     return T(_logtail(L, upper, upper && primal(l) > primal(w) ? l - w : h, p))
 end
 
-# A law truncated to `[lo, hi]`, or censored at its ends. Inside them its tail is
-# that of the law, less what is cut off and over what is kept if it is
+# A law truncated to `[lo, hi]`, or censored at its ends. Inside them its tail
+# is that of the law, less what is cut off and over what is kept if it is
 # truncated. So a window is the mean above over the part inside, and 0 or 1 on
 # the rest.
 struct _BoundedWindow{Q, L, Cut} end
@@ -197,8 +199,8 @@ function _visit(
     v = (v - cut) / kept
     rest = upper ? bottom - l : h - top
     mean_ = T((v * (top - bottom) + rest) / w)
-    log_v() = _logtail(L, upper, upper && primal(bottom) > 0 ? bottom : top, p) -
-        log(kept)
+    far = upper && primal(bottom) > 0 ? bottom : top
+    log_v() = _logtail(L, upper, far, p) - log(kept)
     return T(_answer(q, upper, mean_, log_v)), state
 end
 # The tail a truncated law loses beyond its far bound, and what it keeps.
@@ -228,7 +230,9 @@ function _window_value(::Val{Q}, d::_TailLaw, window::Uniform, x) where {Q}
     )
 end
 # The mass of `d` seen through `window` on `(from, to]`, or its log.
-function _window_mass(::Val{Q}, d::_TailLaw, window::Uniform, from, to) where {Q}
+function _window_mass(
+        ::Val{Q}, d::_TailLaw, window::Uniform, from, to
+    ) where {Q}
     return _forward_rule(
         _WindowMass{Q, _family(d)}(), from, to, minimum(window),
         maximum(window), _numbers(d)...

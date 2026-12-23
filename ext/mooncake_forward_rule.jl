@@ -59,5 +59,6 @@ function Mooncake.frule!!(
     ) where {N}
     points = _Points(primal(xs), (tangent(xs),))
     ys = _each(primal(f), points, map(_with_derivative, args)...)
-    return Mooncake.Dual(map(ForwardDiff.value, ys), map(y -> partials(y, 1), ys))
+    slopes = map(y -> partials(y, 1), ys)
+    return Mooncake.Dual(map(ForwardDiff.value, ys), slopes)
 end

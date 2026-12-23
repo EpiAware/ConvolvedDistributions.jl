@@ -77,7 +77,8 @@ function EnzymeRules.reverse(
     ) where {T <: AbstractFloat, N}
     ys, dys = tape
     if dys === nothing || isempty(ys)
-        return (nothing, nothing, map(a -> a isa Const ? nothing : zero(T), args)...)
+        none = map(a -> a isa Const ? nothing : zero(T), args)
+        return (nothing, nothing, none...)
     end
     slopes = _pulled(ys, dys)
     if !(xs isa Const)

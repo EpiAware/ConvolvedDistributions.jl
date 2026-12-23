@@ -38,7 +38,8 @@ function ConvolvedDistributions._forward_rule(
 end
 function _record(f::F, args::Vararg{Real, N}) where {F, N}
     _tracked(args...) || return f(args...)
-    y, slopes = _value_and_slopes(f, promote(map(_plain, args)...), _marks(args))
+    values = promote(map(_plain, args)...)
+    y, slopes = _value_and_slopes(f, values, _marks(args))
     tp = tape(args...)
     output = track(y, tp)
     record!(tp, SpecialInstruction, _Call(f, Ref(slopes)), args, output)
