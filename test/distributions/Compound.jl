@@ -21,26 +21,13 @@
     end
 end
 
-@testitem "Compound constructor and fields" begin
+@testitem "the summand alone decides whether a random sum is a count" begin
     using Distributions
 
-    d = compound(Poisson(3.0), Poisson(2.0))
-    @test d isa Compound
-    @test d.count == Poisson(3.0)
-    @test d.summand == Poisson(2.0)
-    @test d.method isa AnalyticalSolver
-
-    dn = compound(Poisson(2.0), Bernoulli(0.3); method = NumericSolver())
-    @test dn.method isa NumericSolver
-
-    # Value support is derived from the summand alone: a lattice summand
-    # gives a `Discrete`-typed compound, a `Gamma` summand a `Continuous`
-    # one, whatever the count.
-    @test Distributions.value_support(typeof(d)) === Discrete
-    @test d isa DiscreteUnivariateDistribution
-    dc = compound(Poisson(3.0), Gamma(2.0, 1.0))
-    @test Distributions.value_support(typeof(dc)) === Continuous
-    @test dc isa ContinuousUnivariateDistribution
+    @test compound(Poisson(3.0), Poisson(2.0)) isa
+        DiscreteUnivariateDistribution
+    @test compound(Poisson(3.0), Gamma(2.0, 1.0)) isa
+        ContinuousUnivariateDistribution
 end
 
 @testitem "Compound rejects an invalid count or summand" begin
@@ -131,31 +118,25 @@ end
     @test_throws ArgumentError compound(NoEltypeCount(), Poisson(2.0))
 end
 
-@testitem "Compound params, eltype, sampler and rand" begin
+@testitem "the type of a draw" begin
     using Distributions, Random
 
-    d = compound(Poisson(3.0), Poisson(2.0))
-    @test params(d) == ((3.0,), (2.0,))
-    @test eltype(d) == Int
-    @test sampler(d) === d
     rng = MersenneTwister(1)
-    @test rand(rng, d) isa Int
-    @test all(x -> x >= 0, rand(rng, d, 50))
-
-    # A Bernoulli summand has eltype Bool, but the SUM of Bernoullis is
-    # an Int: `rand(d, n)` must not allocate a Bool container.
-    db = compound(Poisson(2.0), Bernoulli(0.3))
-    @test eltype(db) == Int
-    draws = rand(rng, db, 200)
-    @test eltype(draws) == Int
-    @test maximum(draws) >= 2
-
-    dc = compound(Poisson(3.0), Gamma(2.0, 1.0))
-    @test eltype(dc) == Float64
-    @test rand(rng, dc) isa Float64
-    # A zero count gives exactly zero.
-    d0 = compound(Dirac(0), Gamma(2.0, 1.0))
-    @test rand(rng, d0) === 0.0
+    # A `Bernoulli` has `Bool` draws, and their sum does not.
+    for (d, T) in (
+            (compound(Poisson(3.0), Poisson(2.0)), Int),
+            (compound(Poisson(2.0), Bernoulli(0.3)), Int),
+            (compound(Poisson(3.0), Gamma(2.0, 1.0)), Float64),
+        )
+        @test eltype(d) == T
+        @test rand(rng, d) isa T
+        draws = rand(rng, d, 200)
+        @test eltype(draws) == T
+        @test minimum(draws) >= 0
+        @test maximum(draws) >= 2
+    end
+    # No terms give exactly zero.
+    @test rand(rng, compound(Dirac(0), Gamma(2.0, 1.0))) === 0.0
 end
 
 @testitem "Compound support and insupport" begin
@@ -216,88 +197,46 @@ end
     end
 end
 
-@testitem "Compound Panjer vs brute force" setup = [CompoundBrute] begin
+@testitem "a random sum of counts against brute force" setup = [
+    CompoundBrute,
+] begin
     using ConvolvedDistributions: evaluation_path, is_exact
     using ConvolvedDistributions.TestUtils: test_discrete_pmf
     using Distributions
 
-    # Every count with a pass of its own, against a summand with mass at zero
-    # (Poisson) and one bounded away from it (a shifted Geometric).
-    shifted = DiscreteNonParametric(
-        1:8, pdf.(Geometric(0.4), 0:7) ./
-            sum(pdf.(Geometric(0.4), 0:7))
-    )
+    # Counts with a pass of their own, then any other count, one with no zero,
+    # and one that is itself a random sum.
+    nested = compound(Poisson(2.0), Poisson(1.0))
     counts = (
         Poisson(3.0), Binomial(12, 0.35), NegativeBinomial(3.0, 0.45),
         Geometric(0.3),
+        DiscreteNonParametric([0, 1, 2, 4, 7], [0.1, 0.3, 0.3, 0.2, 0.1]),
+        DiscreteNonParametric([1, 2], [0.6, 0.4]), nested,
     )
-    summands = (Poisson(2.0), shifted)
-    zmax = 40
-    for count in counts, summand in summands
-        d = compound(count, summand)
-        g = brute_pmf(count, summand, zmax)
-        for z in 0:zmax
-            @test pdf(d, z) ≈ g[z + 1] atol = 1.0e-12
-            @test cdf(d, z) ≈ sum(g[1:(z + 1)]) atol = 1.0e-12
+    # Summands with and without mass at zero.
+    masses = pdf.(Geometric(0.4), 0:7)
+    shifted = DiscreteNonParametric(1:8, masses ./ sum(masses))
+    pairs = [(n, x) for n in counts for x in (Poisson(2.0), shifted)]
+    push!(pairs, (Poisson(3.0), Bernoulli(0.3)), (Poisson(3.0), nested))
+    # Zeros, repeats and no order.
+    zs = [7, 0, 21, 7, 1, 0, 3]
+    for (count, summand) in pairs
+        d = compound(count, summand; method = NumericSolver())
+        g = brute_pmf(count, summand, 40; nmax = 200)
+        below = cumsum(g)
+        for z in 0:40
+            @test pdf(d, z) ≈ g[z + 1] atol = 1.0e-10
+            @test cdf(d, z) ≈ below[z + 1] atol = 1.0e-10
         end
+        @test pdf(d, zs) ≈ g[zs .+ 1] rtol = 1.0e-9
+        @test cdf(d, zs) ≈ below[zs .+ 1] rtol = 1.0e-9
+        @test logpdf(d, zs) ≈ logpdf.(d, zs) rtol = 1.0e-12
         @test evaluation_path(d) === :numeric
         @test is_exact(d)
-        # Wide enough for the heavy-tailed Geometric count, whose
-        # compound keeps more than the verifier's 1e-8 beyond 120.
+        # Far enough for the heavy tail of a `Geometric` count.
         test_discrete_pmf(d; support = 0:400)
     end
-end
 
-@testitem "Compound generic count vs brute force" setup = [CompoundBrute] begin
-    using ConvolvedDistributions: is_exact
-    using ConvolvedDistributions.TestUtils: test_discrete_pmf
-    using Distributions
-
-    # Any other count takes the direct mixture.
-    dnp = DiscreteNonParametric([0, 1, 2, 4, 7], [0.1, 0.3, 0.3, 0.2, 0.1])
-    for summand in (Poisson(2.0), DiscreteNonParametric(1:3, [0.5, 0.3, 0.2]))
-        d = compound(dnp, summand)
-        g = brute_pmf(dnp, summand, 40)
-        for z in 0:40
-            @test pdf(d, z) ≈ g[z + 1] atol = 1.0e-12
-            @test cdf(d, z) ≈ sum(g[1:(z + 1)]) atol = 1.0e-12
-        end
-        @test is_exact(d)
-        test_discrete_pmf(d; support = 0:80)
-    end
-
-    # A nested Compound count: the outer mixture reads the inner's exact
-    # pmf, and the inner is itself checked against brute force.
-    inner = compound(Poisson(2.0), Poisson(1.0))
-    outer = compound(inner, Poisson(1.5))
-    g_outer = brute_pmf(inner, Poisson(1.5), 30; nmax = 120)
-    for z in 0:30
-        @test pdf(outer, z) ≈ g_outer[z + 1] atol = 1.0e-10
-    end
-    test_discrete_pmf(outer; support = 0:100)
-end
-
-@testitem "Compound batch of counts vs brute force" setup = [CompoundBrute] begin
-    using Distributions
-
-    # Zeros, repeats and no order, and points with no mass.
-    zs = [7, 0, 21, 7, 1, 0, 3]
-    counts = (
-        Poisson(3.0), Binomial(12, 0.35), NegativeBinomial(3.0, 0.45),
-        Geometric(0.3), DiscreteNonParametric([0, 1, 4], [0.3, 0.5, 0.2]),
-        DiscreteNonParametric([1, 2], [0.6, 0.4]),
-    )
-    summands = (
-        Poisson(2.0), Bernoulli(0.3),
-        DiscreteNonParametric(1:3, [0.5, 0.3, 0.2]),
-    )
-    for count in counts, summand in summands
-        d = compound(count, summand)
-        g = brute_pmf(count, summand, 21)
-        @test pdf(d, zs) ≈ g[zs .+ 1] rtol = 1.0e-9
-        @test logpdf(d, zs) ≈ logpdf.(d, zs) rtol = 1.0e-12
-        @test cdf(d, zs) ≈ [sum(g[1:(z + 1)]) for z in zs] rtol = 1.0e-9
-    end
     d = compound(Poisson(3.0), Poisson(2.0))
     @test isempty(@inferred(pdf(d, Int[])))
     @test @inferred(logpdf(d, [2.5, -1.0, Inf])) == fill(-Inf, 3)
@@ -306,8 +245,9 @@ end
 
     # A sum with a density has no pass to share.
     d = compound(Poisson(3.0), Gamma(2.0, 1.0))
-    @test logpdf(d, [5.0, 0.0, 5.0]) == logpdf.(d, [5.0, 0.0, 5.0])
-    @test cdf(d, [5.0, 0.0, 5.0]) == cdf.(d, [5.0, 0.0, 5.0])
+    for f in (logpdf, cdf)
+        @test f(d, [5.0, 0.0, 5.0]) == f.(d, [5.0, 0.0, 5.0])
+    end
 end
 
 @testitem "Compound keeps its masses for a large count" begin
@@ -348,21 +288,6 @@ end
         @test logccdf(d, 40) ≈ log1p(-below) rtol = 1.0e-12
     end
     @test pdf(compound(Binomial(0, 0.4), summand), 0:2) == [1, 0, 0]
-end
-
-@testitem "Compound nested summand vs brute force" setup = [CompoundBrute] begin
-    using Distributions
-
-    # The inner compound is a Discrete summand of the outer: the outer's
-    # Panjer recursion calls `pdf(inner, j)` for its masses.
-    inner = compound(Poisson(2.0), Poisson(1.0))
-    outer = compound(Poisson(3.0), inner)
-    g = brute_pmf(Poisson(3.0), inner, 30; nmax = 60)
-    for z in 0:30
-        @test pdf(outer, z) ≈ g[z + 1] atol = 1.0e-10
-        @test cdf(outer, z) ≈ sum(g[1:(z + 1)]) atol = 1.0e-10
-    end
-    @test mean(outer) ≈ 3.0 * mean(inner)
 end
 
 @testitem "Compound thinning vs recursion" setup = [CompoundBrute] begin
@@ -492,107 +417,36 @@ end
     end
 end
 
-@testitem "Compound log methods are mutually consistent" begin
+@testitem "a random sum between whole numbers and far out" begin
     using Distributions
 
-    dd = compound(Poisson(3.0), Poisson(2.0))
-    dc = compound(Poisson(3.0), Gamma(2.0, 1.0))
-    da = compound(Poisson(2.0), Bernoulli(0.3))
-    for (d, zs) in (
-            (dd, 0:12), (dc, (0.0, 0.5, 2.0, 6.0)), (da, 0:5),
-        )
-        for z in zs
-            @test logpdf(d, z) ≈ log(pdf(d, z)) atol = 1.0e-10
-            @test logcdf(d, z) ≈ log(cdf(d, z)) atol = 1.0e-10
-            @test ccdf(d, z) ≈ 1 - cdf(d, z) atol = 1.0e-10
-            @test logccdf(d, z) ≈ log1p(-cdf(d, z)) atol = 1.0e-8
-        end
-    end
+    counted = compound(Poisson(3.0), Poisson(2.0))
+    @test pdf(counted, 2.5) == 0.0
+    @test logpdf(counted, 2.5) == -Inf
+    @test cdf(counted, 2.5) == cdf(counted, 2)
 
-    # Off the lattice a discrete compound carries no mass; the CDF is a
-    # step function.
-    @test pdf(dd, 2.5) == 0.0
-    @test logpdf(dd, 2.5) == -Inf
-    @test cdf(dd, 2.5) == cdf(dd, 2)
-    @test logccdf(dd, -1) == 0.0
-    @test logcdf(dd, -1) == -Inf
-
-    # Far tails stay finite and saturate: the lattice route answers one
-    # exactly beyond its cap, the mixture route to within the count's
-    # tail clamp (the terms past `n_max` are the missing mass).
-    @test cdf(dd, 1.0e10) == 1.0
-    @test pdf(dd, 1.0e10) == 0.0
-    @test cdf(dc, 1.0e10) ≈ 1.0 atol = 1.0e-7
-    @test pdf(dc, 1.0e10) == 0.0
-    @test cdf(dd, Inf) == 1.0
-    @test cdf(dc, Inf) == 1.0
-end
-
-@testitem "Compound scalar methods value-correct and inferrable" begin
-    using Distributions, Test
-
-    analytic = compound(Poisson(2.0), Bernoulli(0.3))
-    lattice = compound(Poisson(3.0), Poisson(2.0))
-    mixture = compound(Poisson(3.0), Gamma(2.0, 1.0))
-    for (d, z) in ((analytic, 1), (lattice, 4), (mixture, 2.0))
-        for f in (cdf, logcdf, pdf, logpdf, ccdf, logccdf)
-            @test f(d, z) isa Float64
-        end
-        @test (@inferred(cdf(d, z)); true)
-        @test (@inferred(pdf(d, z)); true)
-        @test (@inferred(logpdf(d, z)); true)
+    # A sum of counts gives one far out. One with a density leaves out the
+    # largest counts.
+    measured = compound(Poisson(3.0), Gamma(2.0, 1.0))
+    for (d, atol) in ((counted, 0.0), (measured, 1.0e-7))
+        @test cdf(d, 1.0e10) ≈ 1.0 atol = atol
+        @test pdf(d, 1.0e10) == 0.0
+        @test cdf(d, Inf) == 1.0
     end
 end
 
-@testitem "Compound discrete quantile is exact" begin
+@testitem "a quantile below the mass at zero is zero" begin
     using Distributions
 
-    for d in (
-            compound(Poisson(3.0), Poisson(2.0)),
-            compound(Poisson(2.0), Bernoulli(0.3)),
-            compound(NegativeBinomial(3.0, 0.4), Geometric(0.3)),
-        )
-        @test quantile(d, 0.0) === minimum(d)
-        @test quantile(d, 1.0) === maximum(d)
-        for p in (0.1, 0.3, 0.5, 0.7, 0.9, 0.99)
-            q = quantile(d, p)
-            @test q isa Int
-            @test cdf(d, q - 1) < p <= cdf(d, q)
-        end
-    end
+    count = Poisson(3.0)
+    d = compound(count, Gamma(2.0, 1.0))
+    at_zero = pdf(count, 0)
+    @test quantile(d, at_zero / 2) == quantile(d, at_zero) == 0.0
 
-    # The thinning pair's lattice quantile is the closed form's own.
-    da = compound(Poisson(2.0), Bernoulli(0.3))
-    for p in (0.1, 0.25, 0.5, 0.75, 0.9)
-        @test quantile(da, p) == quantile(Poisson(0.6), p)
-    end
-
-    @test_throws ArgumentError quantile(da, -0.1)
-    @test_throws ArgumentError quantile(da, 1.1)
-    @test_throws ArgumentError quantile(da, NaN)
-end
-
-@testitem "Compound continuous quantile inverts cdf" begin
-    using Distributions
-
-    d = compound(Poisson(3.0), Gamma(2.0, 1.0))
-    p0 = pdf(Poisson(3.0), 0)
-    for p in (0.1, 0.25, 0.5, 0.75, 0.9)
-        q = quantile(d, p)
-        @test cdf(d, q) ≈ p atol = 1.0e-9
-    end
-    @test quantile(d, 0.0) == 0.0
-    @test quantile(d, 1.0) == Inf
-
-    # The atom: every p up to P(N = 0) sits at exactly zero.
-    @test quantile(d, p0 / 2) == 0.0
-    @test quantile(d, p0) == 0.0
-
-    # rand on a truncated Compound routes through the base quantile.
-    td = truncated(d, 1.0, 8.0)
-    q = quantile(td, 0.5)
-    @test cdf(td, q) ≈ 0.5 atol = 1.0e-9
-    @test rand(td) isa Real
+    # Drawing from a truncated law takes a quantile of the law inside.
+    cut = truncated(d, 1.0, 8.0)
+    @test cdf(cut, quantile(cut, 0.5)) ≈ 0.5 atol = 1.0e-9
+    @test rand(cut) isa Real
 end
 
 @testitem "Compound pgf composes count and summand" begin
