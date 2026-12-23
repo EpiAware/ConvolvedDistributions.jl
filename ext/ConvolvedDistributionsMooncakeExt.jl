@@ -1,6 +1,6 @@
 module ConvolvedDistributionsMooncakeExt
 
-using ConvolvedDistributions: _window_quantile, _fold_range,
+using ConvolvedDistributions: _window_quantile, _search_range,
     _settled_range, _is_rest_done,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
@@ -40,7 +40,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_fold_range), Any, Any, Any, Real,
+    typeof(_search_range), Any, Any, Any, Real,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_settled_range), Any, Any, Any, Real,

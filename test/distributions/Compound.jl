@@ -408,8 +408,6 @@ end
         for z in (1.0e-6, 0.5, 5.0, 60.0, 200.0)
             @test pdf(d, z) ≈ mixture(law -> pdf(law, z))
             @test cdf(d, z) ≈ pdf(N, 0) + mixture(law -> cdf(law, z))
-        end
-        for z in (1.0e-6, 0.5, 5.0)
             survival = mixture(law -> ccdf(law, z))
             @test ccdf(d, z) ≈ survival
             @test logccdf(d, z) ≈ log(survival)

@@ -52,6 +52,36 @@ end
         average(i -> cdf(convolved(l, k), 5.3 - i), count) rtol = 1.0e-12
 end
 
+@testitem "a count that varies far more than the delay" setup = [
+    CountAverage,
+] begin
+    counts = (Poisson(1000.0), Binomial(5000, 0.3), NegativeBinomial(2.0, 0.01))
+    for count in counts, delay in (Gamma(2.0, 1.0), LogNormal(1.0, 1.5))
+        d = convolved(count, delay)
+        for f in (pdf, cdf, ccdf), z in mean(count) .+ (-60.0, 0.4, 40.0)
+            reference = average(k -> f(delay, z - k), count, 5000)
+            @test f(d, z) ≈ reference rtol = 1.0e-10
+        end
+    end
+end
+
+@testitem "a truncated count plus a delay in both orders" setup = [
+    CountAverage,
+] begin
+    delay = Gamma(2.0, 1.0)
+    counts = (
+        truncated(Poisson(3.0), 1, 6), truncated(Poisson(3.0); lower = 1),
+        truncated(NegativeBinomial(2.0, 0.3); upper = 9),
+    )
+    for count in counts, z in (0.5, 1.7, 6.0, 9.4, 25.0)
+        for f in (pdf, cdf, ccdf)
+            reference = average(k -> f(delay, z - k), count)
+            @test f(convolved(count, delay), z) ≈ reference rtol = 1.0e-10
+            @test f(convolved(delay, count), z) ≈ reference rtol = 1.0e-10
+        end
+    end
+end
+
 @testitem "a count plus a delay beside another law" setup = [
     CountAverage,
 ] begin

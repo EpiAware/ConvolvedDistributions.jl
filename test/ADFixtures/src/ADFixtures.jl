@@ -67,8 +67,8 @@ Distributions.var(d::_DuckExponential) = 1 / d.rate^2
 Base.eltype(::Type{<:_DuckExponential}) = Float64
 
 # A mixing law that is not a `Distribution` and has no `quantile`: it gives
-# `mixed` the methods it calls and a `primal_distribution`, which is what a
-# duck-typed law needs under AD.
+# `mixed` the methods it calls and a `map_params`, which is what a duck-typed
+# law needs under AD.
 struct _DuckLaw{D}
     law::D
 end
@@ -78,8 +78,8 @@ Distributions.minimum(d::_DuckLaw) = Distributions.minimum(d.law)
 Distributions.maximum(d::_DuckLaw) = Distributions.maximum(d.law)
 Distributions.mean(d::_DuckLaw) = mean(d.law)
 Distributions.var(d::_DuckLaw) = var(d.law)
-function EpiAwareADTools.primal_distribution(d::_DuckLaw)
-    return _DuckLaw(EpiAwareADTools.primal_distribution(d.law))
+function EpiAwareADTools.map_params(g::G, d::_DuckLaw) where {G}
+    return _DuckLaw(EpiAwareADTools.map_params(g, d.law))
 end
 
 # An `Exponential` delay that starts at `open` and can no longer happen after
@@ -249,6 +249,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             ), obs
         ),
         [2.0, 1.0], (Constant(obs),)
+    )
+    # The derivative of a narrow Gamma in its shape, which has a large value.
+    _push!(
+        "Convolved narrow Gamma+LogNormal cdf",
+        (θ, xs) -> sum(
+            x -> cdf(convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4)), x), xs
+        ),
+        [400.0, 0.005], (Constant([2.5, 3.7, 6.0]),)
     )
     # A non-default GaussLegendre payload routes through the pluggable
     # `integrate(solver, …)` contract instead of the native quadrature's
@@ -956,6 +964,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             logpdf(d, k + 1) + cdf(d, k + 1)
         end,
         [2.0, 0.4], (Constant(obs_discrete),)
+    )
+    _push!(
+        "Convolved truncated_ad_safe Poisson+Geometric lattice",
+        (θ, ks) -> sum(ks) do k
+            d = convolved(
+                truncated_ad_safe(Poisson(θ[1]); lower = 1), Geometric(θ[2])
+            )
+            logpdf(d, k + 1) + ccdf(d, k + 1)
+        end,
+        [2.0, 0.3], (Constant(obs_discrete),)
+    )
+    _push!(
+        "Difference and Product Poisson lattice cdf",
+        (θ, ks) -> sum(ks) do k
+            a, b = Poisson(θ[1]), Poisson(θ[2])
+            return cdf(difference(a, b), k) + cdf(product(a, b), k)
+        end,
+        [5.0, 4.0], (Constant([0, 2, 6]),)
     )
     _push!(
         "Product Poisson*Poisson lattice",

@@ -71,7 +71,7 @@ _saturated(::_Above, R, above::Bool) =
 # Mass of `d` above `t`: its survival, less the mass of a defective law that
 # never occurs. A duck-typed law need not define `ccdf`.
 function _mass_above(d, t)
-    _has_survival(d) && return _survival(d, t)
+    _has_survival(d) && return ccdf_ad_safe(d, t)
     return occurrence_probability(d) - cdf_ad_safe(d, t)
 end
 
@@ -630,7 +630,7 @@ function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
         return _smooth_integral(q, op, quad, C, R, z, tlo, thi, points)
     D = _between_masses(C)
     # A CDF of `R` has its masses, and only a density leaves them out.
-    S = q isa _Density ? _between_masses(R) : _with_masses(R)
+    S = q isa _Density ? _between_masses(R) : R
     lo, hi = _max2(tlo, minimum(D)), _min2(thi, maximum(D))
     return _mass_terms(q, op, C, R, D, S, z, tlo, thi) +
         _smooth_integral(q, op, quad, D, S, z, lo, hi, points)

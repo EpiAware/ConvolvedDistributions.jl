@@ -7,7 +7,7 @@
 #   F_Z(z) = Σ_k P(D = k) P(C on the side of c where Z <= z),
 # where `c` is the value of `C` that gives `Z = z` when `D = k`. `C` is
 # evaluated pointwise and never integrated, and the sum runs until its terms no
-# longer count (`_fold_range`).
+# longer count (`_search_range`).
 #
 # `_mixed_slot` (interface.jl) says which component is `D`. Each operation
 # supplies `c` and, where it differs from the default, what it reads there.
@@ -111,13 +111,9 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
 # so an end moves out until that mass is negligible against the largest term
 # seen. In a far tail that term is where `C`, not `D`, is near its middle.
 # It is found on primal values, so it is a constant to every AD backend.
-@noinline function _fold_range(q::_Quantity, d, slot::Val, z)
-    t0, t1 = _search_range(q, d, slot, z)
-    return t0, t1
-end
-# The range, the largest term seen and where it is. That term is `NaN` where the
-# search was skipped.
-function _search_range(q::_Quantity, d, slot::Val, z)
+# This gives the range, the largest term seen and where it is. That term is
+# `NaN` where the search was skipped.
+@noinline function _search_range(q::_Quantity, d, slot::Val, z)
     D, C = map(_primal_law, _split_mixed(slot, _fold_pair(d)))
     zp = Float64(primal(z))
     bottom, top = Float64(_fold_minimum(d, D)), Float64(maximum(D))
@@ -181,8 +177,9 @@ end
             _component_support(typeof(C)) === Discrete || !(largest > 0) ||
             !isone(occurrence_probability(C))
     ) && return t0, t1, t0, t1
-    # A law of Distributions costs less to read than its end takes to find.
-    C isa AbstractConvolvedDistribution || t1 - t0 > 8 * _FEW_TERMS ||
+    # Finding where `C` settles costs more than a short sum, unless each value
+    # of `C` is itself an integral.
+    C isa AbstractConvolvedDistribution || t1 - t0 > _SHORT_SUM ||
         return t0, t1, t0, t1
     zp = Float64(primal(z))
     below, above = _limits(q, d, slot)
@@ -213,6 +210,7 @@ _limits(::_Above, ::Difference, ::Val{2}) = 1, 0
 # The whole range the supports leave, where it is short enough to need no search
 # for the terms that count.
 const _FEW_TERMS = 32
+const _SHORT_SUM = 256
 function _few_terms(
         ::_Density, d::Union{Convolved, Difference, Product}, slot, C, z,
         bottom, top
@@ -235,7 +233,7 @@ end
 _count_above(D, k) = _mass_above(D, k)
 _count_above(D::UnivariateDistribution, k) = ccdf_ad_safe(D, k)
 
-# Where `_fold_range` looks for the largest term, when the middle of `D` has
+# Where `_search_range` looks for the largest term, when the middle of `D` has
 # none above `_FOLD_BULK`: the lattice points that put `C` at these levels.
 const _FOLD_LEVELS = (_CONVOLVED_TAIL, 0.01, 0.5, 0.99, 1 - _CONVOLVED_TAIL)
 function _far_positions(d, slot, z, C)

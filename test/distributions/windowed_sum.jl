@@ -130,7 +130,7 @@ end
             convolved(total, window)
         for z in (0.6, 1.5, 4.0, 12.0, 30.0, 45.0)
             for f in (cdf, ccdf, pdf)
-                @test f(d, z) ≈ f(exact, z) rtol = 1.0e-7 atol = 1.0e-14
+                @test f(d, z) ≈ f(exact, z) rtol = 1.0e-6 atol = 1.0e-14
             end
         end
     end

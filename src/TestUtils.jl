@@ -28,6 +28,7 @@ using Random: Random
 using Distributions: Distributions, Discrete, cdf, insupport, logcdf, logpdf,
     params, pdf
 
+using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, logpdf_ad_safe, pdf_ad_safe
 using ..ConvolvedDistributions: AbstractConvolvedDistribution, Convolved,
     Difference, Product, Ratio, Compound, _maybe_analytic,
     is_exact
@@ -59,7 +60,7 @@ end
 
 Assert that a combination reporting the analytic evaluation path does not
 touch the quadrature machinery: `pdf`/`logpdf`/`cdf`/`logcdf` at `x` match
-the underlying closed-form distribution's own values exactly (`===`, not
+the values of the underlying closed-form distribution exactly (`===`, not
 just `≈`), rather than merely agreeing with it to within a numerical
 tolerance a quadrature computation could also hit by coincidence.
 
@@ -84,10 +85,12 @@ function test_analytic_skips_quadrature(
     return @testset "analytic path skips quadrature: $name" begin
         analytic = _maybe_analytic(d)
         if analytic !== nothing
-            @test pdf(d, x) === pdf(analytic, x)
-            @test logpdf(d, x) === logpdf(analytic, x)
-            @test cdf(d, x) === cdf(analytic, x)
-            @test logcdf(d, x) === logcdf(analytic, x)
+            # A combination answers with the versions that have gradients,
+            # which can round differently from `pdf` and `cdf`.
+            @test pdf(d, x) === pdf_ad_safe(analytic, x)
+            @test logpdf(d, x) === logpdf_ad_safe(analytic, x)
+            @test cdf(d, x) === cdf_ad_safe(analytic, x)
+            @test logcdf(d, x) === logcdf_ad_safe(analytic, x)
         end
     end
 end
