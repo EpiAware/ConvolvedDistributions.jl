@@ -1166,3 +1166,89 @@ end
     @test ccdf(Weibull(0.003, 2.0), 20.0) < ccdf(d, 20.0) <
         ccdf(Weibull(0.003, 2.0), 19.0)
 end
+
+@testitem "The gradient of a batch whose windows meet" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: partial_expectation, uniform_window_ccdf,
+        upper_partial_expectation
+
+    # Points one window width apart share a CDF, and the first is exactly the
+    # width of the window away from its start.
+    xs = [0.3, 1.0, 2.0, 3.0, 3.0, 5.0, 9.0, 40.0]
+    delays = (
+        θ -> Gamma(θ[3], θ[4]), θ -> LogNormal(θ[3] / 4, θ[4] / 2),
+        θ -> Weibull(θ[3], θ[4]), θ -> Exponential(θ[4]),
+        θ -> Normal(θ[3], θ[4]), θ -> Pareto(θ[3], θ[4] / 4),
+        θ -> InverseGamma(θ[3], θ[4]), θ -> LogLogistic(θ[4], θ[3]),
+        θ -> Beta(θ[3], θ[4]), θ -> Chisq(θ[4]),
+    )
+    window(θ) = Uniform(θ[1], θ[1] + θ[2])
+    survival(d, w, x::Real) = uniform_window_ccdf(
+        d, w, x, partial_expectation(d), upper_partial_expectation(d)
+    )
+    survival(d, w, x) = uniform_window_ccdf(d, w, x)
+    probability(d, w, x) = cdf(convolved(d, w), x)
+    θ = [0.0, 1.0, 2.0, 1.3]
+    for delay in delays, f in (probability, survival)
+        batch(q) = sum(abs2, f(delay(q), window(q), xs))
+        alone(q) = sum(x -> abs2(f(delay(q), window(q), x)), xs)
+        @test ForwardDiff.gradient(batch, θ) ≈
+            ForwardDiff.gradient(alone, θ) rtol = 1.0e-12
+        # In the points: the density of the sum.
+        d, w = delay(θ), window(θ)
+        slopes = ForwardDiff.gradient(x -> sum(f(d, w, x)), xs)
+        density = [(cdf(d, x) - cdf(d, x - 1)) for x in xs]
+        sign = f === survival ? -1 : 1
+        @test sign * slopes ≈ density rtol = 1.0e-8
+    end
+
+    # The value from a central difference of the exact mean of the CDF.
+    total(w) = sum(
+        x -> cdf(convolved(Gamma(2.0, 1.0), Uniform(0.0, w)), x), 1.0:3.0
+    )
+    batched(w) = sum(cdf(convolved(Gamma(2.0, 1.0), Uniform(0.0, w)), 1.0:3.0))
+    @test ForwardDiff.derivative(batched, 1.0) ≈ -0.3907 atol = 1.0e-4
+    @test ForwardDiff.derivative(batched, 1.0) ≈
+        ForwardDiff.derivative(total, 1.0)
+
+    # Second derivatives, away from the corner at the width of the window.
+    smooth = [0.3, 1.5, 2.5, 3.5]
+    curve(q) = sum(cdf(convolved(Gamma(q[3], q[4]), window(q)), smooth))
+    pointwise(q) =
+        sum(x -> cdf(convolved(Gamma(q[3], q[4]), window(q)), x), smooth)
+    @test ForwardDiff.hessian(curve, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2] ≈
+        ForwardDiff.hessian(pointwise, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2]
+end
+
+@testitem "the density differentiates inside the first window" begin
+    using Distributions
+    using ForwardDiff
+
+    laws = (
+        (θ -> Exponential(θ[1]), [1.5]),
+        (θ -> LogLogistic(θ[1], θ[2]), [1.0, 2.0]),
+        (θ -> LogLogistic(θ[1], θ[2]), [2.0, 3.0]),
+        (θ -> Uniform(θ[1], θ[2]), [0.0, 3.0]),
+        (θ -> Gamma(θ[1], θ[2]), [0.5, 2.0]),
+        (θ -> Weibull(θ[1], θ[2]), [1.0, 2.0]),
+        (θ -> LogNormal(θ[1], θ[2]), [1.0, 0.5]),
+    )
+    h = 1.0e-6
+    for (make, θ) in laws, x in (0.3, 0.9), f in (pdf, logpdf)
+        g(v) = f(convolved(make(v), Uniform(0.0, v[end])), x)
+        batch(v) = sum(f(convolved(make(v), Uniform(0.0, v[end])), [x, 1.8]))
+        for s in (g, batch)
+            v = [θ; 1.0]
+            fd = map(eachindex(v)) do i
+                e = h .* (eachindex(v) .== i)
+                (s(v .+ e) - s(v .- e)) / 2h
+            end
+            @test ForwardDiff.gradient(s, v) ≈ fd rtol = 1.0e-6 atol = 1.0e-8
+        end
+    end
+
+    # The window reaches past the upper end of the delay.
+    top(v) = logpdf(convolved(Uniform(0.0, v[1]), Uniform(0.0, v[2])), 3.4)
+    @test ForwardDiff.gradient(top, [3.0, 1.0]) ≈
+        [1 / 0.6 - 1 / 3, 1 / 0.6 - 1] rtol = 1.0e-10
+end
