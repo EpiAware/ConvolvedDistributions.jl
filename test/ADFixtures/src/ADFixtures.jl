@@ -379,6 +379,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # LogNormal/Weibull + Uniform for cdf; any delay + Uniform for
     # pdf/logpdf).
     cdf_obs = [0.5, 1.5, 3.0]
+    # Several probabilities of one law for each of several days, from whichever
+    # tail keeps its digits. What Enzyme stores for a day has to stay small.
+    function log_mass(d, x)
+        below = cdf(d, x)
+        mass = below > 0.5 ? ccdf(d, x) - ccdf(d, x + 1) : cdf(d, x + 1) - below
+        mass > 0 && return log(mass)
+        below = logcdf(d, x)
+        below > log(0.5) && return logccdf(d, x) - logccdf(d, x + 1)
+        return logcdf(d, x + 1) - below
+    end
+    _push!(
+        "Convolved Uniform+gated delay log masses of several days",
+        (θ, xs) -> sum(xs) do x
+            gated = _GatedExponential(θ[1], θ[2], θ[3])
+            return log_mass(convolved(Uniform(0.0, 1.0), gated), x)
+        end,
+        [2.0, 1.0, 3.0], (Constant([1.5, 2.2]),)
+    )
     # The times of the gate move the pieces the integral is taken over.
     _push!(
         "Convolved gated delay+Gamma pdf and cdf",
