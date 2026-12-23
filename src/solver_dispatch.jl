@@ -1773,8 +1773,12 @@ function _compound_analytic_arm(
     resolved = compound_pair(components[1], components[2])
     resolved === nothing &&
         return generic(d, components, x, NumericSolver(method.solver))
-    return _evaluate(direct, d, resolved, x)
+    # `map` over one number returns one number.
+    return map(xi -> _evaluate(direct, d, resolved, xi), x)
 end
+
+# One point or a batch.
+const _Points = Union{Real, AbstractVector{<:Real}}
 
 @doc "
     compound_cdf(d, components, z, method)
@@ -1784,26 +1788,27 @@ The CDF of the random sum with count `components[1]` and summand
 Mirrors [`ratio_cdf`](@ref): a downstream package adds its own analytic
 pair by defining a method on a two-element tuple TYPE more specific
 than `(Compound, Tuple, Real, AnalyticalSolver)`.
+`z` is one point, or a vector for `cdf`, `pdf` and `logpdf`.
 
 See also: [`Compound`](@ref)
 "
 function compound_cdf(
         d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
+        components::Tuple, z::_Points, method::AbstractSolverMethod
     )
     error("compound_cdf not implemented for method type $(typeof(method))")
 end
 
 function compound_cdf(
         d::Compound, components::Tuple,
-        z::Real, method::AnalyticalSolver
+        z::_Points, method::AnalyticalSolver
     )
     return _compound_analytic_arm(compound_cdf, cdf, d, components, z, method)
 end
 
 function compound_cdf(
         d::Compound, components::Tuple,
-        z::Real, method::NumericSolver
+        z::_Points, method::NumericSolver
     )
     return _cdf_route(d, z)
 end
@@ -1907,21 +1912,21 @@ The density (or probability mass) of the random sum at `z`. See
 "
 function compound_pdf(
         d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
+        components::Tuple, z::_Points, method::AbstractSolverMethod
     )
     error("compound_pdf not implemented for method type $(typeof(method))")
 end
 
 function compound_pdf(
         d::Compound, components::Tuple,
-        z::Real, method::AnalyticalSolver
+        z::_Points, method::AnalyticalSolver
     )
     return _compound_analytic_arm(compound_pdf, pdf, d, components, z, method)
 end
 
 function compound_pdf(
         d::Compound, components::Tuple,
-        z::Real, method::NumericSolver
+        z::_Points, method::NumericSolver
     )
     return _pdf_route(d, z)
 end
@@ -1934,14 +1939,14 @@ See [`compound_cdf`](@ref).
 "
 function compound_logpdf(
         d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
+        components::Tuple, z::_Points, method::AbstractSolverMethod
     )
     error("compound_logpdf not implemented for method type $(typeof(method))")
 end
 
 function compound_logpdf(
         d::Compound, components::Tuple,
-        z::Real, method::AnalyticalSolver
+        z::_Points, method::AnalyticalSolver
     )
     return _compound_analytic_arm(
         compound_logpdf, logpdf, d, components, z,
@@ -1951,11 +1956,11 @@ end
 
 function compound_logpdf(
         d::Compound, components::Tuple,
-        z::Real, method::NumericSolver
+        z::_Points, method::NumericSolver
     )
-    insupport(d, z) || return oftype(float(z), -Inf)
-    p = _pdf_route(d, z)
-    return p <= 0 ? oftype(float(z), -Inf) : log(p)
+    return map(z, _pdf_route(d, z)) do zi, p
+        insupport(d, zi) && p > 0 ? log(p) : oftype(p, -Inf)
+    end
 end
 
 @doc "
