@@ -445,14 +445,7 @@ const _CONVOLVED_TAIL = 1.0e-8
 #
 # Wrapped in `float(...)`: `quantile` on a discrete distribution returns
 # an `Int` for some families (`Poisson`) and a `Float64` for others
-# (`Geometric`), so a caller that ternary-branches between this and an
-# already-finite `Float64` bound (`_finite_window` below,
-# `_difference_window`/`_product_mass_window` in Difference.jl/
-# Product.jl) would otherwise infer a `Union{Int, Float64}` result —
-# harmless for the continuous quadrature path (later arithmetic resolves
-# it) but rejected outright by Enzyme's type analysis on the exact
-# discrete lattice fold, the same class of union `_min2`/`_max2` guards
-# against.
+# (`Geometric`), and Enzyme rejects the union a caller would infer.
 @noinline function _window_quantile(comp, p::Real)
     # A component without its own `quantile` method would reach
     # `Statistics.quantile(itr, p)` on a bare `quantile` call, so bracket the
@@ -552,10 +545,7 @@ function _window_bound(q, p::Real, ::Type{T}) where {T}
     # window/panel-break bound only needs to be finite and on the right
     # side of the distribution, not exact, so fall back to a very wide
     # but finite sentinel in the right tail direction instead of
-    # propagating the failure. `_panel_breaks`'s own `lo < b < hi` filter
-    # already excludes an out-of-window break correctly on its own; a
-    # `_finite_window`-style caller gets a usable (if extreme) endpoint
-    # instead of an unbounded or `NaN` one. Either way `pdf`/`cdf` stays
+    # propagating the failure. Either way `pdf`/`cdf` stays
     # finite, so a sampler can reject the proposal on its own terms
     # instead of the chain ending outright.
     return p < 0.5 ? -_window_sentinel(T) : _window_sentinel(T)
@@ -590,31 +580,6 @@ function quantile_initial_guess(d::Convolved, p::Real)
     return [sum(c -> float(quantile(c, p)), d.components)]
 end
 
-# Clamp an integration window to a finite range. Both the integrand's
-# `f_C(t)` factor and (for the CDF) the transition of `F_R(x - t)` are
-# negligible outside the integration component's effective support, so an
-# infinite endpoint is replaced by an extreme quantile of `last_comp`.
-# This lets the numeric path handle components unbounded on either side
-# (e.g. Normal+Normal under a `NumericSolver`). The endpoint quantile is
-# computed on AD-stripped params (`_window_quantile`) so the window stays
-# a non-differentiated constant across every AD backend.
-function _finite_window(last_comp, lower::Real, upper::Real)
-    # The window type is `Float32`/`Float16` when both bounds are, else the
-    # `Float64` quantile bound; `_window_cast` makes the ternaries infer one
-    # type (the `+ 0.0` widens an `Int` bound).
-    T = _small_float(promote_type(typeof(lower), typeof(upper)))
-    lo = isfinite(lower) ? _window_cast(T, lower) :
-        T(_window_quantile(last_comp, _CONVOLVED_TAIL))
-    hi = isfinite(upper) ? _window_cast(T, upper) :
-        T(_window_quantile(last_comp, 1 - _CONVOLVED_TAIL))
-    return lo, hi
-end
-
-# A window bound `v` held in the window type `T`: widened by `+ 0.0` first so
-# an `Int` bound becomes a float, then narrowed back for a `Float32`/`Float16`
-# window (`_narrow` leaves any other type untouched).
-@inline _window_cast(::Type{T}, v) where {T} = _narrow(T, v + 0.0)
-
 # Interior panel breaks for the quantile-panelled quadrature: the integration
 # component's `_PANEL_PROBS` quantiles that fall
 # strictly inside the primal window `(lo, hi)`, in increasing order
@@ -638,32 +603,6 @@ end
         end
     end
     return resize!(breaks, n)
-end
-
-# Quantile-panelled scalar quadrature: integrate `f` over `[lo, hi]` by
-# splitting the window at the integration component's quantile breaks
-# and applying the `_PANEL_GL` rule per panel, so node density follows
-# the component's mass even when a heavy tail stretches the window
-#. The interior breaks are primal constants (see
-# `_panel_breaks`); the outermost panels keep the live `lo`/`hi`
-# endpoints, so gradient flow through the window bounds matches the old
-# single-window rule. A window with no interior breaks (within one
-# quantile band, or in a far tail) falls back to the single-window
-# `_CONVOLVED_GL` rule unchanged.
-function _panel_integrate(f::F, lo, hi, comp) where {F}
-    T = _small_float(promote_type(typeof(primal(lo)), typeof(primal(hi))))
-    lop, hip = T(primal(lo)), T(primal(hi))
-    breaks = _panel_breaks(comp, lop, hip)
-    isempty(breaks) && return gl_integrate(f, lo, hi)
-    n = length(breaks)
-    acc = gl_integrate(f, lo, _fixed(breaks, 1), _PANEL_GL)
-    for i in 1:(n - 1)
-        acc += gl_integrate(
-            f, _fixed(breaks, i), _fixed(breaks, i + 1), _PANEL_GL
-        )
-    end
-    acc += gl_integrate(f, _fixed(breaks, n), hi, _PANEL_GL)
-    return acc
 end
 
 # `q` (an occurrence probability) as the working float type `T`: the mass a
@@ -719,151 +658,23 @@ _min2(a, b) = ((pa, pb) = promote(a, b); pa < pb ? pa : pb)
 _max2(a, b) = ((pa, pb) = promote(a, b); pa > pb ? pa : pb)
 
 # ---------------------------------------------------------------------------
-# Route selection: numeric quadrature vs the exact discrete lattice fold
+# Route selection: numeric quadrature vs the exact fold over a count
 # ---------------------------------------------------------------------------
 #
-# Dispatch on the `Discrete` type parameter (not a runtime `if`) selects
-# the exact lattice fold (`_convolved_lattice_pdf`/`_convolved_lattice_cdf`,
-# defined below) for an all-discrete-integer combination, and numeric
-# quadrature otherwise. `is_exact` in `src/interface.jl` keys off the SAME
-# `_exact_discrete_route` predicate these dispatch on, so a discrete
-# combination's reported exactness cannot drift from the route actually
-# executed.
+# `_mixed_slot` decides which, and `is_exact` asks the same question
+# (`_exact_discrete_route` in interface.jl), so what it reports is what runs.
 _pdf_route(d::Convolved, x::Real) = _mixed_pdf(_mixed_slot(d), d, x)
-_pdf_route(d::_DiscreteConvolved, x::Real) =
-    _convolved_lattice_pdf(d, x)
 _cdf_route(d::Convolved, x::Real) = _mixed_cdf(_mixed_slot(d), d, x)
-_cdf_route(d::_DiscreteConvolved, x::Real) =
-    _convolved_lattice_cdf(d, x)
 
-# An all-continuous sum is one quadrature batch. A mixed pair is folded point by
+# An all-continuous sum is one quadrature batch. A count is folded point by
 # point.
 function _pdf_route(d::Convolved, x::AbstractVector{<:Real})
     _mixed_slot(d) === nothing && return _convolved_numeric_pdf_batched(d, x)
     return map(xi -> _pdf_route(d, xi), x)
 end
-function _pdf_route(d::_DiscreteConvolved, x::AbstractVector{<:Real})
-    return map(xi -> _convolved_lattice_pdf(d, xi), x)
-end
 function _cdf_route(d::Convolved, x::AbstractVector{<:Real})
     _mixed_slot(d) === nothing && return _convolved_numeric_cdf_batched(d, x)
     return map(xi -> _cdf_route(d, xi), x)
-end
-function _cdf_route(d::_DiscreteConvolved, x::AbstractVector{<:Real})
-    return map(xi -> _convolved_lattice_cdf(d, xi), x)
-end
-
-# Recursion bases / steps for the two kernels. For a single (degenerate)
-# component the kernel is just that component's CDF/PDF; for a nested
-# `Convolved` it recurses through its own route, so a nested discrete
-# `rest` folds exactly (lattice) rather than through quadrature.
-_convolution_cdf(d, x::Real) = cdf_ad_safe(d, x)
-_convolution_cdf(d::Convolved, x::Real) = _cdf_route(d, x)
-
-_convolution_pdf(d, x::Real) = pdf(d, x)
-_convolution_pdf(d::Convolved, x::Real) = _pdf_route(d, x)
-
-# Per-point window of the lattice fold: the integration component's support
-# intersected with the range where `x - t` lands in the support of `rest`, then
-# clamped finite.
-# Returns a degenerate `(lower, lower)` window when it is empty.
-function _pdf_point_window(last_comp, rest, x::Real)
-    T = _point_window_float(last_comp, rest, x)
-    lower = _narrow(T, _max2(minimum(last_comp), x - maximum(rest)))
-    upper = _narrow(T, _min2(maximum(last_comp), x - minimum(rest)))
-    upper <= lower && return (_window_cast(T, lower), _window_cast(T, lower))
-    return _finite_window(last_comp, lower, upper)
-end
-
-# The window type at the point `x`: `Float32`/`Float16` only when `x` and both
-# integration components' parameters are, else `Float64` (which `_narrow`
-# leaves untouched, as it does a `Dual` or tracked real).
-function _point_window_float(last_comp, rest, x)
-    P = promote_type(typeof(x), safe_partype(last_comp), safe_partype(rest))
-    return _small_float(float(P))
-end
-
-# Zero for the empty `saturated` branch, typed as `cdf_ad_safe` itself
-# returns so both branches infer one type for `Float32` input. When
-# inference gives no concrete type (a duck component whose `cdf` return type
-# depends on its input), use the quadrature float type instead.
-@inline function _empty_cdf_zero(comp, cut, x)
-    T = Base.promote_op(cdf_ad_safe, typeof(comp), typeof(cut))
-    return isconcretetype(T) ? zero(T) : zero(_quad_float(typeof(x)))
-end
-
-# ---------------------------------------------------------------------------
-# Exact discrete lattice convolution
-# ---------------------------------------------------------------------------
-#
-# Only reachable for a `_DiscreteConvolved` (every component
-# integer-lattice discrete; see `_components_support`/`_exact_discrete_route`
-# in `src/interface.jl`), via the route dispatch above. Replaces the
-# quadrature integral with an exact sum over the same window the
-# quadrature path uses, so no accuracy is traded away.
-
-# Exact discrete convolution mass:
-#   f_X(x) = Σ_t f_R(x - t) f_C(t)
-# over the integer lattice points t of the integration component C, on
-# the SAME window the quadrature path uses (`_pdf_point_window`): C's
-# support intersected with the range where x - t lands in R's support.
-# With every component non-negative that window is finite and the fold
-# is exact; a component unbounded BELOW has its window clamped at the
-# `_CONVOLVED_TAIL` quantile, trimming at most ~1e-8 of mass, exactly as
-# on the quadrature path (this does not affect `is_exact` — see its
-# docstring).
-function _convolved_lattice_pdf(d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    insupport(d, x) || return zero(float(typeof(x)))
-
-    last_comp = d.components[end]
-    rest = _rest_distribution(d.components[1:(end - 1)], d.method)
-
-    t0, t1 = _lattice_range(_pdf_point_window(last_comp, rest, x)...)
-    t1 < t0 && return zero(float(typeof(x)))
-
-    return _lattice_sum(
-        t -> _convolution_pdf(rest, x - t) * pdf_ad_safe(last_comp, t),
-        t0, t1
-    )
-end
-
-# Exact discrete convolution CDF, keeping the quadrature path's
-# decomposition:
-#   F_X(x) = F_C(cut) + Σ_{cut < t <= upper} F_R(x - t) f_C(t),
-# cut = x - max(R) (F_R is exactly 1 at or below it) and
-# upper = min(max(C), x - min(R)) (F_R is exactly 0 strictly above it;
-# t = upper itself contributes f_R(min R) and is kept). The cut is
-# INCLUSIVE in `F_C(cut)`, so the fold starts strictly above it —
-# unlike the continuous path, where that single point has measure zero.
-function _convolved_lattice_cdf(d::Convolved, x::Real)
-    isnan(x) && return convert(float(typeof(x)), NaN)
-    x < minimum(d) && return zero(float(typeof(x)))
-    x >= maximum(d) &&
-        return _occ_as(float(typeof(x)), occurrence_probability(d))
-
-    last_comp = d.components[end]
-    rest = _rest_distribution(d.components[1:(end - 1)], d.method)
-
-    cmin = minimum(last_comp)
-    cut = x - maximum(rest)
-    upper = _min2(maximum(last_comp), x - minimum(rest))
-    # The empty branch's zero takes the type `cdf_ad_safe` itself returns,
-    # so the two branches infer one type for `Float32` input.
-    saturated = cut > cmin ? cdf_ad_safe(last_comp, cut) :
-        _empty_cdf_zero(last_comp, cut, x)
-    saturated *= _occ_as(typeof(saturated), occurrence_probability(rest))
-    lower, upper = _finite_window(last_comp, _max2(cmin, cut), upper)
-
-    t0, t1 = cut > cmin ? _lattice_range_above(cut, upper) :
-        _lattice_range(lower, upper)
-    t1 < t0 && return clamp(saturated, zero(saturated), one(saturated))
-
-    result = saturated + _lattice_sum(
-        t -> _convolution_cdf(rest, x - t) * pdf_ad_safe(last_comp, t),
-        t0, t1
-    )
-    return clamp(result, zero(result), one(result))
 end
 
 # ---------------------------------------------------------------------------
@@ -893,8 +704,6 @@ function _convolved_numeric_cdf_batched(
     )
     return map(xi -> cdf(d.components[1], xi), x)
 end
-_convolved_lattice_pdf(d::_SingleConvolved, x::Real) = pdf(d.components[1], x)
-_convolved_lattice_cdf(d::_SingleConvolved, x::Real) = cdf(d.components[1], x)
 
 # ---------------------------------------------------------------------------
 # CDF / logcdf / pdf / logpdf

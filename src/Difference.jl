@@ -297,84 +297,8 @@ function quantile_initial_guess(d::Difference, p::Real)
     return [_discrete_guess(d, mean(d) + std(d) * quantile(Normal(), p))]
 end
 
-# Integration window over Y. Both the density and CDF integrands carry the
-# factor f_Y(y), negligible outside Y's effective support, so an infinite
-# endpoint is clamped to an extreme quantile of Y on AD-stripped params
-# (`_window_quantile`, shared with Convolved) so the window stays a
-# non-differentiated constant across every AD backend. `float(...)` on
-# the finite branch matches `_window_quantile`'s own `float(...)` wrap:
-# `minimum`/`maximum` of a discrete `Y` is often `Int` while
-# `_window_quantile` always returns `Float64`, and without matching
-# types here the ternary would infer a `Union{Int, Float64}` result —
-# the same class of union `_min2`/`_max2` guard against, and one Enzyme
-# rejects outright on the exact discrete lattice fold.
-#
-# `T` is the window type: `Float32`/`Float16` for a numeric route whose point
-# and components all are, so the window is held in that type and the quantile
-# is never widened, and `Float64` otherwise (`_narrow` leaves a live `Dual`
-# bound alone).
-function _difference_window(d::Difference, ::Type{T} = Float64) where {T}
-    ymin = minimum(d.y)
-    ymax = maximum(d.y)
-    lo = isfinite(ymin) ? _narrow(T, float(ymin)) :
-        T(_window_quantile(d.y, _CONVOLVED_TAIL))
-    hi = isfinite(ymax) ? _narrow(T, float(ymax)) :
-        T(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
-    return lo, hi
-end
-
-# ---------------------------------------------------------------------------
-# Exact discrete lattice cross-correlation
-# ---------------------------------------------------------------------------
-#
-# Only reachable for a `_DiscreteDifference` (both `x` and `y`
-# integer-lattice discrete). Exact fold over the SAME `_difference_window`
-# the quadrature uses (Y's support, infinite ends clamped at the
-# `_CONVOLVED_TAIL` quantiles — exact when Y is bounded, tail-clamped at
-# ~1e-8 when Y is unbounded, e.g. `difference(Poisson, Poisson)`, which
-# does not affect `is_exact`; see its docstring).
-
-# f_Z(z) = Σ_{y ∈ lattice ∩ window} f_X(z + y) f_Y(y).
-function _difference_lattice_pdf(d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    insupport(d, z) || return zero(float(typeof(z)))
-
-    lo, hi = _difference_window(d)
-    t0, t1 = _lattice_range(lo, hi)
-    t1 < t0 && return zero(float(typeof(z)))
-
-    return _lattice_sum(
-        y -> pdf_ad_safe(d.x, z + y) * pdf_ad_safe(d.y, y), t0, t1
-    )
-end
-
-# F_Z(z) = Σ_{y ∈ lattice ∩ window} F_X(z + y) f_Y(y).
-function _difference_lattice_cdf(d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(float(typeof(z)), occurrence_probability(d))
-
-    lo, hi = _difference_window(d)
-    t0, t1 = _lattice_range(lo, hi)
-    t1 < t0 && return zero(float(typeof(z)))
-
-    result = _lattice_sum(
-        y -> cdf_ad_safe(d.x, z + y) * pdf_ad_safe(d.y, y), t0, t1
-    )
-    return clamp(result, zero(result), one(result))
-end
-
-# Dispatch on the `Discrete` type parameter selects the exact lattice
-# fold; `is_exact` (`src/interface.jl`) keys off the same
-# `_exact_discrete_route` predicate, so reported and executed exactness
-# cannot drift.
 _pdf_route(d::Difference, z::Real) = _mixed_pdf(_mixed_slot(d), d, z)
-_pdf_route(d::_DiscreteDifference, z::Real) =
-    _difference_lattice_pdf(d, z)
 _cdf_route(d::Difference, z::Real) = _mixed_cdf(_mixed_slot(d), d, z)
-_cdf_route(d::_DiscreteDifference, z::Real) =
-    _difference_lattice_cdf(d, z)
 
 # ---------------------------------------------------------------------------
 # CDF / logcdf / pdf / logpdf

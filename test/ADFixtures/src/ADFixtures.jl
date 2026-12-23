@@ -260,7 +260,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # Gamma as the INTEGRATION (last) component. The numeric quadrature clamps
     # the infinite window with a quantile of the last component; a trailing
     # `Gamma` would route that quantile through `gamma_inc_inv`, which Enzyme
-    # cannot differentiate. `_finite_window` computes the endpoint on
+    # cannot differentiate. `_window_quantile` computes the endpoint on
     # AD-stripped params, so the bound is a non-differentiated constant and
     # every backend differentiates the logpdf. The differentiated parameters
     # are on the trailing Gamma so the gradient flows through the integration
@@ -784,12 +784,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 1.5], (Constant(obs_discrete),)
     )
-    # Difference and Product also route a fully-discrete pair to their own
-    # exact lattice fold (`_difference_lattice_pdf`/`_product_lattice_pdf`),
-    # gated behind the SAME `float(...)` guard on `_difference_window`/
-    # `_product_mass_window` that keeps the `_min2`/`_max2` union
-    # type-stable for Enzyme. Poisson-Geometric/Poisson*Poisson have no
-    # analytic pair for either family, so both land on the lattice route.
+    # A difference and a product of two counts, which have no closed form, are
+    # exact sums over one of them.
     _push!(
         "Difference Poisson-Geometric lattice",
         (θ, ks) -> sum(
@@ -851,6 +847,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             logpdf(d, x) + logcdf(d, x)
         end,
         [2.0, 3.0], (Constant(obs),)
+    )
+
+    # In a far tail the terms that count are not where the lattice has its mass.
+    _push!(
+        "Mixed fold survival in a far tail",
+        (θ, xs) -> sum(xs) do x
+            logccdf(convolved(Poisson(θ[1]), LogNormal(θ[2], 0.6)), x)
+        end,
+        [3.0, 0.5], (Constant([4.5, 24.9, 48.3]),)
     )
 
     # The point mass of a discrete subtrahend counts at the point itself.
@@ -996,6 +1001,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [3.0, 2.0, 1.0], (Constant(obs),)
     )
+    _push!(
+        "Compound Poisson∘Gamma survival",
+        (θ, zs) -> sum(
+            z -> logccdf(compound(Poisson(θ[1]), Gamma(θ[2], θ[3])), z), zs
+        ),
+        [3.0, 2.0, 1.0], (Constant([5.0, 12.0]),)
+    )
+    _push!(
+        "Point masses+Weibull survival in a far tail",
+        (θ, zs) -> sum(zs) do z
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[1], 1 - θ[1]])
+            logccdf(convolved(atoms, Weibull(θ[2], θ[3])), z)
+        end,
+        [0.4, 1.5, 2.0], (Constant([3.0, 40.0]),)
+    )
     # The thinning closed form: the gradient flows through `Poisson(λ q)`.
     _push!(
         "Compound Poisson∘Bernoulli thinning analytical",
@@ -1133,6 +1153,31 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs_discrete),)
     )
 
+    # A law whose density is infinite at an end, for counts in the bulk and far
+    # in the tail.
+    _push!(
+        "Mixed Poisson rough Gamma law logpdf and cdf",
+        (θ, ks) -> begin
+            d = mixed(Poisson, Gamma(θ[1], θ[2]))
+            sum(k -> logpdf(d, k) + cdf(d, k), ks)
+        end,
+        [0.3, 5.0], (Constant([0, 2, 40]),)
+    )
+    # A duck-typed law gives only its density a derivative.
+    _push!(
+        "Mixed Poisson duck-typed rough Gamma law logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(Poisson, _DuckLaw(Gamma(θ[1], θ[2]))), k), ks
+        ),
+        [0.3, 5.0], (Constant([0, 2, 40]),)
+    )
+    _push!(
+        "Mixed Poisson rough Weibull law logpdf",
+        (θ, ks) -> sum(
+            k -> logpdf(mixed(Poisson, Weibull(θ[1], θ[2])), k), ks
+        ),
+        [0.5, 5.0], (Constant([0, 2, 40]),)
+    )
     # A law mixed over a callable: the Beta shapes of the success probability
     # reach the mass function through the callable.
     _push!(

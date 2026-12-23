@@ -1,12 +1,14 @@
 module ConvolvedDistributionsMooncakeExt
 
 using ConvolvedDistributions: _window_quantile, _lattice_quantile,
+    _fold_range,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
     _check_component, _quantile_by_bracket, _mesh_points, _end_powers,
     _pair_points, _pair_mesh,
-    _kinks, _fixed
+    _kinks, _fixed, _expectation_points, _decay_points, _family_points,
+    _primal_ratio, _primal_tail
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -44,6 +46,10 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # `Product` share one method), so the registered tuple type is `Any`.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_lattice_quantile), Any, Real,
+}
+# The range of a mixed fold is a pair of `Int`s, found the same way.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_fold_range), Any, Any, Any, Real,
 }
 
 # `_resolve_closed_form(components, method)` answers which quantities
@@ -120,6 +126,21 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_kinks), Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_expectation_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_decay_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_family_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_primal_ratio), Any, Any, Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_primal_tail), Any, Any, Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any, Any}

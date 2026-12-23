@@ -1678,9 +1678,7 @@ end
 # the random sum `Z = X_1 + ... + X_N`. Both of its routes are exact
 # (the lattice recursion for a `Discrete`-typed compound, the mixture of
 # `convolve_power` closed forms for a `Continuous`-typed one; see
-# Compound.jl), so the `NumericSolver` arms call the route wrappers
-# `_compound_cdf_route`/`_compound_pdf_route`, which dispatch on the
-# value-support parameter exactly as `_product_cdf_route` does.
+# Compound.jl), and `_cdf_route`/`_pdf_route` pick one by the value support.
 # ---------------------------------------------------------------------------
 
 @doc "
@@ -1813,7 +1811,7 @@ function compound_cdf(
         d::Compound, components::Tuple,
         z::Real, method::NumericSolver
     )
-    return _compound_cdf_route(d, z)
+    return _cdf_route(d, z)
 end
 
 @doc "
@@ -1842,8 +1840,7 @@ function compound_logcdf(
         d::Compound, components::Tuple,
         z::Real, method::NumericSolver
     )
-    c = compound_cdf(d, components, z, method)
-    return c <= 0 ? oftype(float(c), -Inf) : log(c)
+    return _route_logcdf(d, z)
 end
 
 @doc "
@@ -1873,7 +1870,7 @@ function compound_ccdf(
         d::Compound, components::Tuple,
         z::Real, method::NumericSolver
     )
-    return 1 - compound_cdf(d, components, z, method)
+    return _route_ccdf(d, z)
 end
 
 @doc "
@@ -1905,10 +1902,7 @@ function compound_logccdf(
         d::Compound, components::Tuple,
         z::Real, method::NumericSolver
     )
-    l = compound_logcdf(d, components, z, method)
-    l == -Inf && return zero(l)
-    l >= 0 && return oftype(l, -Inf)
-    return log1mexp(l)
+    return _route_logccdf(d, z)
 end
 
 @doc "
@@ -1935,7 +1929,7 @@ function compound_pdf(
         d::Compound, components::Tuple,
         z::Real, method::NumericSolver
     )
-    return _compound_pdf_route(d, z)
+    return _pdf_route(d, z)
 end
 
 @doc "
@@ -1966,7 +1960,7 @@ function compound_logpdf(
         z::Real, method::NumericSolver
     )
     insupport(d, z) || return oftype(float(z), -Inf)
-    p = _compound_pdf_route(d, z)
+    p = _pdf_route(d, z)
     return p <= 0 ? oftype(float(z), -Inf) : log(p)
 end
 
