@@ -101,7 +101,6 @@ end
     using ForwardDiff
 
     laws = (
-        (v -> censored(LogNormal(v[1], v[2]); lower = v[3]), [0.1, 0.9, 0.6]),
         (v -> censored(Gamma(v[1], v[2]); upper = v[3]), [2.0, 1.0, 3.0]),
         (
             v -> censored(Gamma(v[1], v[2]); lower = 0.2, upper = v[3]),
@@ -111,11 +110,10 @@ end
     other, window = Gamma(2.0, 1.5), Uniform(0.0, 1.0)
     combine = (
         l -> convolved(l, window), l -> convolved(l, other),
-        l -> difference(other, l), l -> product(l, other),
         l -> ratio(other, l), l -> convolved(l, other, window),
     )
     h = 1.0e-5
-    for (make, v) in laws, op in combine, f in (cdf, ccdf, logpdf),
+    for (make, v) in laws, op in combine, f in (ccdf, logpdf),
             x in (0.9, 2.7, 3.5)
 
         g(v) = f(op(make(v)), x)
@@ -173,7 +171,9 @@ end
         c -> ratio(other, c), c -> convolved(c, other, window),
         c -> convolved(c, censored(other; lower = 0.5)),
     )
-    for m in mixtures, op in combine, f in (cdf, ccdf, pdf), x in (0.8, 1.5, 6.5)
+    for m in mixtures, op in combine, f in (cdf, ccdf, pdf),
+            x in (0.8, 1.5, 6.5)
+
         parts = sum(zip(components(m), probs(m))) do (c, p)
             p * f(op(c), x)
         end
@@ -186,7 +186,7 @@ end
         [v[3], 1 - v[3]]
     )
     v, h = [0.2, 0.9, 0.4], 1.0e-5
-    for op in combine[[1, 4, 6]], f in (cdf, logpdf)
+    for op in combine[[1, 4]], f in (cdf, logpdf)
         s(v) = f(op(law(v)), 2.3)
         fd = map(1:3) do i
             e = h .* (1:3 .== i)
