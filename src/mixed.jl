@@ -263,13 +263,15 @@ end
 Distributions.mean(d::_MixedPoisson) = mean(d.law)
 Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
 
-function Distributions.pdf(d::Mixed, x::Real)
+Distributions.pdf(d::Mixed, x::Real) = _replayed(_mix_pdf, d, x)
+function _mix_pdf(d, x)
     insupport(d, x) || return zero(float(safe_partype(d.law)))
     return max(_mix(m -> pdf(m, x), d, x), zero(float(safe_partype(d.law))))
 end
-function Distributions.logpdf(d::Mixed, x::Real)
+Distributions.logpdf(d::Mixed, x::Real) = _replayed(_mix_logpdf, d, x)
+function _mix_logpdf(d, x)
     insupport(d, x) || return float(safe_partype(d.law))(-Inf)
-    return log(pdf(d, x))
+    return log(_mix_pdf(d, x))
 end
 # A `Poisson` with a `Gamma` rate is a `NegativeBinomial`.
 const _GammaPoisson = Mixed{Type{Poisson}, <:Gamma}
@@ -280,7 +282,8 @@ end
 Distributions.pdf(d::_GammaPoisson, x::Real) = exp(logpdf(d, x))
 Distributions.logpdf(d::_GammaPoisson, x::Real) =
     logpdf_ad_safe(_count_law(d), x)
-function Distributions.cdf(d::Mixed, x::Real)
+Distributions.cdf(d::Mixed, x::Real) = _replayed(_mix_cdf, d, x)
+function _mix_cdf(d, x)
     one_ = one(float(safe_partype(d.law)))
     return clamp(_mix(m -> cdf(m, x), d, x), zero(one_), one_)
 end
