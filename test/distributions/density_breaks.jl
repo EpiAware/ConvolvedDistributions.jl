@@ -163,7 +163,7 @@ end
     end
 end
 
-@testitem "a law that wraps one with jumps lists them where they moved to" setup = [
+@testitem "a law that wraps one with jumps lists its own" setup = [
     GateLaws,
 ] begin
     delay = Gamma(2.0, 1.0)

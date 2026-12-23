@@ -442,8 +442,8 @@ function _check_component(c, who)
     return nothing
 end
 
-# The CDF of a law scaled by a negative number is the survival of the law inside,
-# which counts an event that never occurs.
+# The CDF of a law scaled by a negative number is the survival of the law
+# inside, which counts an event that never occurs.
 _check_reversed(c, who) = nothing
 function _check_reversed(c::Distributions.AffineDistribution, who)
     primal(c.σ) < 0 && primal(occurrence_probability(c)) < 1 && throw(
