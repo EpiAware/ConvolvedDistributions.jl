@@ -1220,6 +1220,39 @@ end
         ForwardDiff.hessian(pointwise, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2]
 end
 
+@testitem "the density differentiates inside the first window" begin
+    using Distributions
+    using ForwardDiff
+
+    laws = (
+        (θ -> Exponential(θ[1]), [1.5]),
+        (θ -> LogLogistic(θ[1], θ[2]), [1.0, 2.0]),
+        (θ -> LogLogistic(θ[1], θ[2]), [2.0, 3.0]),
+        (θ -> Uniform(θ[1], θ[2]), [0.0, 3.0]),
+        (θ -> Gamma(θ[1], θ[2]), [0.5, 2.0]),
+        (θ -> Weibull(θ[1], θ[2]), [1.0, 2.0]),
+        (θ -> LogNormal(θ[1], θ[2]), [1.0, 0.5]),
+    )
+    h = 1.0e-6
+    for (make, θ) in laws, x in (0.3, 0.9), f in (pdf, logpdf)
+        g(v) = f(convolved(make(v), Uniform(0.0, v[end])), x)
+        batch(v) = sum(f(convolved(make(v), Uniform(0.0, v[end])), [x, 1.8]))
+        for s in (g, batch)
+            v = [θ; 1.0]
+            fd = map(eachindex(v)) do i
+                e = h .* (eachindex(v) .== i)
+                (s(v .+ e) - s(v .- e)) / 2h
+            end
+            @test ForwardDiff.gradient(s, v) ≈ fd rtol = 1.0e-6 atol = 1.0e-8
+        end
+    end
+
+    # The window reaches past the upper end of the delay.
+    top(v) = logpdf(convolved(Uniform(0.0, v[1]), Uniform(0.0, v[2])), 3.4)
+    @test ForwardDiff.gradient(top, [3.0, 1.0]) ≈
+        [1 / 0.6 - 1 / 3, 1 / 0.6 - 1] rtol = 1.0e-10
+end
+
 @testitem "the log CDF of a window keeps its digits close to one" begin
     using Distributions
 
