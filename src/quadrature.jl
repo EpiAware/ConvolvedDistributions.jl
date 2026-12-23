@@ -111,8 +111,18 @@ const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
     return points
 end
 
-_bounds_quantiles(comp) = _has_own_quantile(comp, 0.5) ||
-    applicable(cdf, comp, 0.5)
+function _bounds_quantiles(comp)
+    _asks_quantile(comp) || return true
+    comp isa UnivariateDistribution && return true
+    # With no `cdf` to search, only a call shows whether there is a `quantile`.
+    return try
+        _window_quantile(comp, 0.5)
+        true
+    catch e
+        e isa MethodError || rethrow()
+        false
+    end
+end
 _bounds_quantiles(::AbstractConvolvedDistribution) = true
 
 # Where `z` lies in the law: `-1` below both 10% points combined, `1` above both

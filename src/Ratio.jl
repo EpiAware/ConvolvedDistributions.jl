@@ -420,20 +420,6 @@ function _throw_ratio_window(d::Ratio)
     )
 end
 
-# Default `quantile_initial_guess`: numerator quantile at `p` over
-# denominator quantile at `1 - p` (opposing tails, as the Difference
-# guess does for subtraction), falling back to the median ratio when
-# that is not finite (sign-crossing denominator), and to zero as a
-# last resort (symmetric numerator and denominator both about zero). A
-# downstream package overrides this per type.
-function quantile_initial_guess(d::Ratio, p::Real)
-    _validate_quantile_p(p)
-    g = float(quantile(d.x, p)) / float(quantile(d.y, 1 - p))
-    isfinite(g) && return [g]
-    m = float(quantile(d.x, 0.5)) / float(quantile(d.y, 0.5))
-    return [isfinite(m) ? m : zero(m)]
-end
-
 # ---------------------------------------------------------------------------
 # CDF / logcdf / pdf / logpdf
 # ---------------------------------------------------------------------------
@@ -518,6 +504,5 @@ the `NumericSolver` arm, which inverts the `cdf` in core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Ratio, p::Real)
-    _validate_quantile_p(p)
-    return ratio_quantile(d, (d.x, d.y), p, d.method)
+    return _law_quantile(ratio_quantile, d, (d.x, d.y), p)
 end
