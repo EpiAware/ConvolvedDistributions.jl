@@ -1164,8 +1164,25 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # `P(Z = 0)` underflows, so the recursion rescales on the way.
     _push!(
         "Compound Poisson∘Poisson large count",
-        (θ, ks) -> sum(logpdf(compound(Poisson(θ[1]), Poisson(θ[2])), ks)),
-        [900.0, 2.0], (Constant([1750, 1850]),)
+        (θ, ks) -> begin
+            d = compound(Poisson(θ[1]), Poisson(θ[2]))
+            return sum(logpdf(d, ks)) + sum(k -> logcdf(d, k), ks)
+        end,
+        [800.0, 4.0], (Constant([400, 150]),)
+    )
+    # Nearly every term is present, and then every term.
+    _push!(
+        "Compound near-certain Binomial cdf family",
+        (θ, ks) -> begin
+            term = DiscreteNonParametric([1, 2, 5], [θ[2], 0.8 - θ[2], 0.2])
+            near = compound(Binomial(20, θ[1]), term)
+            sure = compound(Binomial(16, 1.0), term)
+            sum(ks) do k
+                logpdf(near, k) + logcdf(near, k) + logccdf(near, k) +
+                    logpdf(sure, k) + cdf(sure, k) + ccdf(sure, k)
+            end
+        end,
+        [0.99, 0.5], (Constant([40, 34]),)
     )
 
     # A kinked remainder: `Uniform + Uniform` has a triangular density whose

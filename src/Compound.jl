@@ -494,41 +494,44 @@ _summand_masses(summand, zmax::Int) = [pdf_ad_safe(summand, j) for j in 0:zmax]
 # `Int`s and never reach the tape.
 #
 # `g_0` underflows for a large count, which would make every mass zero. The
-# recursion is linear, so it starts from one, and the scale is put back at the
-# end from its log. The masses are scaled down when they grow too large.
+# recursion is linear, so it can start from any number, with the log of what is
+# left to multiply by held apart. The masses are kept below one, so that this
+# last factor underflows only where they do.
 function _lattice_pmf(count::_PanjerCount, f, d)
     a, b, c, log_g0 = _panjer_terms(count, f[1])
-    zmax = length(f) - 1
     scale = inv(c)
-    log_scale = log_g0
-    T = typeof((a + b) * f[1] * scale * exp(log_g0))
-    large = sqrt(floatmax(typeof(float(primal(one(T))))))
+    g0 = exp(log_g0)
+    T = typeof((a + b) * f[1] * scale * g0)
+    P = typeof(float(primal(one(T))))
+    tiny = floatmin(P) / eps(P)
+    underflows = primal(g0) < tiny
+    log_rest = log_g0 - log(tiny)
     jf = [(i - 1) * f[i] for i in eachindex(f)]
-    g = Vector{T}(undef, zmax + 1)
-    g[1] = one(T)
-    for z in 1:zmax
-        sum_f = _lattice_dot(f, g, 2, z + 1)
-        sum_jf = _lattice_dot(jf, g, 2, z + 1)
-        g[z + 1] = (a * sum_f + b / z * sum_jf) * scale
-        if primal(g[z + 1]) > large
-            for i in 1:(z + 1)
-                g[i] /= large
+    g = Vector{T}(undef, length(f))
+    g[1] = underflows ? tiny * one(T) : g0
+    for i in 2:length(f)
+        sum_f = _lattice_dot(f, g, 2, i)
+        sum_jf = _lattice_dot(jf, g, 2, i)
+        g[i] = (a * sum_f + b / (i - 1) * sum_jf) * scale
+        if underflows && primal(g[i]) > 1
+            for k in 1:i
+                g[k] *= eps(P)
             end
-            log_scale += log(large)
+            log_rest -= log(eps(P))
         end
     end
-    # In two halves, as the whole can underflow where the mass does not.
-    half = exp(log_scale / 2)
+    underflows || return g
+    rest = exp(log_rest)
     for i in eachindex(g)
-        g[i] = g[i] * half * half
+        g[i] *= rest
     end
     return g
 end
 
 # A `Binomial` count also has a Panjer recursion, but its terms alternate in
-# sign and lose every digit when `p` is large. Its sum is instead `n` sums of a term
-# that is zero with probability `1 - p`, whose law is the `n`-th power of that
-# term's, by repeated squaring.
+# sign and lose every digit when `p` is large. Its law is instead that of `n`
+# terms that are each zero with probability `1 - p`: the `n`-th power of the law
+# of one, by repeated squaring.
 function _lattice_pmf(count::Binomial, f, d)
     n, p = params(count)
     term = [j == 1 ? 1 - p + p * f[j] : p * f[j] for j in eachindex(f)]
@@ -567,8 +570,8 @@ end
 # The masses of the sum of two independent counts, on the lattice of both.
 _lattice_convolve(f, g) = [_lattice_dot(f, g, 1, i) for i in eachindex(f)]
 
-# `Σ_{i = first}^{last} f[i] g[last + 1 - i]`, seeded from its first term so that
-# it takes that term's type.
+# `Σ_{i = first}^{last} f[i] g[last + 1 - i]`, seeded from its first term so
+# that it takes that term's type.
 function _lattice_dot(f, g, first, last)
     acc = f[first] * g[last + 1 - first]
     @inbounds @simd for i in (first + 1):last

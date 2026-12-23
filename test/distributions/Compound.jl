@@ -325,6 +325,9 @@ end
         below = sum(n -> pdf(count, n) * cdf(Poisson(2.0 * n), z), ns)
         @test pdf(d, z) ≈ mass rtol = 1.0e-9
         @test cdf(d, z) ≈ below rtol = 1.0e-9
+        @test logcdf(d, z) ≈ log(below) rtol = 1.0e-9
+        @test ccdf(d, z) ≈ 1 - below rtol = 1.0e-9
+        @test logccdf(d, z) ≈ log1p(-below) rtol = 1.0e-9
     end
 end
 
@@ -338,6 +341,11 @@ end
         d = compound(count, summand)
         @test pdf(d, 0:85) ≈ g rtol = 1.0e-12
         @test pdf(d, 85) ≈ g[86] rtol = 1.0e-9
+        below = sum(g[1:41])
+        @test cdf(d, 40) ≈ below rtol = 1.0e-12
+        @test logcdf(d, 40) ≈ log(below) rtol = 1.0e-12
+        @test ccdf(d, 40) ≈ 1 - below rtol = 1.0e-12
+        @test logccdf(d, 40) ≈ log1p(-below) rtol = 1.0e-12
     end
     @test pdf(compound(Binomial(0, 0.4), summand), 0:2) == [1, 0, 0]
 end
