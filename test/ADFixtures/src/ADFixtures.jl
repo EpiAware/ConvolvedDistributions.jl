@@ -805,6 +805,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 0.4], (Constant(obs_discrete),)
     )
     _push!(
+        "Convolved truncated_ad_safe Poisson+Geometric lattice",
+        (θ, ks) -> sum(ks) do k
+            d = convolved(
+                truncated_ad_safe(Poisson(θ[1]); lower = 1), Geometric(θ[2])
+            )
+            logpdf(d, k + 1) + ccdf(d, k + 1)
+        end,
+        [2.0, 0.3], (Constant(obs_discrete),)
+    )
+    _push!(
         "Product Poisson*Poisson lattice",
         (θ, ks) -> sum(
             k -> logpdf(product(Poisson(θ[1]), Poisson(θ[2])), k), ks

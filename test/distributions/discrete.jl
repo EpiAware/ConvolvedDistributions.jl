@@ -221,3 +221,52 @@ end
     @test iszero(cdf(d, -Inf))
     @test isone(cdf(d, Inf))
 end
+
+@testitem "The survival of counts truncated at one end" begin
+    using Distributions
+
+    # Against the full table of the masses, in both orders.
+    counts = (
+        truncated(Poisson(3.0); lower = 1), truncated(Poisson(5.0); lower = 3),
+        truncated(NegativeBinomial(2.0, 0.4); lower = 2),
+        truncated(Poisson(5.0); lower = 1, upper = 9), Poisson(3.0),
+        Geometric(0.3),
+    )
+    top = 250
+    for x in counts, y in counts
+        table = [pdf(x, i) * pdf(y, j) for i in 0:top, j in 0:top]
+        above(f, z) = sum(
+            table[i + 1, j + 1] for i in 0:top, j in 0:top if f(i, j) > z
+        )
+        for z in (0, 1, 4, 5, 12, 30)
+            @test ccdf(convolved(x, y), z) ≈ above(+, z) rtol = 1.0e-10
+        end
+        for z in (-3, 0, 2, 7)
+            @test ccdf(difference(x, y), z) ≈ above(-, z) rtol = 1.0e-10
+        end
+    end
+
+    # Far in the tail, where one less the CDF has no digits left.
+    a = counts[1]
+    d = convolved(a, a)
+    @test pdf(d, 40) ≈ sum(pdf(a, i) * pdf(a, 40 - i) for i in 1:39) rtol =
+        1.0e-10
+    @test ccdf(convolved(a, Gamma(2.0, 1.0)), 60.0) ≈
+        sum(pdf(a, k) * ccdf(Gamma(2.0, 1.0), 60.0 - k) for k in 1:200) rtol =
+        1.0e-9
+end
+
+@testitem "A wide window beside a narrow delay" begin
+    using Distributions
+
+    methods = (AnalyticalSolver(), NumericSolver())
+    for delay in (Gamma(100.0, 0.05), Gamma(80.0, 0.1)), method in methods
+        d = convolved(delay, Uniform(0.0, 100.0); method = method)
+        for x in (55.0, 104.0)
+            mass = cdf(delay, x) - cdf(delay, x - 100.0)
+            @test pdf(d, x) ≈ mass / 100 rtol = 1.0e-9
+            @test logpdf(d, x) ≈ log(mass / 100) rtol = 1.0e-9
+            @test cdf(d, x) + ccdf(d, x) ≈ 1
+        end
+    end
+end
