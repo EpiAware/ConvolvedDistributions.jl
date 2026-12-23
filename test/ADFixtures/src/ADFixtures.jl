@@ -425,6 +425,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [2.0, 0.3], (Constant([0.0, 0.5, 3.0]),)
     )
+    # Points one window width apart share a CDF, with the window fitted too.
+    _push!(
+        "Convolved Gamma+Uniform batched cdf wrt delay and window",
+        (θ, xs) -> begin
+            window = Uniform(θ[3], θ[3] + θ[4])
+            sum(abs2, cdf(convolved(Gamma(θ[1], θ[2]), window), xs))
+        end,
+        [2.0, 1.3, 0.0, 1.0], (Constant([0.4, 1.0, 2.0, 3.0, 5.0]),)
+    )
     # Batched cdf through the same closed form (scalar and batched paths
     # are separate `cdf` methods -- see src/Convolved.jl -- so both need
     # a differentiated check).
@@ -783,6 +792,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             k -> logpdf(difference(Poisson(θ[1]), Geometric(0.3)), k), ks
         ),
         [2.0], (Constant(obs_discrete),)
+    )
+    _push!(
+        "Convolved truncated Poisson+NegativeBinomial lattice",
+        (θ, ks) -> sum(ks) do k
+            d = convolved(
+                truncated(Poisson(2.0); lower = 1),
+                NegativeBinomial(θ[1], θ[2])
+            )
+            logpdf(d, k + 1) + cdf(d, k + 1)
+        end,
+        [2.0, 0.4], (Constant(obs_discrete),)
     )
     _push!(
         "Product Poisson*Poisson lattice",
