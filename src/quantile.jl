@@ -278,7 +278,7 @@ function _with_quantile_derivative(d, p, q)
     dp = primal_distribution(d)
     minimum(dp) < q < maximum(dp) || return float(q)
     miss = p - cdf(d, q)
-    slope = max(Float64(pdf(dp, q)), floatmin(Float64))
+    slope = max(Float64(primal(pdf(dp, q))), floatmin(Float64))
     return q + (miss - primal(miss)) / slope
 end
 
@@ -288,6 +288,7 @@ function _quantile_start(d::Ratio, p)
     signed = minimum(d.x) < 0 || minimum(d.y) < 0
     return signed ? nothing : _window_quantile(d, p)
 end
+_quantile_start(d::Mixed, p) = _window_quantile(_representative(d), p)
 function _quantile_start(d::Compound, p)
     return _window_quantile(d.count, p) * _window_quantile(d.summand, 0.5)
 end

@@ -273,6 +273,26 @@ function Distributions.cdf(d::Mixed, x::Real)
     return clamp(_mix(m -> cdf(m, x), d, x), zero(one_), one_)
 end
 
+@doc raw"
+The quantile of a mixed law, found by a search on its `cdf`.
+
+It is an integer where the laws of the family are counts.
+
+See also: [`Mixed`](@ref), [`cdf_bracket_quantile`](@ref)
+"
+function Distributions.quantile(d::Mixed, p::Real)
+    _validate_quantile_p(p)
+    p == 0 && return minimum(d)
+    p == 1 && return maximum(d)
+    return _numeric_quantile(d, p)
+end
+
+# The family is a function, whose own parameters cannot be stripped.
+function EpiAwareADTools.primal_distribution(d::Mixed{F, D, S}) where {F, D, S}
+    law = _primal_law(d.law)
+    return Mixed{F, typeof(law), S}(d.family, law)
+end
+
 # `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
 # the rate law at `s - 1`.
 pgf(d::Mixed, s::Real) = _mix(m -> pgf(m, s), d)

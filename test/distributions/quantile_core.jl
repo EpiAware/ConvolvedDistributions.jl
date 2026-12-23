@@ -88,3 +88,47 @@ end
             quantile(Beta(a, 2.0), p) rtol = 1.0e-8
     end
 end
+
+@testitem "a mixed law has a quantile, on its own and as a part" begin
+    using Distributions
+    using ForwardDiff: derivative
+
+    # A Gamma rate gives a negative binomial, and a Normal mean a Normal.
+    counts = mixed(Poisson, Gamma(2.0, 3.0))
+    named = NegativeBinomial(2.0, 1 / 4)
+    spread(s) = mixed(m -> Normal(m, 1.0), Normal(0.5, s))
+    for p in (1.0e-4, 0.3, 0.5, 0.95, 1 - 1.0e-9)
+        @test quantile(counts, p) === quantile(named, p)
+        @test quantile(spread(2.0), p) ≈ quantile(Normal(0.5, sqrt(5.0)), p)
+        slope = derivative(s -> quantile(spread(s), p), 2.0)
+        exact = 2 / sqrt(5.0) * quantile(Normal(), p)
+        @test slope ≈ exact rtol = 1.0e-8 atol = 1.0e-9
+    end
+    @test quantile(counts, 0.0) == 0
+    @test quantile(counts, 1.0) == Inf
+    @test_throws ArgumentError quantile(counts, 1.1)
+
+    # Truncated, and inside a sum and a random sum.
+    capped = truncated(counts; upper = 9)
+    @test quantile(capped, 0.5) == quantile(truncated(named; upper = 9), 0.5)
+    delay = Gamma(2.0, 1.5)
+    for (law, same) in (
+                (convolved(counts, delay), convolved(named, delay)),
+                (compound(counts, delay), compound(named, delay)),
+            ), p in (0.3, 0.95)
+        @test quantile(law, p) ≈ quantile(same, p)
+    end
+end
+
+@testitem "a sum of one part has the survival and quantile of that part" begin
+    using Distributions
+    using ConvolvedDistributions: Convolved
+
+    part = LogNormal(0.5, 0.4)
+    d = Convolved((part,); method = NumericSolver())
+    @test ccdf(d, 40.0) ≈ ccdf(part, 40.0)
+    @test logccdf(d, 40.0) ≈ logccdf(part, 40.0)
+    for p in (0.1, 0.95, 1 - 1.0e-9)
+        @test quantile(d, p) ≈ quantile(part, p)
+    end
+end

@@ -1023,6 +1023,13 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.4, 1.5, 2.0], (Constant([0.1, 0.5, 0.95]),)
     )
+    _push!(
+        "Mixed Normal mean numeric quantile",
+        (θ, ps) -> sum(
+            p -> quantile(mixed(m -> Normal(m, 1.0), Normal(θ[1], θ[2])), p), ps
+        ),
+        [0.5, 2.0], (Constant([0.1, 0.5, 0.95]),)
+    )
     # The thinning closed form: the gradient flows through `Poisson(λ q)`.
     _push!(
         "Compound Poisson∘Bernoulli thinning analytical",
