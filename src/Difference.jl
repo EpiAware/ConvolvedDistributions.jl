@@ -295,7 +295,7 @@ AD-safe numeric quadrature of ``\\int F_X(z + y) f_Y(y)\\,\\mathrm{d}y``.
 See also: [`logcdf`](@ref)
 "
 function cdf(d::Difference, z::Real)
-    return difference_cdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_cdf, d, z)
 end
 
 @doc "
@@ -305,7 +305,7 @@ Compute the log cumulative distribution function.
 See also: [`cdf`](@ref)
 "
 function logcdf(d::Difference, z::Real)
-    return difference_logcdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_logcdf, d, z)
 end
 
 @doc "
@@ -321,11 +321,11 @@ occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
 See also: [`cdf`](@ref)
 "
 function ccdf(d::Difference, z::Real)
-    return difference_ccdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_ccdf, d, z)
 end
 
 function logccdf(d::Difference, z::Real)
-    return difference_logccdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_logccdf, d, z)
 end
 
 @doc "
@@ -339,7 +339,7 @@ otherwise the AD-safe numeric cross-correlation
 See also: [`logpdf`](@ref)
 "
 function pdf(d::Difference, z::Real)
-    return difference_pdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_pdf, d, z)
 end
 
 @doc "
@@ -349,7 +349,7 @@ Compute the log probability density function.
 See also: [`pdf`](@ref), [`logcdf`](@ref)
 "
 function logpdf(d::Difference, z::Real)
-    return difference_logpdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_logpdf, d, z)
 end
 
 @doc "
@@ -364,5 +364,5 @@ core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Difference, p::Real)
-    return _law_quantile(difference_quantile, d, (d.x, d.y), p)
+    return _answer(difference_quantile, d, p)
 end

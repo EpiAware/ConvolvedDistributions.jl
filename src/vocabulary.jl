@@ -190,34 +190,25 @@ get_dist(d::Product) = [d.x, d.y]
 get_dist(d::Ratio) = [d.x, d.y]
 get_dist(d::Compound) = [d.count, d.summand]
 
-# `primal_distribution` of a combination rebuilds it from the primal law of
-# each component, keeping the solver method: the generic fallback in
-# EpiAwareADTools reads `params`, which a combination does not have. Wrapper
-# packages (thinning, modification, tilting) call it on a combination base.
-function EpiAwareADTools.primal_distribution(d::Convolved)
-    return Convolved(map(primal_distribution, d.components), d.method)
-end
-function EpiAwareADTools.primal_distribution(d::Difference)
-    return Difference(
-        primal_distribution(d.x), primal_distribution(d.y); method = d.method
-    )
-end
-function EpiAwareADTools.primal_distribution(d::Product)
-    return Product(
-        primal_distribution(d.x), primal_distribution(d.y); method = d.method
-    )
-end
-function EpiAwareADTools.primal_distribution(d::Ratio)
-    return Ratio(
-        primal_distribution(d.x), primal_distribution(d.y); method = d.method
-    )
-end
-function EpiAwareADTools.primal_distribution(d::Compound)
-    return Compound(
-        primal_distribution(d.count), primal_distribution(d.summand);
-        method = d.method
-    )
-end
+# A combination has no `params` to rebuild it from, so EpiAwareADTools needs a
+# method for each of its two ways to rebuild a law: `primal_distribution`, and
+# `map_params`, which `forward_differentiated` goes through.
+const _Combination = Union{Convolved, Difference, Product, Ratio, Compound}
+EpiAwareADTools.primal_distribution(d::_Combination) =
+    _rebuild(primal_distribution, d)
+EpiAwareADTools.map_params(g::G, d::_Combination) where {G} =
+    _rebuild(c -> map_params(g, c), d)
+
+# `d` with `f` applied to each component, keeping the solver method.
+_rebuild(f::F, d::Convolved) where {F} =
+    Convolved(map(f, d.components), d.method)
+_rebuild(f::F, d::Difference) where {F} =
+    Difference(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Product) where {F} =
+    Product(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Ratio) where {F} = Ratio(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Compound) where {F} =
+    Compound(f(d.count), f(d.summand); method = d.method)
 
 # A compound sum occurs when each of its `N` summands does, and `N = 0` counts
 # as occurring: ``E[q^N]``, the count's probability generating function at the

@@ -688,7 +688,7 @@ there is no separate two-component-only path.
 See also: [`logcdf`](@ref)
 "
 function cdf(d::Convolved, x::Real)
-    return convolved_cdf(d, d.components, x, d.method)
+    return _answer(convolved_cdf, d, x)
 end
 
 @doc "
@@ -698,7 +698,7 @@ Compute the log cumulative distribution function.
 See also: [`cdf`](@ref)
 "
 function logcdf(d::Convolved, x::Real)
-    return convolved_logcdf(d, d.components, x, d.method)
+    return _answer(convolved_logcdf, d, x)
 end
 
 @doc "
@@ -714,11 +714,11 @@ occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
 See also: [`cdf`](@ref)
 "
 function ccdf(d::Convolved, x::Real)
-    return convolved_ccdf(d, d.components, x, d.method)
+    return _answer(convolved_ccdf, d, x)
 end
 
 function logccdf(d::Convolved, x::Real)
-    return convolved_logccdf(d, d.components, x, d.method)
+    return _answer(convolved_logccdf, d, x)
 end
 
 @doc "
@@ -733,7 +733,7 @@ components is handled uniformly.
 See also: [`logpdf`](@ref)
 "
 function pdf(d::Convolved, x::Real)
-    return convolved_pdf(d, d.components, x, d.method)
+    return _answer(convolved_pdf, d, x)
 end
 
 @doc "
@@ -743,7 +743,7 @@ Compute the log probability density function.
 See also: [`pdf`](@ref), [`logcdf`](@ref)
 "
 function logpdf(d::Convolved, x::Real)
-    return convolved_logpdf(d, d.components, x, d.method)
+    return _answer(convolved_logpdf, d, x)
 end
 
 @doc "
@@ -760,7 +760,7 @@ fold that gets stuck inverts its `cdf` with
 See also: [`cdf`](@ref)
 "
 function quantile(d::Convolved, p::Real)
-    return _law_quantile(convolved_quantile, d, d.components, p)
+    return _answer(convolved_quantile, d, p)
 end
 
 # ---------------------------------------------------------------------------
@@ -778,7 +778,7 @@ quantiles, which place the quadrature panels, are found once for the batch.
 See also: [`cdf`](@ref)
 "
 function cdf(d::Convolved, x::AbstractVector{<:Real})
-    return convolved_cdf(d, d.components, x, d.method)
+    return _answer(convolved_cdf, d, x)
 end
 
 # Element type of a batched numeric result. `eltype(d)` stays `Float64` for a
@@ -827,7 +827,7 @@ method for the analytic-vs-numeric routing).
 See also: [`pdf`](@ref)
 "
 function pdf(d::Convolved, x::AbstractVector{<:Real})
-    return convolved_pdf(d, d.components, x, d.method)
+    return _answer(convolved_pdf, d, x)
 end
 
 @doc "
@@ -839,7 +839,7 @@ batched [`pdf`](@ref).
 See also: [`logpdf`](@ref), [`pdf`](@ref)
 "
 function logpdf(d::Convolved, x::AbstractVector{<:Real})
-    return convolved_logpdf(d, d.components, x, d.method)
+    return _answer(convolved_logpdf, d, x)
 end
 
 # Batched numeric logpdf: log of the numeric pdf

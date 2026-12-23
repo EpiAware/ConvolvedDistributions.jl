@@ -78,7 +78,8 @@ using LogExpFunctions: log1mexp
 import EpiAwareADTools
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
-    logccdf_ad_safe, logpdf_ad_safe, safe_partype
+    logccdf_ad_safe, logpdf_ad_safe, safe_partype,
+    forward_differentiated, map_params
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
@@ -176,6 +177,7 @@ include("mixed.jl")
 
 # Quantiles by inverting a `cdf`.
 include("quantile.jl")
+include("tape.jl")
 
 # Interface-contract verifiers, shipped so downstream family members can
 # self-verify (mirrors CensoredDistributions.TestUtils).
