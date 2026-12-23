@@ -525,7 +525,8 @@ end
             max(length(m.from_high.edges) - 1, 0)
     end
     delays = (
-        LogNormal(1.5, 0.5), Gamma(2.0, 3.0), Weibull(2.0, 3.0), Normal(5.0, 2.0),
+        LogNormal(1.5, 0.5), Gamma(2.0, 3.0), Weibull(2.0, 3.0),
+        Normal(5.0, 2.0),
     )
     for delay in delays, x in (3.0, 5.0, 8.0)
         @test panels(delay, Uniform(0.0, 1.0), x) <= 2

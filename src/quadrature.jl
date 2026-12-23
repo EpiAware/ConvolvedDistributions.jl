@@ -475,6 +475,14 @@ function _log_run(
     return _Run{T}(anchor, side, near < start, edges)
 end
 
+# The mesh points of the pair that set panels. Past all of them, where the mass
+# can sit right at a flat end, every one does.
+function _panel_points(op, cpts, rpts, cends, rends, tail, far)
+    far && return cpts, rpts
+    return _drop_tails(_drop_flat_ends(cpts, cends), _side_of_c(op, tail)),
+        _drop_tails(_drop_flat_ends(rpts, rends), tail)
+end
+
 # The mesh over the window `[lo, hi]` of `t`, on primal values. `cpts` and
 # `rpts` are the mesh points of `C` and `R`, `cends` and `rends` their support
 # ends, `cpowers` and `rpowers` the powers there, and `ckinks` and `rkinks`
@@ -487,13 +495,7 @@ end
     tail = _side(op, z, cpts, rpts)
     bulk = tail == 0
     far = _side(op, z, cpts, rpts, _OUTERMOST) != 0
-    cmesh, rmesh = cpts, rpts
-    # Past all the mesh points, where the mass can sit right at a flat end, they
-    # stay.
-    if !far
-        cmesh = _drop_tails(_drop_flat_ends(cpts, cends), _side_of_c(op, tail))
-        rmesh = _drop_tails(_drop_flat_ends(rpts, rends), tail)
-    end
+    cmesh, rmesh = _panel_points(op, cpts, rpts, cends, rends, tail, far)
     up = _increasing(op, z)
     to_t(r) = _inverse(op, z, r)
     to_r(t) = _partner(op, z, t)
