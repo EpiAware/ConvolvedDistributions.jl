@@ -1104,9 +1104,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.4, 0.3, 2.5], (Constant(obs_discrete),)
     )
-    # The CDF family on the exact lattice route, for every `(a, b, 0)`
-    # count with a Panjer form and for a count outside that class (a
-    # nested compound, which takes the direct mixture); each call passes
+    # The CDF family on the exact lattice route, for each count with a
+    # pass of its own and for any other (a nested compound, which takes
+    # the direct mixture); each call passes
     # through the `AnalyticalSolver` arm first, finds no closed form, and
     # falls through to the recursion.
     _push!(
@@ -1125,6 +1125,47 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             end
         end,
         [0.4, 1.5, 2.5], (Constant(obs_discrete),)
+    )
+
+    # A batch of counts, with zeros, repeats and no order. Each count can be
+    # zero, and the first summand of each pair has mass at zero.
+    unsorted = [7, 0, 3, 7, 1]
+    _push!(
+        "Compound Poisson/NegativeBinomial/Geometric batch of counts",
+        (θ, ks) -> begin
+            total = zero(eltype(θ))
+            for count in (
+                        Poisson(θ[1]), NegativeBinomial(θ[1], θ[2]),
+                        Geometric(θ[2]),
+                    ), summand in (Poisson(θ[3]), Geometric(θ[2]))
+                total += sum(logpdf(compound(count, summand), ks))
+            end
+            return total
+        end,
+        [2.5, 0.4, 1.5], (Constant(unsorted),)
+    )
+    _push!(
+        "Compound Binomial batch of counts",
+        (θ, ks) -> begin
+            d = compound(Binomial(9, θ[1]), Poisson(θ[2]))
+            return sum(logpdf(d, ks)) + sum(cdf(d, ks))
+        end,
+        [0.6, 1.5], (Constant(unsorted),)
+    )
+    _push!(
+        "Compound DiscreteNonParametric batch of counts",
+        (θ, ks) -> begin
+            count = DiscreteNonParametric([0, 1, 4], [0.2, θ[1], 0.8 - θ[1]])
+            d = compound(count, Poisson(θ[2]))
+            return sum(logpdf(d, ks)) + sum(cdf(d, ks))
+        end,
+        [0.6, 1.5], (Constant(unsorted),)
+    )
+    # `P(Z = 0)` underflows, so the recursion rescales on the way.
+    _push!(
+        "Compound Poisson∘Poisson large count",
+        (θ, ks) -> sum(logpdf(compound(Poisson(θ[1]), Poisson(θ[2])), ks)),
+        [900.0, 2.0], (Constant([1750, 1850]),)
     )
 
     # A kinked remainder: `Uniform + Uniform` has a triangular density whose

@@ -221,8 +221,8 @@ end
     using ConvolvedDistributions.TestUtils: test_discrete_pmf
     using Distributions
 
-    # Every (a, b, 0) count against a summand with mass at zero (Poisson)
-    # and one bounded away from zero (a shifted Geometric on 1, 2, ...).
+    # Every count with a pass of its own, against a summand with mass at zero
+    # (Poisson) and one bounded away from it (a shifted Geometric).
     shifted = DiscreteNonParametric(
         1:8, pdf.(Geometric(0.4), 0:7) ./
             sum(pdf.(Geometric(0.4), 0:7))
@@ -253,7 +253,7 @@ end
     using ConvolvedDistributions.TestUtils: test_discrete_pmf
     using Distributions
 
-    # A count outside the (a, b, 0) class takes the direct mixture.
+    # Any other count takes the direct mixture.
     dnp = DiscreteNonParametric([0, 1, 2, 4, 7], [0.1, 0.3, 0.3, 0.2, 0.1])
     for summand in (Poisson(2.0), DiscreteNonParametric(1:3, [0.5, 0.3, 0.2]))
         d = compound(dnp, summand)
@@ -275,6 +275,71 @@ end
         @test pdf(outer, z) ≈ g_outer[z + 1] atol = 1.0e-10
     end
     test_discrete_pmf(outer; support = 0:100)
+end
+
+@testitem "Compound batch of counts vs brute force" setup = [CompoundBrute] begin
+    using Distributions
+
+    # Zeros, repeats and no order, and points with no mass.
+    zs = [7, 0, 21, 7, 1, 0, 3]
+    counts = (
+        Poisson(3.0), Binomial(12, 0.35), NegativeBinomial(3.0, 0.45),
+        Geometric(0.3), DiscreteNonParametric([0, 1, 4], [0.3, 0.5, 0.2]),
+        DiscreteNonParametric([1, 2], [0.6, 0.4]),
+    )
+    summands = (
+        Poisson(2.0), Bernoulli(0.3),
+        DiscreteNonParametric(1:3, [0.5, 0.3, 0.2]),
+    )
+    for count in counts, summand in summands
+        d = compound(count, summand)
+        g = brute_pmf(count, summand, 21)
+        @test pdf(d, zs) ≈ g[zs .+ 1] rtol = 1.0e-9
+        @test logpdf(d, zs) ≈ logpdf.(d, zs) rtol = 1.0e-12
+        @test cdf(d, zs) ≈ [sum(g[1:(z + 1)]) for z in zs] rtol = 1.0e-9
+    end
+    d = compound(Poisson(3.0), Poisson(2.0))
+    @test isempty(@inferred(pdf(d, Int[])))
+    @test @inferred(logpdf(d, [2.5, -1.0, Inf])) == fill(-Inf, 3)
+    @test cdf(d, [2.5, -1.0, Inf]) == [cdf(d, 2), 0, 1]
+    @test isequal(pdf(d, [NaN, 2.0]), [NaN, pdf(d, 2)])
+
+    # A sum with a density has no pass to share.
+    d = compound(Poisson(3.0), Gamma(2.0, 1.0))
+    @test logpdf(d, [5.0, 0.0, 5.0]) == logpdf.(d, [5.0, 0.0, 5.0])
+    @test cdf(d, [5.0, 0.0, 5.0]) == cdf.(d, [5.0, 0.0, 5.0])
+end
+
+@testitem "Compound keeps its masses for a large count" begin
+    using Distributions
+
+    # `P(Z = 0)` is below the smallest `Float64` for each. A sum of `n` Poisson
+    # terms is Poisson, which gives a reference with no recursion.
+    for count in (
+            Poisson(1000.0), NegativeBinomial(300.0, 0.05), Binomial(2000, 0.5),
+        )
+        d = compound(count, Poisson(2.0))
+        z = round(Int, mean(d) + std(d))
+        ns = 1:round(Int, mean(count) + 12 * std(count))
+        mass = sum(n -> pdf(count, n) * pdf(Poisson(2.0 * n), z), ns)
+        below = sum(n -> pdf(count, n) * cdf(Poisson(2.0 * n), z), ns)
+        @test pdf(d, z) ≈ mass rtol = 1.0e-9
+        @test cdf(d, z) ≈ below rtol = 1.0e-9
+    end
+end
+
+@testitem "Compound of a near-certain Binomial" setup = [CompoundBrute] begin
+    using Distributions
+
+    summand = DiscreteNonParametric([1, 2, 5], [0.5, 0.3, 0.2])
+    for p in (0.9, 0.99, 1.0), summand in (summand, Poisson(2.0))
+        count = Binomial(20, p)
+        g = brute_pmf(count, summand, 85; nmax = 20)
+        d = compound(count, summand)
+        @test pdf(d, 0:85) ≈ g rtol = 1.0e-12
+        @test pdf(d, 85) ≈ g[86] rtol = 1.0e-9
+    end
+    @test pdf(compound(Binomial(0, 0.4), summand), 0:2) == [1, 0, 0]
 end
 
 @testitem "Compound nested summand vs brute force" setup = [CompoundBrute] begin

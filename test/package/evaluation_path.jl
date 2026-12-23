@@ -268,7 +268,7 @@ end
     dlat = compound(Poisson(3.0), Poisson(2.0))
     @test evaluation_path(dlat) === :numeric
     @test is_exact(dlat) && !has_closed_form(dlat)
-    @test pdf(dlat, 4) === ConvolvedDistributions._compound_lattice_pdf(dlat, 4)
+    @test pdf(dlat, 4) === ConvolvedDistributions._pdf_route(dlat, 4)
     dmix = compound(Poisson(3.0), Gamma(2.0, 1.0))
     @test evaluation_path(dmix) === :numeric
     @test is_exact(dmix) && !has_closed_form(dmix)
