@@ -1369,7 +1369,7 @@ end
 function _segment_mass(d, lo, hi)
     below = primal(lo) <= primal(minimum(d))
     above = primal(hi) >= primal(maximum(d))
-    below && above && return one(cdf_ad_safe(d, lo))
+    below && above && return one(_quad_eltype(d, lo))
     above && return ccdf_ad_safe(d, lo)
     F = cdf_ad_safe(d, hi)
     below && return F
@@ -1379,7 +1379,7 @@ end
 function _log_mass(d, lo, hi)
     below = primal(lo) <= primal(minimum(d))
     above = primal(hi) >= primal(maximum(d))
-    below && above && return zero(logcdf_ad_safe(d, lo))
+    below && above && return zero(_quad_eltype(d, lo))
     above && return logccdf_ad_safe(d, lo)
     l = logcdf_ad_safe(d, hi)
     below && return l
