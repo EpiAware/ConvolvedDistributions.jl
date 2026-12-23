@@ -663,6 +663,8 @@ end
 # answered directly here.
 _numeric_pdf(d::_SingleConvolved, x::Real) = pdf(d.components[1], x)
 _numeric_cdf(d::_SingleConvolved, x::Real) = cdf(d.components[1], x)
+_survives(::_SingleConvolved) = true
+_ccdf_route(d::_SingleConvolved, x::Real) = ccdf(d.components[1], x)
 function _convolved_numeric_pdf_batched(
         d::_SingleConvolved, x::AbstractVector{<:Real}
     )

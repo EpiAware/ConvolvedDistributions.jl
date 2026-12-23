@@ -1202,9 +1202,11 @@ function _uw_logcdf(
 end
 
 # Close to one, the log CDF is read from the survival, whose digits rounding
-# towards one would lose.
+# towards one would lose. A closed form is right to a few `eps`, so further out
+# the log keeps about ten digits without a second evaluation.
+const _LOG_FROM_SURVIVAL = -1.0e-4
 function _log_near_one(l, d, components, x, m)
-    primal(l) > log(_NEAR_ONE) || return l
+    primal(l) > _LOG_FROM_SURVIVAL || return l
     return log1p(-convolved_ccdf(d, components, x, m))
 end
 
