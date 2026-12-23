@@ -1,20 +1,22 @@
-# What a law's methods answer with, and how a ReverseDiff tape holds it.
+# How a ReverseDiff tape holds what a law's methods answer.
 
-# `generic`, such as `convolved_cdf`, of the law `d` at `x`, a point or a batch.
+# `f(d, x, rest...)` of the law `d` at `x`, a point or a batch.
 #
 # A compiled tape keeps the choices made when it was recorded: which counts a
 # sum runs over, which side of a jump a point is on, what a search found. On a
 # tape the call is therefore one node, which makes those choices again on every
 # replay.
-function _answer(generic::F, d, x) where {F}
+function _replayed(f::F, d, x, rest...) where {F}
     _is_off_tape(safe_partype(d)) && _is_off_tape(eltype(x)) &&
-        return _direct(d, x, generic)
-    _rebuilds(d) || return _direct(d, x, generic)
-    return forward_differentiated(_direct, d, x, generic)
+        return f(d, x, rest...)
+    _rebuilds(d) || return f(d, x, rest...)
+    return forward_differentiated(f, d, x, rest...)
 end
 # A number on a tape points to it, where a `Dual` is held in plain bits.
 _is_off_tape(::Type{T}) where {T} =
     T <: Union{AbstractFloat, Integer} || isbitstype(T)
+# `generic`, such as `convolved_cdf`, for the methods of a combination.
+_answer(generic::F, d, x) where {F} = _replayed(_direct, d, x, generic)
 _direct(d, x, generic::F) where {F} = generic(d, _parts(d), x, d.method)
 
 _parts(d::Convolved) = d.components
