@@ -219,20 +219,31 @@ function _family_levels(below, lo, hi)
     # A law that spans many orders of magnitude is searched on the log scale.
     to, from = lo >= 0 && hi > 100 * lo ?
         (p -> log(max(p, floatmin())), exp) : (identity, identity)
+    # A point right by an end away from zero would send a panel in there, where
+    # the distance from the end has few digits.
+    apart = _FAMILY_APART * (hi - lo)
+    low, high = to === identity ? lo + apart : lo, hi - apart
     points = map(_MESH_LEVELS) do level
         least < level < most || return NaN
         a, b = to(lo), to(hi)
+        close = _FAMILY_CLOSE * min(level, 1 - level)
         for _ in 1:_FAMILY_STEPS
             m = (a + b) / 2
-            (below(from(m)) > level) == falls ? (a = m) : (b = m)
+            p = below(from(m))
+            abs(p - level) <= close && break
+            (p > level) == falls ? (a = m) : (b = m)
         end
-        return from((a + b) / 2)
+        point = from((a + b) / 2)
+        return low < point < high ? point : NaN
     end
     return falls ? reverse(points) : points
 end
 
-# Bisections for each point, which only has to place a panel.
-const _FAMILY_STEPS = 16
+# A point only has to place a panel, so its probability may be off by this much
+# of the level. The steps have to reach a family far narrower than the law.
+const _FAMILY_CLOSE = 0.1
+const _FAMILY_STEPS = 60
+const _FAMILY_APART = 1.0e-5
 
 _representative(d::Mixed) = d.family(_median_parameter(d.law))
 

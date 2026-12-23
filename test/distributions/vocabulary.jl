@@ -163,39 +163,30 @@ end
     @test occurrence_probability(difference(y, y)) == 1.0
 end
 
-@testitem "_has_own_quantile is cheap, inferred and follows later definitions" begin
+@testitem "Only a law with quantiles of its own is asked for them" begin
     using Distributions, Test
-    using ConvolvedDistributions: _has_own_quantile
+    using ConvolvedDistributions: _asks_quantile
 
-    struct LateQuantile end
-    @test !_has_own_quantile(LateQuantile(), 0.5)
-    Distributions.quantile(::LateQuantile, p::Real) = p
-    @test _has_own_quantile(LateQuantile(), 0.5)
-    @test (@inferred _has_own_quantile(LateQuantile(), 0.5)) isa Bool
-end
+    struct CdfOnlyLaw <: ContinuousUnivariateDistribution end
+    Distributions.cdf(::CdfOnlyLaw, x::Real) = cdf(Exponential(), x)
+    struct QuantileOnlyDuck end
+    Distributions.quantile(::QuantileOnlyDuck, p::Real) = p
 
-@testitem "_has_own_quantile is safe to call from many tasks at once" begin
-    using Distributions, Test
-    using ConvolvedDistributions: _has_own_quantile
-
-    struct ThreadedOwn end
-    struct ThreadedBare end
-    Distributions.quantile(::ThreadedOwn, p::Real) = p
-
-    results = fetch.(
-        [
-            Threads.@spawn(
-                [
-                    (
-                        _has_own_quantile(ThreadedOwn(), 0.5),
-                        _has_own_quantile(ThreadedBare(), 0.5),
-                    )
-                        for _ in 1:2000
-                ]
-            ) for _ in 1:8
-        ]
+    asked = (
+        Gamma(2.0, 1.0), truncated(Gamma(2.0, 1.0); upper = 3.0),
+        2.0 * Gamma(2.0, 1.0) + 1.0, censored(Normal(), -1.0, 1.0),
+        MixtureModel([Normal(), Normal(3.0, 1.0)]), QuantileOnlyDuck(),
     )
-    @test all(all(==((true, false)), r) for r in results)
+    searched = (
+        CdfOnlyLaw(), truncated(CdfOnlyLaw(), 0.0, 3.0),
+        MixtureModel([CdfOnlyLaw(), CdfOnlyLaw()]),
+    )
+    for d in asked
+        @test @inferred(_asks_quantile(d))
+    end
+    for d in searched
+        @test !@inferred(_asks_quantile(d))
+    end
 end
 
 @testitem "A defective UnivariateDistribution gets a window at the conditional quantile" begin
@@ -415,5 +406,34 @@ end
         g = ForwardDiff.derivative(f, x0)
         fd = (f(x0 + 1.0e-6) - f(x0 - 1.0e-6)) / 2.0e-6
         @test g ≈ fd rtol = 1.0e-4
+    end
+end
+
+@testitem "combinations refuse a part with a weight" begin
+    using Distributions, Test
+    import ConvolvedDistributions
+    using ConvolvedDistributions: get_dist, has_weight
+
+    struct Weighty{D} <: ContinuousUnivariateDistribution
+        inner::D
+    end
+    ConvolvedDistributions.get_dist(w::Weighty) = w.inner
+    ConvolvedDistributions.has_weight(::Weighty) = true
+    Distributions.cdf(w::Weighty, x::Real) = cdf(w.inner, x)
+    Distributions.logcdf(w::Weighty, x::Real) = logcdf(w.inner, x)
+
+    g, l = Gamma(2.0, 1.5), LogNormal(0.5, 0.5)
+    @test !has_weight(g)
+    @test !has_weight(truncated(g; upper = 4.0))
+    @test !has_weight(convolved(g, l))
+    w = Weighty(g)
+    for part in (w, truncated(w; upper = 4.0))
+        @test has_weight(part)
+        @test_throws "put the weight outside" convolved(part, l)
+        @test_throws "put the weight outside" convolved([l, part])
+        @test_throws "put the weight outside" difference(l, part)
+        @test_throws "put the weight outside" product(part, l)
+        @test_throws "put the weight outside" ratio(l, part)
+        @test_throws "put the weight outside" compound(Poisson(2.0), part)
     end
 end

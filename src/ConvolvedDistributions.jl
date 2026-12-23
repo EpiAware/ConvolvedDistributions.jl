@@ -81,8 +81,6 @@ using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     logccdf_ad_safe, logpdf_ad_safe, safe_partype
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
-# `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
-import Statistics
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
 
 # DocStringExtensions symbols for the @template conventions registered by
@@ -115,7 +113,6 @@ include("interface.jl")
 # the Product divisor fold. Type-agnostic, so it sits before the members
 # that use it.
 include("lattice.jl")
-include("cdf_bracket_quantile.jl")
 include("Convolved.jl")
 # Difference (Z = X - Y), the dual of Convolved. After Convolved.jl since it
 # reuses `_window_quantile` / `_CONVOLVED_TAIL` for the quadrature window
@@ -177,11 +174,7 @@ include("pgf.jl")
 include("mgf.jl")
 include("mixed.jl")
 
-# The numeric quantile. The bracketing inversion of a continuous fold lives
-# in core and needs no solver. `quantile_by_optimisation`, the Nelder-Mead
-# inversion, is a public stub: its method lives in the
-# ConvolvedDistributionsOptimizationExt extension, loaded when both
-# Optimization.jl and OptimizationOptimJL.jl are present.
+# Quantiles by inverting a `cdf`.
 include("quantile.jl")
 
 # Interface-contract verifiers, shipped so downstream family members can
