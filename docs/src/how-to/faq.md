@@ -103,10 +103,10 @@ If you only ever combine an analytic pair and want the closed-form type back dir
 
 There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level.
 It needs no extra package, and `rand` on a `truncated` wrapper routes through it.
-A `Discrete`-typed `Compound` has an exact lattice `quantile`.
+A `Discrete`-typed combination has an integer `quantile`.
 Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly.
-The optional Optimization extension adds a Nelder-Mead solver, `quantile_by_optimisation`, for integer-lattice folds the exact scan cannot reach and for your own distributions.
-See the [Optimization extension](@ref extension-optimization) page.
+To invert the `cdf` of your own distribution the same way, call [`ConvolvedDistributions.cdf_bracket_quantile`](@ref).
+The optional [Optimization extension](@ref extension-optimization) adds a Nelder-Mead solver for the same job, `quantile_by_optimisation`.
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 
@@ -140,12 +140,13 @@ For timeseries convolution and time-varying delays, use [`ComposableRecurrences.
 ## [Can I use this with automatic differentiation?](@id faq-ad)
 
 Yes.
-The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction.
+The `cdf`, `pdf`, `logpdf` and `quantile` paths are AD-safe by construction.
 The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules.
 Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend.
 Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run.
 The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status.
-Note that `quantile` is a numeric root-find on primal values, so it carries no gradient.
+A `quantile` with no closed form is found by a search, and its gradient comes from the `cdf` and density at the answer.
+The quantile of a sum of counts is an integer, so its gradient is zero.
 
 ## How does this relate to CensoredDistributions.jl and ComposedDistributions.jl?
 
