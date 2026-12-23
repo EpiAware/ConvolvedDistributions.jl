@@ -502,3 +502,50 @@ end
         end
     end
 end
+
+@testitem "A flat window takes few panels and keeps its accuracy" begin
+    using ConvolvedDistributions: _TiltedWindow, _pair, _law_points, _pair_mesh,
+        _kinks
+    using Distributions
+
+    # The panels of the CDF at `x`.
+    function panels(delay, window, x)
+        d = convolved(delay, window; method = NumericSolver())
+        op, C, R = _pair(d)
+        p = _law_points(d, Float64)
+        ends = (Float64(minimum(C)), Float64(maximum(C)))
+        lower = max(x - maximum(R), ends[1])
+        upper = min(x - minimum(R), ends[2])
+        m = _pair_mesh(
+            op, x, lower, upper, p.c, p.r, ends,
+            (Float64(minimum(R)), Float64(maximum(R))),
+            p.cpowers, p.rpowers, _kinks(C), _kinks(R)
+        )
+        return max(length(m.from_low.edges) - 1, 0) +
+            max(length(m.from_high.edges) - 1, 0)
+    end
+    delays = (
+        LogNormal(1.5, 0.5), Gamma(2.0, 3.0), Weibull(2.0, 3.0), Normal(5.0, 2.0),
+    )
+    for delay in delays, x in (3.0, 5.0, 8.0)
+        @test panels(delay, Uniform(0.0, 1.0), x) <= 2
+        @test panels(delay, _TiltedWindow(0.0, 1.0, 0.2), x) <= 3
+        @test panels(delay, _TiltedWindow(0.0, 1.0, 5.0), x) <= 6
+    end
+
+    # Against the closed forms, for windows narrow and wide beside the delay.
+    n = NumericSolver()
+    narrow = (Normal(5.0, 0.3), Gamma(100.0, 0.05), LogNormal(1.5, 0.02))
+    levels = (1.0e-9, 1.0e-4, 0.03, 0.5, 0.97, 1 - 1.0e-4, 1 - 1.0e-9)
+    for delay in (delays..., narrow...), w in (0.01, 1.0, 30.0), p in levels
+        x = quantile(delay, p) + 0.4 * w
+        exact = convolved(delay, Uniform(0.0, w))
+        for d in (
+                convolved(delay, Uniform(0.0, w); method = n),
+                convolved(Uniform(0.0, w), delay; method = n),
+            )
+            @test pdf(d, x) ≈ pdf(exact, x) rtol = 1.0e-9
+            @test cdf(d, x) + ccdf(d, x) ≈ 1 rtol = 1.0e-12
+        end
+    end
+end

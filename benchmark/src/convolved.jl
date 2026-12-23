@@ -48,3 +48,14 @@ SUITE["Convolved"]["uniform window"]["logpdf scalar"] =
 SUITE["Convolved"]["uniform window"]["construction"] = @benchmarkable convolved(
     Gamma(2.0, 1.5), Uniform(0.0, 1.0)
 )
+
+# A window with no closed form, at the daily points of a month.
+const CONVOLVED_NUMERIC_WINDOW = convolved(
+    LogNormal(1.5, 0.5), truncated(Normal(0.5, 0.3), 0.0, 1.0)
+)
+const CONVOLVED_DAYS = collect(0.0:30.0)
+SUITE["Convolved"]["numeric window"] = BenchmarkGroup()
+SUITE["Convolved"]["numeric window"]["cdf batched"] =
+    @benchmarkable cdf($CONVOLVED_NUMERIC_WINDOW, $CONVOLVED_DAYS)
+SUITE["Convolved"]["numeric window"]["ccdf batched"] =
+    @benchmarkable ccdf($CONVOLVED_NUMERIC_WINDOW, $CONVOLVED_DAYS)

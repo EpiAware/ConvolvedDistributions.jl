@@ -137,6 +137,28 @@ function _drop_tails(x::_MeshPoints{T}, side::Int) where {T}
     keep(i) = (i > 2 || side < 0) && (i < n - 1 || side > 0)
     return ntuple(i -> keep(i) ? x[i] : T(NaN), Val(length(_MESH_LEVELS)))
 end
+# By a finite end where the density is flat the quantiles crowd together for no
+# reason of the density: the mass there goes as the distance from the end. Those
+# between the end and the furthest one that keeps to that give way to the end.
+function _drop_flat_ends(x::_MeshPoints{T}, (lo, hi)) where {T}
+    n = length(x)
+    low, high = _flat_until(x, lo, 1), n + 1 - _flat_until(reverse(x), hi, -1)
+    return ntuple(Val(length(_MESH_LEVELS))) do i
+        low <= i <= high && return x[i]
+        return i == low - 1 ? lo : i == high + 1 ? hi : T(NaN)
+    end
+end
+# The first is left out, as rounding can move it.
+function _flat_until(x, s, side)
+    isfinite(s) || return 1
+    slope(i) = side * (x[i] - s) / _MESH_LEVELS[i]
+    k = 2
+    while k < 7 && abs(slope(k + 1) - slope(2)) <= 0.3 * slope(2)
+        k += 1
+    end
+    return k == 2 ? 1 : k
+end
+
 # The end of `C` that a tail of the combination comes from.
 _side_of_c(::Union{_Sum, _Scaled}, side) = side
 _side_of_c(::Union{_Gap, _Quotient}, side) = -side
@@ -465,8 +487,13 @@ end
     tail = _side(op, z, cpts, rpts)
     bulk = tail == 0
     far = _side(op, z, cpts, rpts, _OUTERMOST) != 0
-    cmesh = far ? cpts : _drop_tails(cpts, _side_of_c(op, tail))
-    rmesh = far ? rpts : _drop_tails(rpts, tail)
+    cmesh, rmesh = cpts, rpts
+    # Past all the mesh points, where the mass can sit right at a flat end, they
+    # stay.
+    if !far
+        cmesh = _drop_tails(_drop_flat_ends(cpts, cends), _side_of_c(op, tail))
+        rmesh = _drop_tails(_drop_flat_ends(rpts, rends), tail)
+    end
     up = _increasing(op, z)
     to_t(r) = _inverse(op, z, r)
     to_r(t) = _partner(op, z, t)
