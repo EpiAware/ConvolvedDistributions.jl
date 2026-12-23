@@ -796,19 +796,32 @@ function _batched_eltype(d, x)
     return S === Float64 ? T : S
 end
 
+# `f(d, x, rest...)` at each of `xs`. A loop, as strict Enzyme refuses a closure
+# over a law that holds constant arrays next to live parameters, as a mixture
+# does with its weights.
+function _at_each(f::F, d, xs, rest...) where {F}
+    isempty(xs) && return map(x -> f(d, x, rest...), xs)
+    first_value = f(d, first(xs), rest...)
+    out = similar(xs, typeof(first_value))
+    for (i, x) in zip(eachindex(out), xs)
+        out[i] = i == firstindex(out) ? first_value : f(d, x, rest...)
+    end
+    return out
+end
+
 # Batched numeric quadrature: the components' mesh points are found once and
 # shared by every point, and each point is then integrated as in the scalar
 # method.
 function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
     T = _batched_eltype(d, x)
     points = _law_points(d, T)
-    return map(xi -> _numeric_cdf(d, T(xi), points), x)
+    return _at_each(_numeric_cdf, d, map(T, x), points)
 end
 
 function _convolved_numeric_pdf_batched(d::Convolved, x::AbstractVector{<:Real})
     T = _batched_eltype(d, x)
     points = _law_points(d, T)
-    return map(xi -> _numeric_pdf(d, T(xi), points), x)
+    return _at_each(_numeric_pdf, d, map(T, x), points)
 end
 
 @doc "
