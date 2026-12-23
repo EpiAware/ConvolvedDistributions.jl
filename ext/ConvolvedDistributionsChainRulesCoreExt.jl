@@ -1,10 +1,9 @@
 module ConvolvedDistributionsChainRulesCoreExt
 
-using ConvolvedDistributions: _window_quantile, _lattice_quantile,
-    _fold_range,
+using ConvolvedDistributions: _window_quantile, _fold_range,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_by_bracket, _mesh_points, _end_powers, _pair_points,
+    _quantile_search, _mesh_points, _end_powers, _pair_points,
     _pair_mesh, _kinks, _expectation_points, _decay_points, _family_points,
     _primal_ratio, _primal_tail,
     _fixed
@@ -20,10 +19,6 @@ using ChainRulesCore: ChainRulesCore
 # rrule/frule.
 ChainRulesCore.@non_differentiable _window_quantile(::Any, ::Any)
 
-# `_lattice_quantile` returns an `Int` lattice point via a summation
-# scan -- a step function, like `_window_quantile`, so it carries no
-# gradient either.
-ChainRulesCore.@non_differentiable _lattice_quantile(::Any, ::Any)
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 ChainRulesCore.@non_differentiable _fold_range(::Any, ::Any, ::Any, ::Any)
 
@@ -38,7 +33,7 @@ ChainRulesCore.@non_differentiable _check_law_methods(::Any, ::Any)
 ChainRulesCore.@non_differentiable _check_component(::Any, ::Any)
 
 # The numeric quantile is found on primal values and carries no gradient.
-ChainRulesCore.@non_differentiable _quantile_by_bracket(::Any, ::Any)
+ChainRulesCore.@non_differentiable _quantile_search(::Any, ::Any)
 
 # The adaptive-quadrature segment edges are a quadrature hyperparameter
 # found on primal values, so they carry no gradient.
