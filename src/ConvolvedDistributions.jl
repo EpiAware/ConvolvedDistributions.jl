@@ -67,7 +67,7 @@ using Distributions: Distributions, UnivariateDistribution,
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf
 
-using LogExpFunctions: log1mexp, logsubexp
+using LogExpFunctions: log1mexp
 
 # The shared EpiAware AD-safety layer: the tape-strip pair keeps quadrature
 # hyperparameters (window endpoints, panel breaks) off the AD path, and the

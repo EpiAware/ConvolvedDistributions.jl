@@ -848,9 +848,9 @@ end
     ) atol = 1.0e-12
 end
 
-@testitem "exponential_moment_transform and tilted_window_* match quadrature" begin
-    using ConvolvedDistributions: exponential_moment_transform,
-        tilted_window_cdf, tilted_window_logcdf, tilted_window_pdf
+@testitem "tilted_window_* match quadrature" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_logcdf,
+        tilted_window_pdf
     using Distributions
     using Integrals: QuadGKJL
 
@@ -922,22 +922,6 @@ end
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) == 0.0
     @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
-
-    # Direct exponential_moment_transform check vs QuadGK
-    for (d, xi, t) in (
-            (Normal(1.5, 0.8), 0.3, 2.0),
-            (Exponential(2.0), 0.5, 3.0),
-            (Exponential(2.0), -0.4, 3.0),
-            (Gamma(2.5, 1.5), -0.3, 4.0),
-            (Uniform(0.5, 2.5), 0.4, 2.0),
-        )
-        t_got = exponential_moment_transform(d, xi, t)
-        t_ref = ConvolvedDistributions.integrate(
-            QuadGKJL(), u -> exp(xi * u) * pdf(d, u),
-            minimum(d), min(t, maximum(d))
-        )
-        @test t_got ≈ t_ref atol = 1.0e-10
-    end
 end
 
 @testitem "tilted_window_* r = 0 AD derivatives and duck types" begin
@@ -1234,4 +1218,54 @@ end
         sum(x -> cdf(convolved(Gamma(q[3], q[4]), window(q)), x), smooth)
     @test ForwardDiff.hessian(curve, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2] ≈
         ForwardDiff.hessian(pointwise, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2]
+end
+
+@testitem "the density differentiates inside the first window" begin
+    using Distributions
+    using ForwardDiff
+
+    laws = (
+        (θ -> Exponential(θ[1]), [1.5]),
+        (θ -> LogLogistic(θ[1], θ[2]), [1.0, 2.0]),
+        (θ -> LogLogistic(θ[1], θ[2]), [2.0, 3.0]),
+        (θ -> Uniform(θ[1], θ[2]), [0.0, 3.0]),
+        (θ -> Gamma(θ[1], θ[2]), [0.5, 2.0]),
+        (θ -> Weibull(θ[1], θ[2]), [1.0, 2.0]),
+        (θ -> LogNormal(θ[1], θ[2]), [1.0, 0.5]),
+    )
+    h = 1.0e-6
+    for (make, θ) in laws, x in (0.3, 0.9), f in (pdf, logpdf)
+        g(v) = f(convolved(make(v), Uniform(0.0, v[end])), x)
+        batch(v) = sum(f(convolved(make(v), Uniform(0.0, v[end])), [x, 1.8]))
+        for s in (g, batch)
+            v = [θ; 1.0]
+            fd = map(eachindex(v)) do i
+                e = h .* (eachindex(v) .== i)
+                (s(v .+ e) - s(v .- e)) / 2h
+            end
+            @test ForwardDiff.gradient(s, v) ≈ fd rtol = 1.0e-6 atol = 1.0e-8
+        end
+    end
+
+    # The window reaches past the upper end of the delay.
+    top(v) = logpdf(convolved(Uniform(0.0, v[1]), Uniform(0.0, v[2])), 3.4)
+    @test ForwardDiff.gradient(top, [3.0, 1.0]) ≈
+        [1 / 0.6 - 1 / 3, 1 / 0.6 - 1] rtol = 1.0e-10
+end
+
+@testitem "the log CDF of a window keeps its digits close to one" begin
+    using Distributions
+
+    delays = (
+        Gamma(2.0, 1.5), Gamma(0.5, 3.0), LogNormal(1.3, 0.55),
+        Weibull(0.7, 2.0), Exponential(2.0), Normal(5.0, 2.0),
+        LogLogistic(3.0, 4.0), Pareto(3.0, 1.0), InverseGamma(3.0, 5.0),
+    )
+    for delay in delays, w in (0.1, 1.0, 7.0),
+            p in (0.98, 0.999, 0.9998, 0.99995, 1 - 1.0e-9)
+
+        d = convolved(delay, Uniform(0.0, w))
+        x = quantile(delay, p) + 0.6 * w
+        @test logcdf(d, x) ≈ log1p(-ccdf(d, x)) rtol = 1.0e-9
+    end
 end

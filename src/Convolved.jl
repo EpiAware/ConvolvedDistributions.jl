@@ -619,20 +619,12 @@ _quad_eltype(d, z::Real) = float(promote_type(typeof(z), safe_partype(d)))
 _rest_distribution(c::Tuple{Any}, method) = c[1]
 _rest_distribution(c::Tuple, method) = Convolved(c, method)
 
-# Scalar min/max helpers, promoting to a common type first. Every
-# continuous-only call site historically had `a` and `b` already the
-# same type (Float64 bounds on both sides), so a bare `a < b ? a : b`
-# was type-stable in practice; a discrete component's `minimum`/`maximum`
-# is often `Int` (e.g. `minimum(Poisson) == 0`) while the other side is
-# `Float64`, and without promotion the ternary infers a
-# `Union{Int, Float64}` result. That union is harmless for the
-# continuous numeric path (later arithmetic resolves it), but it reaches
-# the differentiated closure on the exact discrete lattice fold and
-# Enzyme's type analysis rejects unions outright
-# (`IllegalTypeAnalysisException`), so promoting here — not deeper in
-# the call chain — is what keeps every route AD-safe.
-_min2(a, b) = ((pa, pb) = promote(a, b); pa < pb ? pa : pb)
-_max2(a, b) = ((pa, pb) = promote(a, b); pa > pb ? pa : pb)
+# Scalar min/max helpers. The arguments are promoted first, as the end of a
+# discrete component is often an `Int`, and Enzyme refuses the union the ternary
+# would then return. Values alone are compared, as `<` on ForwardDiff numbers
+# goes on to their derivatives; where they are equal the second is returned.
+_min2(a, b) = ((pa, pb) = promote(a, b); primal(pa) < primal(pb) ? pa : pb)
+_max2(a, b) = ((pa, pb) = promote(a, b); primal(pa) > primal(pb) ? pa : pb)
 
 # ---------------------------------------------------------------------------
 # Route selection: numeric quadrature vs the exact fold over a count
@@ -671,6 +663,8 @@ end
 # answered directly here.
 _numeric_pdf(d::_SingleConvolved, x::Real) = pdf(d.components[1], x)
 _numeric_cdf(d::_SingleConvolved, x::Real) = cdf(d.components[1], x)
+_survives(::_SingleConvolved) = true
+_ccdf_route(d::_SingleConvolved, x::Real) = ccdf(d.components[1], x)
 function _convolved_numeric_pdf_batched(
         d::_SingleConvolved, x::AbstractVector{<:Real}
     )
