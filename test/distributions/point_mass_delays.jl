@@ -133,7 +133,11 @@ end
     k = censored(Gamma(2.0, 1.0); lower = 0.5, upper = 2.0)
     g = Gamma(2.0, 1.5)
     ref = convolved(l, convolved(k, g))
-    for d in (convolved(l, k, g), convolved(k, g, l), convolved(g, l, k))
+    sums = (
+        convolved(l, k, g), convolved(k, g, l), convolved(g, l, k),
+        convolved(convolved(l, k), g),
+    )
+    for d in sums
         for x in (2.0, 4.0, 6.3), f in (cdf, ccdf, pdf)
             @test f(d, x) ≈ f(ref, x) rtol = 1.0e-9
         end
@@ -143,7 +147,6 @@ end
 
     # The masses inside the support of these cannot be seen.
     @test_throws "point masses" convolved(l, k, l)
-    @test_throws "point masses" convolved(convolved(l, k), g)
     @test_throws "point masses" difference(product(l, k), g)
     @test_throws "point masses" convolved(MixtureModel([l, k]), l, k)
     fourier = convolved(l, g; method = FourierSolver())

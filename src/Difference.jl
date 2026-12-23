@@ -29,12 +29,9 @@ naming what to define. Verify a leaf up front with
 registered [`difference_pair`](@ref) closed form, so it routes through
 numeric quadrature rather than an analytic fast path; a discrete leaf
 must define `Base.eltype` as an `Integer` type to be typed `Discrete`
-and reach the exact lattice fold. A discrete duck next to a continuous
-`UnivariateDistribution` component is NOT routed through the mixed
-fold (that requires both components to be real
-`UnivariateDistribution`s) — it evaluates by quadrature, which
-cannot see a comb of point masses, so the density is silently ~0
-there; see [`is_exact`](@ref).
+and reach the exact lattice fold. Such a leaf next to a continuous
+component throws an `ArgumentError`, as quadrature cannot see its point
+masses.
 
 # Value support
 
@@ -42,7 +39,7 @@ Derived from the components, not hardcoded: a `Difference` of two
 integer-lattice discrete distributions is itself `Discrete`, with a
 two-sided integer support, and its density/CDF are computed by an exact
 fold over the integer lattice instead of quadrature (see
-[`is_exact`](@ref)). Otherwise it is `Continuous`, as before.
+[`is_exact`](@ref)). Otherwise it is `Continuous`.
 
 A `Difference` with exactly one integer-lattice discrete side (`x` or
 `y`, not both) also evaluates exactly, folding the other side's

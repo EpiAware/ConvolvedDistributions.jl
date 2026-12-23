@@ -239,7 +239,7 @@ function pgf(d::Convolved, s::Real)
                 "$(nameof.(typeof.(bad)))"
         )
     )
-    return prod(c -> pgf(c, s), d.components)
+    return _over_parts(*, c -> pgf(c, s), d.components)
 end
 
 # ---------------------------------------------------------------------------

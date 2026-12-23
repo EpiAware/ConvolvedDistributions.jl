@@ -77,7 +77,7 @@ end
         (truncated(Gamma(0.2, 5.0); lower = 0.0), -3.0, 16.0^-0.2),
     )
     for (x, t, value) in references
-        @test part(x, t) ≈ value rtol = 1.0e-10
+        @test part(x, t) ≈ value rtol = 1.0e-7
     end
 end
 

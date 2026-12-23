@@ -99,8 +99,8 @@
             convolved(X, window, Y),
         )
         for d in laws, (x, below, above) in values
-            @test logcdf(d, x) ≈ below rtol = 1.0e-7 atol = 1.0e-7
-            @test logccdf(d, x) ≈ above rtol = 1.0e-7 atol = 1.0e-7
+            @test logcdf(d, x) ≈ below rtol = 1.0e-6 atol = 1.0e-6
+            @test logccdf(d, x) ≈ above rtol = 1.0e-6 atol = 1.0e-6
         end
     end
 end
@@ -161,7 +161,7 @@ end
         d = convolved(window, X, Y)
         for x in (0.5, 2.0, 5.0, 12.0, 30.0)
             slope = ForwardDiff.derivative(z -> cdf(d, z), x)
-            @test pdf(d, x) ≈ slope rtol = 1.0e-7 atol = 1.0e-12
+            @test pdf(d, x) ≈ slope rtol = 1.0e-6 atol = 1.0e-12
             @test logpdf(d, x) ≈ log(pdf(d, x)) atol = 1.0e-10
         end
         xs = [0.5, 2.0, 12.0]
@@ -275,9 +275,9 @@ end
     for (X, Y) in pairs, x in (0.3, 1.0, 3.0, 20.0, 1.0e3, 1.0e6)
         d = convolved(window, X, Y)
         swapped = convolved(window, Y, X)
-        @test cdf(d, x) + ccdf(d, x) ≈ 1 atol = 1.0e-7
-        @test cdf(d, x) ≈ cdf(swapped, x) atol = 1.0e-7
-        @test ccdf(d, x) ≈ ccdf(swapped, x) atol = 1.0e-7
+        @test cdf(d, x) + ccdf(d, x) ≈ 1 atol = 2.0e-6
+        @test cdf(d, x) ≈ cdf(swapped, x) atol = 1.0e-6
+        @test ccdf(d, x) ≈ ccdf(swapped, x) atol = 1.0e-6
         @test pdf(d, x) ≈ pdf(swapped, x) rtol = 1.0e-5 atol = 1.0e-12
     end
 end

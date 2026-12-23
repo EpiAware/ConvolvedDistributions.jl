@@ -13,13 +13,14 @@
 # supplies `c` and, where it differs from the default, what it reads there.
 #
 # A sum or a difference of counts is the same fold, with `C` a count too. A sum
-# of several counts takes the last as `D` and the sum of the rest as `C`.
+# of several counts takes the last as `D` and the sum of the rest as `C`. With
+# other components beside them, `D` is the sum of the counts.
 # A product of counts has shorter sums of its own for the density and the CDF
 # (Product.jl), and uses this one for the survival.
 
 const _DiscreteLaw = Union{_DiscreteConvolved, _DiscreteDifference}
 
-_fold_pair(d::Convolved) = d.components
+_fold_pair(d::Convolved) = _count_pair(d.components, d.method)
 _fold_pair(d::_DiscreteConvolved) = (
     _rest_distribution(Base.front(d.components), d.method), last(d.components),
 )
@@ -28,6 +29,22 @@ _fold_pair(d::Union{Difference, Product}) = (d.x, d.y)
 function _mixed_slot(d::Union{Convolved, Difference, Product})
     return _mixed_slot(_fold_pair(d))
 end
+# Several components as the sum of the counts and the sum of the rest, or as
+# they are where they are all of one kind.
+_count_pair(c::Tuple{Any, Any}, method) = c
+function _count_pair(c::Tuple, method)
+    counts, rest = _split_counts(c...)
+    (isempty(counts) || isempty(rest)) && return c
+    return _rest_distribution(counts, method), _rest_distribution(rest, method)
+end
+_residual_pair(d::Convolved, residual::Tuple) = _count_pair(residual, d.method)
+_split_counts() = (), ()
+function _split_counts(c, others...)
+    counts, rest = _split_counts(others...)
+    _component_support(typeof(c)) === Discrete && return (c, counts...), rest
+    return counts, (c, rest...)
+end
+
 _mixed_slot(d::_DiscreteConvolved) = _count_slot(d.components)
 _mixed_slot(::_DiscreteDifference) = Val(2)
 _count_slot(::Tuple{Any}) = nothing
@@ -95,15 +112,24 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
 # seen. In a far tail that term is where `C`, not `D`, is near its middle.
 # It is found on primal values, so it is a constant to every AD backend.
 @noinline function _fold_range(q::_Quantity, d, slot::Val, z)
+    t0, t1 = _search_range(q, d, slot, z)
+    return t0, t1
+end
+# The range, the largest term seen and where it is. That term is `NaN` where the
+# search was skipped.
+function _search_range(q::_Quantity, d, slot::Val, z)
     D, C = map(_primal_law, _split_mixed(slot, _fold_pair(d)))
     zp = Float64(primal(z))
     bottom, top = Float64(_fold_minimum(d, D)), Float64(maximum(D))
     few = _few_terms(q, d, slot, C, zp, bottom, top)
-    few === nothing || return few
+    few === nothing || return few..., NaN, 0
     t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
     isfinite(bottom) && (t0 = max(t0, ceil(Int, bottom)))
-    t1 < t0 && return t0, t1
-    seen = _Seen(0.0, q isa _Density ? 0.0 : 1.0, t0, t1)
+    # A large count is far from the end of its support.
+    t1 - t0 > _FEW_TERMS &&
+        (t0 = max(t0, floor(Int, _window_quantile(D, _CONVOLVED_TAIL))))
+    t1 < t0 && return t0, t1, NaN, 0
+    seen = _Seen(0.0, t0, q isa _Density ? 0.0 : 1.0, t0, t1)
     ends = (max(bottom, -1.0e15), min(top, 1.0e15))
     for position in (t0 + (t1 - t0) ÷ 3, t0 + 2 * (t1 - t0) ÷ 3)
         seen = _look(seen, q, d, slot, D, C, zp, float(position), ends)
@@ -116,7 +142,8 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     end
     # A density can be higher than at the points seen.
     margin = q isa _Density ? 1.0e-3 : 1.0
-    negligible = margin * eps() * seen.largest / max(seen.height, floatmin())
+    cut = margin * _FOLD_CUT * seen.largest
+    negligible = cut / max(seen.height, floatmin())
     # A law whose tail barely falls would otherwise run on without end.
     reach = 10 * (t1 - t0 + 1)
     last = Int(min(top, seen.hi + reach))
@@ -127,8 +154,61 @@ _fold_minimum(::Product, D) = max(minimum(D), 1)
     counts(k) = _fold_counts(q, d, slot, C, _fold_argument(d, slot, C, zp, k))
     t0 = _first_in(t0, t1 + 1, counts)
     t1 = -_first_in(-t1, -t0 + 1, k -> counts(-k))
-    return t0, t1
+    return t0, t1, seen.largest, clamp(seen.at, t0, max(t0, t1))
 end
+
+# Where what is read from `C` has settled at its limit, zero or one, at an end
+# of the range, a term is that limit times the mass of `D`, and `C` is not
+# evaluated. Beside a count that varies far more than `C` that is most terms.
+function _settled_fold(q::_Quantity, d, slot::Val, z)
+    t0, t1, s0, s1 = _settled_range(q, d, slot, z)
+    total = _fold(q, d, slot, z, s0, s1)
+    D, _ = _split_mixed(slot, _fold_pair(d))
+    below, above = _limits(q, d, slot)
+    # As the masses one by one: the CDF of a count need not have a gradient.
+    masses(a, b) = _lattice_sum(k -> pdf_ad_safe(D, k), a, b)
+    s0 > t0 && below == 1 && (total += masses(t0, s0 - 1))
+    s1 < t1 && above == 1 && (total += masses(s1 + 1, t1))
+    return total
+end
+@noinline function _settled_range(q::_Quantity, d, slot::Val, z)
+    t0, t1, largest, middle = _search_range(q, d, slot, z)
+    D, C = map(_primal_law, _split_mixed(slot, _fold_pair(d)))
+    # A sum over counts alone is cheap, and a law that may not occur has other
+    # limits.
+    (
+        C isa DiscreteUnivariateDistribution ||
+            _component_support(typeof(C)) === Discrete || !(largest > 0) ||
+            !isone(occurrence_probability(C))
+    ) && return t0, t1, t0, t1
+    # A law of Distributions costs less to read than its end takes to find.
+    C isa AbstractConvolvedDistribution || t1 - t0 > 8 * _FEW_TERMS ||
+        return t0, t1, t0, t1
+    zp = Float64(primal(z))
+    below, above = _limits(q, d, slot)
+    negligible = _FOLD_CUT * largest
+    function unsettled(k, limit)
+        c = _fold_argument(d, slot, C, zp, k)
+        return !_is_settled(q, d, slot, C, c, k, limit, negligible)
+    end
+    # From each end to the largest term, which is never left out.
+    s0 = _first_in(t0, middle, k -> unsettled(k, below))
+    s1 = -_first_in(-t1, -middle, k -> unsettled(-k, above))
+    return t0, t1, s0, s1
+end
+_is_settled(q, d, slot, C, c, k, limit, negligible) =
+    abs(_fold_value(q, d, slot, C, c, k) - limit) <= negligible
+# A density stays small where its law has no mass further out, on either side.
+_is_settled(::_Density, d, slot, C, c, k, limit, negligible) =
+    pdf(C, c) <= negligible &&
+    1.0e3 * min(cdf(C, c), _mass_above(C, c)) <= negligible
+
+# What the value read from `C` tends to as the count goes down and up.
+_limits(::_Density, d, slot) = 0, 0
+_limits(::_Below, d, slot) = 1, 0
+_limits(::_Above, d, slot) = 0, 1
+_limits(::_Below, ::Difference, ::Val{2}) = 0, 1
+_limits(::_Above, ::Difference, ::Val{2}) = 1, 0
 
 # The whole range the supports leave, where it is short enough to need no search
 # for the terms that count.
@@ -166,10 +246,14 @@ function _far_positions(d, slot, z, C)
 end
 const _FOLD_BULK = 1.0e-4
 
-# The largest term and the largest value of `C` seen so far, and the range of
-# lattice points looked at.
+# The share of the largest term that what is left out may come to.
+const _FOLD_CUT = 1.0e-11
+
+# The largest term seen so far and its lattice point, the largest value of `C`,
+# and the range of lattice points looked at.
 struct _Seen
     largest::Float64
+    at::Int
     height::Float64
     lo::Int
     hi::Int
@@ -180,9 +264,11 @@ function _look(seen::_Seen, q, d, slot, D, C, z, position, (bottom, top))
     c = _fold_argument(d, slot, C, z, k)
     value = Float64(_fold_value(q, d, slot, C, c, k))
     isfinite(value) || return seen
+    term = pdf(D, k) * value
+    larger = term > seen.largest
     return _Seen(
-        max(seen.largest, pdf(D, k) * value), max(seen.height, value),
-        min(seen.lo, k), max(seen.hi, k)
+        larger ? term : seen.largest, larger ? k : seen.at,
+        max(seen.height, value), min(seen.lo, k), max(seen.hi, k)
     )
 end
 
@@ -259,7 +345,7 @@ function _mixed_pdf(slot::Val, d, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     _, C = _split_mixed(slot, _fold_pair(d))
     _mixed_pdf_outside(d, z, C) && return zero(float(typeof(z)))
-    t0, t1 = _fold_range(_Density(), d, slot, z)
+    _, _, t0, t1 = _settled_range(_Density(), d, slot, z)
     t0, t1 = _restrict_to_support(
         k -> _within_support(C, _fold_argument(d, slot, C, z, k)), t0, t1
     )
@@ -274,7 +360,7 @@ function _mixed_cdf(slot::Val, d, z::Real)
         return zero(float(typeof(z)))
     z >= maximum(d) &&
         return _occ_as(float(typeof(z)), occurrence_probability(d))
-    p = _fold(_Below(), d, slot, z, _fold_range(_Below(), d, slot, z)...)
+    p = _settled_fold(_Below(), d, slot, z)
     return clamp(p, zero(p), one(p))
 end
 
@@ -284,7 +370,7 @@ function _mixed_ccdf(slot::Val, d, z::Real)
     isnan(z) && return convert(float(typeof(z)), NaN)
     z < minimum(d) && return one(float(typeof(z)))
     z >= maximum(d) && return zero(float(typeof(z)))
-    p = _fold(_Above(), d, slot, z, _fold_range(_Above(), d, slot, z)...)
+    p = _settled_fold(_Above(), d, slot, z)
     return clamp(p, zero(p), one(p))
 end
 
@@ -292,3 +378,70 @@ _survives(::Val, d) = isone(occurrence_probability(d))
 
 _survives(d::_DiscreteProduct) = _survives(Val(2), d)
 _ccdf_route(d::_DiscreteProduct, z) = _mixed_ccdf(Val(2), d, z)
+
+# ---------------------------------------------------------------------------
+# A count plus a delay beside another law
+# ---------------------------------------------------------------------------
+#
+# The density of a count plus a delay has an end of the delay at every value of
+# the count. An integral over it is the average over the count of that over the
+# delay moved by its value, which has no such ends.
+
+# The count, or `nothing`, and what it is added to.
+_count_and_delay(d) = nothing, d
+_count_and_delay(d::Convolved) = _count_and_delay(_mixed_slot(d), d)
+_count_and_delay(::Nothing, d) = nothing, d
+_count_and_delay(slot::Val, d) = _split_mixed(slot, _fold_pair(d))
+_adds_count(d) = first(_count_and_delay(d)) !== nothing
+
+# `of_c` says whether the count and its delay are the integration component, and
+# `other` is the law beside them. `points` are for the delay before it is moved.
+function _count_integral(
+        q, op, quad::F, of_c::Val, counts, delay, other, z, tlo, thi, points
+    ) where {F}
+    middle = round(Int, _window_quantile(counts, 0.5))
+    term(k) = _moved_integral(
+        q, op, quad, of_c, _moved(delay, k), other, z, tlo, thi,
+        _moved_points(points, k, of_c)
+    )
+    value = term(middle)
+    total, largest = pdf_ad_safe(counts, middle) * value, value
+    # Out from the middle, each way until the counts left out cannot matter.
+    for step in (1, -1)
+        k = middle
+        while !_is_rest_done(q, counts, k, step, total, largest)
+            k += step
+            value = term(k)
+            total += pdf_ad_safe(counts, k) * value
+            primal(value) > primal(largest) && (largest = value)
+        end
+    end
+    return total
+end
+function _moved_integral(
+        q, op, quad::F, ::Val{true}, moved, R, z, tlo, thi, points
+    ) where {F}
+    lo, hi = _max2(tlo, minimum(moved)), _min2(thi, maximum(moved))
+    return _pair_integral(q, op, quad, moved, R, z, lo, hi, points)
+end
+_moved_integral(
+    q, op, quad::F, ::Val{false}, moved, C, z, tlo, thi, points
+) where {F} = _pair_integral(q, op, quad, C, moved, z, tlo, thi, points)
+_moved(d, k) = Distributions.AffineDistribution(float(k), 1.0, d)
+function _moved_points(p::_PairPoints{T}, k, ::Val{of_c}) where {T, of_c}
+    c = of_c ? map(x -> x + T(k), p.c) : p.c
+    r = of_c ? p.r : map(x -> x + T(k), p.r)
+    return _PairPoints{T}(c, r, p.cpowers, p.rpowers, p.cpeaks, p.rpeaks)
+end
+
+# Whether the counts past `k` are over or can no longer change the sum. A
+# probability is at most one, and a density is not taken to be far above the
+# largest seen.
+@noinline function _is_rest_done(q, counts, k, step, total, largest)
+    law = _primal_law(counts)
+    k == (step > 0 ? maximum(law) : minimum(law)) && return true
+    beyond = step > 0 ? _count_above(law, k) : cdf(law, k - 1)
+    bound = q isa _Density ? 1.0e3 * Float64(primal(largest)) : 1.0
+    iszero(bound) && return iszero(beyond)
+    return beyond * bound <= max(_FOLD_CUT * Float64(primal(total)), floatmin())
+end

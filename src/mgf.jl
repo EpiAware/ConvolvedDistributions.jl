@@ -71,7 +71,7 @@ mgf(d, -0.1) ≈ mgf(Gamma(5.0, 1.0), -0.1)
 true
 ```
 """
-mgf(d::Convolved, t::Real) = prod(c -> _mgf(c, t), d.components)
+mgf(d::Convolved, t::Real) = _over_parts(*, c -> _mgf(c, t), d.components)
 
 @doc raw"""
     mgf(d::Difference, t)

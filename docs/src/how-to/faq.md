@@ -85,7 +85,7 @@ Quadrature integrates densities and cannot see point masses, so the alternative 
 
 A delay clamped with `Distributions.censored` has point masses too, at its bounds, and so has a mixture with such a part.
 Each of these is added as a term of its own beside the integral.
-A sum in which every delay has point masses works on its own, but is refused as a part of another combination.
+A sum of two such delays works on its own and with more delays added, but is refused inside a `difference`, `product` or `ratio`.
 
 ## Why is the package called ConvolvedDistributions when it also has `difference` and `product`?
 
