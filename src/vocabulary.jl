@@ -190,20 +190,24 @@ get_dist(d::Product) = [d.x, d.y]
 get_dist(d::Ratio) = [d.x, d.y]
 get_dist(d::Compound) = [d.count, d.summand]
 
-# A combination is rebuilt from its components, keeping the solver method. The
-# generic method in EpiAwareADTools reads `params`, which a combination does not
-# have. `primal_distribution` and `forward_differentiated` both go through this.
-function EpiAwareADTools.map_params(g::G, d::Convolved) where {G}
-    return Convolved(map(c -> map_params(g, c), d.components), d.method)
-end
-for (D, x, y) in (
-        (:Difference, :x, :y), (:Product, :x, :y), (:Ratio, :x, :y),
-        (:Compound, :count, :summand),
-    )
-    @eval function EpiAwareADTools.map_params(g::G, d::$D) where {G}
-        return $D(map_params(g, d.$x), map_params(g, d.$y); method = d.method)
-    end
-end
+# A combination has no `params` to rebuild it from, so EpiAwareADTools needs a
+# method for each of its two ways to rebuild a law: `primal_distribution`, and
+# `map_params`, which `forward_differentiated` goes through.
+const _Combination = Union{Convolved, Difference, Product, Ratio, Compound}
+EpiAwareADTools.primal_distribution(d::_Combination) =
+    _rebuild(primal_distribution, d)
+EpiAwareADTools.map_params(g::G, d::_Combination) where {G} =
+    _rebuild(c -> map_params(g, c), d)
+
+# `d` with `f` applied to each component, keeping the solver method.
+_rebuild(f::F, d::Convolved) where {F} =
+    Convolved(map(f, d.components), d.method)
+_rebuild(f::F, d::Difference) where {F} =
+    Difference(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Product) where {F} = Product(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Ratio) where {F} = Ratio(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Compound) where {F} =
+    Compound(f(d.count), f(d.summand); method = d.method)
 
 # A compound sum occurs when each of its `N` summands does, and `N = 0` counts
 # as occurring: ``E[q^N]``, the count's probability generating function at the
