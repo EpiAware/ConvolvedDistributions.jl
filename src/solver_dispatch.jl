@@ -644,12 +644,6 @@ function convolved_quantile(
     )
 end
 
-# `convolved_quantile`'s `NumericSolver` arm is in `src/quantile.jl`: it
-# brackets the `cdf` for a continuous fold, and an integer-lattice fold
-# uses the Nelder-Mead hook that `ConvolvedDistributionsOptimizationExt`
-# supplies. There is no separate three-or-more-components quantile
-# function any more (review A): one skeleton covers every component
-# count.
 
 # ---------------------------------------------------------------------------
 # Closed-form resolution

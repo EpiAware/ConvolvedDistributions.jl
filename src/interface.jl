@@ -431,6 +431,13 @@ function _check_component(c, who)
         )
     )
     c isa UnivariateDistribution || _check_density_method(c, who)
+    has_weight(c) && throw(
+        ArgumentError(
+            "$who would drop the weight of its $(nameof(typeof(c))) part, as " *
+                "a weight applies to an observation; put the weight outside, " *
+                "on the result of $who"
+        )
+    )
     return nothing
 end
 
