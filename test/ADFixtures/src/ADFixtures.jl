@@ -830,6 +830,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 0.4], (Constant(obs_discrete),)
     )
     _push!(
+        "Difference and Product Poisson lattice cdf",
+        (θ, ks) -> sum(ks) do k
+            a, b = Poisson(θ[1]), Poisson(θ[2])
+            return cdf(difference(a, b), k) + cdf(product(a, b), k)
+        end,
+        [5.0, 4.0], (Constant([0, 2, 6]),)
+    )
+    _push!(
         "Product Poisson*Poisson lattice",
         (θ, ks) -> sum(
             k -> logpdf(product(Poisson(θ[1]), Poisson(θ[2])), k), ks
