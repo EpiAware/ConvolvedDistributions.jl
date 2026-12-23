@@ -35,8 +35,8 @@ function _logtail(::Type{LogNormal}, upper, t, (μ, σ))
     return logerfc((upper ? invsqrt2 : -invsqrt2) * z) - logtwo
 end
 
-# The partial mean is the mean times a tail of a gamma of shape `k + 1`. As
-# `P(k, y) = P(k + 1, y) + y^k e^-y / Γ(k + 1)`, one incomplete gamma gives both.
+# The partial mean is the mean times a tail of a gamma of shape `k + 1`. One
+# incomplete gamma gives both, as `P(k, y) = P(k + 1, y) + y^k e^-y / Γ(k + 1)`.
 _setup(::Type{Gamma}, k, θ) = (k * θ, loggamma(k + 1))
 function _tails(::Type{Gamma}, sides, t, (k, θ), (mean, log_g))
     y = t / θ

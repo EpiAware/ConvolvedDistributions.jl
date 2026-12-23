@@ -7,8 +7,9 @@
 # ReverseDiff tape works the call out again on each replay. `f` holds no data.
 #
 # `_forward_rule(f, xs, args...)` is `f(x, args...)` at each `x` of `xs`, as one
-# call. A function can carry work from a point to the next: `_visit` returns a
-# value and what the next point starts from, and `_carry` gives the first.
+# call that carries work from a point to the next. Its `f` has a method of
+# `_visit`, which returns a value and what the next point starts from, and of
+# `_carry`, which gives what the first starts from.
 #
 # The rules for Enzyme, Mooncake and ReverseDiff are in their extensions.
 
@@ -21,9 +22,9 @@ _forward_rule(f::F, args::Vararg{Any, N}) where {F, N} = f(args...)
 @inline _forward_rule(
     f::F, args::Vararg{Union{AbstractFloat, Integer}, N}
 ) where {F, N} = _forward_call(f, promote(map(float, args)...)...)
-@noinline _forward_call(f::F, args::Vararg{T, N}) where {
+@noinline _forward_call(f::F, a::T, args::Vararg{T, N}) where {
     F, T <: AbstractFloat, N,
-} = f(args...)
+} = f(a, args...)
 
 _forward_rule(f::F, xs::AbstractVector, args::Vararg{Any, N}) where {F, N} =
     _each(f, _Points(xs), args...)
@@ -37,12 +38,8 @@ _forward_rule(
     f::F, xs::AbstractVector{<:Integer}, args::Vararg{AbstractFloat, N}
 ) where {F, N} = _forward_rule(f, float(xs), args...)
 @noinline _forward_batch(
-    f::F, xs::AbstractVector{<:AbstractFloat}, args::Vararg{T, N}
-) where {F, T <: AbstractFloat, N} = _each(f, _Points(xs), args...)
-
-_carry(f, x, args...) = nothing
-@inline _visit(f::F, ::Nothing, args::Vararg{Real, N}) where {F, N} =
-    f(args...), nothing
+    f::F, xs::AbstractVector{<:AbstractFloat}, a::T, args::Vararg{T, N}
+) where {F, T <: AbstractFloat, N} = _each(f, _Points(xs), a, args...)
 
 function _each(f::F, xs, args::Vararg{Real, N}) where {F, N}
     n = length(xs)
@@ -71,17 +68,18 @@ Base.eltype(p::_Points) = eltype(p.xs)
     i = firstindex(p.xs) + j - 1
     return Dual{_RuleTag}(p.xs[i], Partials(_direction(p.dxs, i)))
 end
-@inline _direction(dxs::Tuple{Vararg{Real}}, i) = dxs
-@inline _direction(dxs::Tuple{Vararg{AbstractVector}}, i) = map(d -> d[i], dxs)
+@inline _direction(dxs::Tuple{Real, Vararg{Real}}, i) = dxs
+@inline _direction(dxs::Tuple{AbstractVector, Vararg{AbstractVector}}, i) =
+    map(d -> d[i], dxs)
 
 # `args` as `Dual`s, with a derivative for each that `active` marks. The first
 # `ahead` places are left for the points of a batch.
 @generated function _seeded(
-        args::NTuple{N, T}, ::Val{active}, ::Val{ahead}
-    ) where {N, T, active, ahead}
+        args::Tuple{T, Vararg{T}}, ::Val{active}, ::Val{ahead}
+    ) where {T, active, ahead}
     M = count(active) + ahead
     place = ahead
-    seeded = map(1:N) do i
+    seeded = map(1:fieldcount(args)) do i
         active[i] || return :(args[$i])
         place += 1
         slopes = [:($(Int(j == place)) * one(T)) for j in 1:M]
@@ -94,8 +92,8 @@ _unit(::Type{T}, ::Val{M}) where {T, M} =
 
 # The value and the derivative in each marked argument.
 @inline function _value_and_slopes(
-        f::F, args::NTuple{N, T}, active::Val{A}
-    ) where {F, N, T, A}
+        f::F, args::Tuple{T, Vararg{T}}, active::Val{A}
+    ) where {F, T, A}
     return _split(f(_seeded(args, active, Val(0))...), Val(count(A)), T)
 end
 @inline _split(y::Dual{_RuleTag}, ::Val, ::Type) =
@@ -106,8 +104,8 @@ end
 # The value at each point as a `Dual`. If the points are differentiated, their
 # derivative comes first: a value depends on its own point alone.
 function _batch_duals(
-        f::F, xs, args::NTuple{N, T}, active::Val{A}, points::Val{P}
-    ) where {F, N, T, A, P}
+        f::F, xs, args::Tuple{T, Vararg{T}}, active::Val{A}, points::Val{P}
+    ) where {F, T, A, P}
     at = P ? _Points(xs, _unit(T, Val(count(A) + 1))) : _Points(xs)
     return _each(f, at, _seeded(args, active, Val(Int(P)))...)
 end

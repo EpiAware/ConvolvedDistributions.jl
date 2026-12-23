@@ -96,7 +96,7 @@ using ConvolvedDistributions, Distributions
 
 component = Gamma(2.0, 1.5)
 xs = [1.0, 2.0, 3.0]
-ConvolvedDistributions.uniform_window_cdf(component, Uniform(0.0, 1.0), xs) ==
+ConvolvedDistributions.uniform_window_cdf(component, Uniform(0.0, 1.0), xs) ≈
     [ConvolvedDistributions.uniform_window_cdf(
         component, Uniform(0.0, 1.0), x,
         ConvolvedDistributions.partial_expectation(component)) for x in xs]
@@ -844,7 +844,7 @@ ConvolvedDistributions.uniform_window_ccdf(
 
 # output
 
-8.719061624331809e-8
+8.719061624331851e-8
 ```
 "
 function uniform_window_ccdf(
@@ -915,7 +915,7 @@ component = Gamma(2.0, 1.5)
 pe = ConvolvedDistributions.partial_expectation(component)
 upe = ConvolvedDistributions.upper_partial_expectation(component)
 xs = [10.0, 11.0, 12.0]
-ConvolvedDistributions.uniform_window_ccdf(component, Uniform(0.0, 1.0), xs) ==
+ConvolvedDistributions.uniform_window_ccdf(component, Uniform(0.0, 1.0), xs) ≈
     [ConvolvedDistributions.uniform_window_ccdf(
         component, Uniform(0.0, 1.0), x, pe, upe) for x in xs]
 

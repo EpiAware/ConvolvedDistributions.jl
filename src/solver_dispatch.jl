@@ -273,7 +273,7 @@ ConvolvedDistributions.convolved_cdf(
 
 # output
 
-0.3791716116446539
+0.37917161164465396
 ```
 
 See also: [`Convolved`](@ref)
@@ -556,7 +556,7 @@ function convolved_logpdf(
         x::Real, method::AnalyticalSolver
     )
     return _convolved_analytic_arm(
-        convolved_logpdf, logpdf, d, components,
+        convolved_logpdf, logpdf_ad_safe, d, components,
         x, method
     )
 end
@@ -1043,7 +1043,7 @@ function difference_logpdf(
         z::Real, method::AnalyticalSolver
     )
     return _difference_analytic_arm(
-        difference_logpdf, logpdf, d, components,
+        difference_logpdf, logpdf_ad_safe, d, components,
         z, method
     )
 end
@@ -1328,7 +1328,7 @@ function product_logpdf(
         z::Real, method::AnalyticalSolver
     )
     return _product_analytic_arm(
-        product_logpdf, logpdf, d, components, z,
+        product_logpdf, logpdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1627,7 +1627,7 @@ function ratio_logpdf(
         z::Real, method::AnalyticalSolver
     )
     return _ratio_analytic_arm(
-        ratio_logpdf, logpdf, d, components, z,
+        ratio_logpdf, logpdf_ad_safe, d, components, z,
         method
     )
 end

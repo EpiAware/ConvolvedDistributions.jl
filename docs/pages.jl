@@ -50,7 +50,7 @@ pages = [
             "Enzyme" => "extensions/enzyme.md",
             "Integrals" => "extensions/integrals.md",
             "Optimization + OptimizationOptimJL" => "extensions/optimization.md",
-            "ReverseDiff" => "extensions/reversediff.md",
+            "ReverseDiff" => "extensions/reverse-diff.md",
         ],
     ],
     "Benchmarks" => [

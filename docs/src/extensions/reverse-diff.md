@@ -1,4 +1,4 @@
-# [ReverseDiff extension](@id extension-reversediff)
+# [ReverseDiff extension](@id extension-reverse-diff)
 
 `ConvolvedDistributionsReverseDiffExt` is loaded automatically when ReverseDiff is available alongside ConvolvedDistributions.
 
