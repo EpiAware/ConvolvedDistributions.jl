@@ -21,7 +21,8 @@ that comes from the most infectious cases.
 [`top_fraction`](@ref) is the inverse.
 
 # Arguments
-- `law`: a distribution of non-negative counts with a `mean` and a `pdf`.
+- `law`: a distribution of non-negative counts with a `mean`, a `pdf`, a
+  `minimum`, a `maximum` and an integer `eltype`.
 
 # Keyword arguments
 - `top`: the fraction of units, above 0 and at most 1.
@@ -70,7 +71,8 @@ For the number of people each case infects, this is the fraction of cases behind
 a given share of transmission.
 
 # Arguments
-- `law`: a distribution of non-negative counts with a `mean` and a `pdf`.
+- `law`: a distribution of non-negative counts with a `mean`, a `pdf`, a
+  `minimum`, a `maximum` and an integer `eltype`.
 
 # Keyword arguments
 - `share`: the share of the total, above 0 and at most 1.

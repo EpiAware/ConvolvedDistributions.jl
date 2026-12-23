@@ -190,33 +190,19 @@ get_dist(d::Product) = [d.x, d.y]
 get_dist(d::Ratio) = [d.x, d.y]
 get_dist(d::Compound) = [d.count, d.summand]
 
-# `primal_distribution` of a combination rebuilds it from the primal law of
-# each component, keeping the solver method: the generic fallback in
-# EpiAwareADTools reads `params`, which a combination does not have. Wrapper
-# packages (thinning, modification, tilting) call it on a combination base.
-function EpiAwareADTools.primal_distribution(d::Convolved)
-    return Convolved(map(primal_distribution, d.components), d.method)
+# A combination is rebuilt from its components, keeping the solver method. The
+# generic method in EpiAwareADTools reads `params`, which a combination does not
+# have. `primal_distribution` and `forward_differentiated` both go through this.
+function EpiAwareADTools.map_params(g::G, d::Convolved) where {G}
+    return Convolved(map(c -> map_params(g, c), d.components), d.method)
 end
-function EpiAwareADTools.primal_distribution(d::Difference)
-    return Difference(
-        primal_distribution(d.x), primal_distribution(d.y); method = d.method
+for (D, x, y) in (
+        (:Difference, :x, :y), (:Product, :x, :y), (:Ratio, :x, :y),
+        (:Compound, :count, :summand),
     )
-end
-function EpiAwareADTools.primal_distribution(d::Product)
-    return Product(
-        primal_distribution(d.x), primal_distribution(d.y); method = d.method
-    )
-end
-function EpiAwareADTools.primal_distribution(d::Ratio)
-    return Ratio(
-        primal_distribution(d.x), primal_distribution(d.y); method = d.method
-    )
-end
-function EpiAwareADTools.primal_distribution(d::Compound)
-    return Compound(
-        primal_distribution(d.count), primal_distribution(d.summand);
-        method = d.method
-    )
+    @eval function EpiAwareADTools.map_params(g::G, d::$D) where {G}
+        return $D(map_params(g, d.$x), map_params(g, d.$y); method = d.method)
+    end
 end
 
 # A compound sum occurs when each of its `N` summands does, and `N = 0` counts

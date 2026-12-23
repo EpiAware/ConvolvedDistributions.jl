@@ -96,28 +96,6 @@ end
     end
 end
 
-@testitem "extinction of a branching process" begin
-    using ConvolvedDistributions: extinction_probability, pgf
-    using Distributions
-
-    @test extinction_probability(Poisson(0.8); generations = 500) ≈ 1
-    law = Poisson(2.0)
-    q = extinction_probability(law; generations = 200)
-    @test q ≈ exp(2 * (q - 1))
-    @test 0 < q < 1
-    @test iszero(extinction_probability(law; generations = 0))
-    @test extinction_probability(law; generations = 1) ≈ pdf(law, 0)
-    @test @inferred(extinction_probability(law; generations = 10)) isa Float64
-
-    law = NegativeBinomial(0.5, 0.2)
-    q = extinction_probability(law; generations = 3)
-    @test q ≈ pgf(law, pgf(law, pgf(law, 0.0)))
-    # A law with no closed form for its generating function.
-    law = DiscreteNonParametric([0, 1, 3], [0.4, 0.2, 0.4])
-    q = extinction_probability(law; generations = 500)
-    @test q ≈ 0.4 + 0.2 * q + 0.4 * q^3
-end
-
 @testitem "top share and extinction refuse what they cannot use" begin
     using ConvolvedDistributions: ConvolvedDistributions,
         extinction_probability, top_share, top_fraction

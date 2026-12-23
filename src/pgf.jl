@@ -305,7 +305,8 @@ As `generations` grows this tends to the probability that the process ever
 dies out, which is 1 where the mean of `law` is below 1.
 
 # Arguments
-- `law`: a distribution of non-negative counts with a [`pgf`](@ref).
+- `law`: a distribution of non-negative counts with a [`pgf`](@ref), a
+  `minimum` and an integer `eltype`.
 
 # Keyword arguments
 - `generations`: the number of generations, 0 or more.
@@ -328,9 +329,8 @@ function extinction_probability(law; generations::Integer)
     generations >= 0 || throw(
         ArgumentError("`generations` must be 0 or more, got $generations")
     )
-    q = float(pgf(law, 0.0))
-    generations == 0 && return zero(q)
-    for _ in 2:generations
+    q = zero(float(pgf(law, 0.0)))
+    for _ in 1:generations
         q = pgf(law, q)
     end
     return q

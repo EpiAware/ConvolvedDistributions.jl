@@ -68,7 +68,7 @@ Distributions.var(d::_DuckExponential) = 1 / d.rate^2
 Base.eltype(::Type{<:_DuckExponential}) = Float64
 
 # A mixing law that is not a `Distribution` and has no `quantile`: it gives
-# `mixed` the methods it calls and a `primal_distribution`, which is what a
+# `mixed` the methods it calls and a `map_params`, which is what a
 # duck-typed law needs under AD.
 struct _DuckLaw{D}
     law::D
@@ -79,8 +79,8 @@ Distributions.minimum(d::_DuckLaw) = Distributions.minimum(d.law)
 Distributions.maximum(d::_DuckLaw) = Distributions.maximum(d.law)
 Distributions.mean(d::_DuckLaw) = mean(d.law)
 Distributions.var(d::_DuckLaw) = var(d.law)
-function EpiAwareADTools.primal_distribution(d::_DuckLaw)
-    return _DuckLaw(EpiAwareADTools.primal_distribution(d.law))
+function EpiAwareADTools.map_params(g::G, d::_DuckLaw) where {G}
+    return _DuckLaw(EpiAwareADTools.map_params(g, d.law))
 end
 
 # An `Exponential` delay that starts at `open` and can no longer happen after
@@ -1554,9 +1554,6 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.0], (Constant(obs),)
     )
 
-    # pgf primitive: the closed-form Poisson pgf differentiated
-    # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
-    # The `obs` context is unused but keeps the scenario shape uniform.
     # In log mean and log dispersion of the law of offspring.
     offspring(θ) = NegativeBinomial(exp(θ[2]), 1 / (1 + exp(θ[1] - θ[2])))
     _push!(
@@ -1574,6 +1571,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         log.([2.5, 0.16]), (Constant([0.2, 0.7]),)
     )
+    # pgf primitive: the closed-form Poisson pgf differentiated
+    # w.r.t. its rate parameter, exp(λ(s-1)), gradient (s-1)exp(λ(s-1)).
+    # The `obs` context is unused but keeps the scenario shape uniform.
     _push!(
         "pgf Poisson closed form wrt rate",
         (θ, _obs) -> pgf(Poisson(θ[1]), 0.6),
