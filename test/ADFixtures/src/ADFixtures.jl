@@ -578,6 +578,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.0, 3.0, -0.3], (Constant(cdf_obs),)
     )
+    # The first two points are inside the first window.
+    for (name, make, θ0) in (
+            ("Exponential", θ -> Exponential(θ[1]), [1.5, 1.0]),
+            ("LogLogistic", θ -> LogLogistic(θ[1], θ[2]), [2.0, 3.0, 1.0]),
+        )
+        _push!(
+            "Convolved $name+Uniform first window logpdf",
+            (θ, xs) -> sum(
+                logpdf(
+                    convolved(make(θ), Uniform(0.0, θ[end])), xs
+                )
+            ),
+            θ0, (Constant([0.3, 0.8, 1.7]),)
+        )
+    end
     # The second point is the end of the window exactly.
     _push!(
         "Convolved tilted_window_ccdf quadrature window end",

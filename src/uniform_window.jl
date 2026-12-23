@@ -1363,31 +1363,41 @@ function convolved_logccdf(
     return convolved_logccdf(d, reverse(components), x, m)
 end
 
-# f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. Computed
-# from `ccdf` in the upper tail so the subtraction does not cancel. Once
-# the linear-space difference itself is at the noise floor, rescue it
-# with the same `logsubexp` construction `convolved_logpdf` uses. Some
-# families' AD-safe `logcdf`/`logccdf` themselves saturate this deep in
-# a tail (traded away for shape differentiability); when that leaves
-# the rescue at zero too, fall back to a two-point average of the raw
-# density, which stays accurate there since nothing cancels or
-# saturates in a direct `pdf` evaluation.
+# The mass of `d` on `[lo, hi]` and its log, from whichever tail keeps its
+# digits. An end at or past the support has none beyond it, and is not
+# evaluated: the derivative of a CDF there can be `NaN`.
+function _segment_mass(d, lo, hi)
+    below = primal(lo) <= primal(minimum(d))
+    F = cdf_ad_safe(d, hi)
+    below && return F
+    primal(F) > 0.5 || return F - cdf_ad_safe(d, lo)
+    S = ccdf_ad_safe(d, lo)
+    return primal(hi) >= primal(maximum(d)) ? S : S - ccdf_ad_safe(d, hi)
+end
+function _log_mass(d, lo, hi)
+    below = primal(lo) <= primal(minimum(d))
+    l = logcdf_ad_safe(d, hi)
+    below && return l
+    if primal(l) > -log(2)
+        s = logccdf_ad_safe(d, lo)
+        primal(hi) >= primal(maximum(d)) && return s
+        return s + log1mexp(logccdf_ad_safe(d, hi) - s)
+    end
+    return l + log1mexp(logcdf_ad_safe(d, lo) - l)
+end
+
+# f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. A mass at the noise
+# floor is found on the log scale instead. Some families' AD-safe log
+# probabilities are `-Inf` that deep in a tail (traded away for shape
+# differentiability), and a two-point average of the density is used there,
+# where nothing cancels.
 function _uniform_window_pdf(component, window::Uniform, x::Real)
     a, b = minimum(window), maximum(window)
     w = b - a
     hi, lo = x - a, x - b
-    F_hi = cdf_ad_safe(component, hi)
-    mass = F_hi > oftype(F_hi, 0.5) ?
-        ccdf_ad_safe(component, lo) - ccdf_ad_safe(component, hi) :
-        F_hi - cdf_ad_safe(component, lo)
+    mass = _segment_mass(component, lo, hi)
     if lo > minimum(component) && mass < sqrt(eps(typeof(mass)))
-        lg = F_hi > oftype(F_hi, 0.5) ?
-            logsubexp(
-                logccdf_ad_safe(component, lo), logccdf_ad_safe(component, hi)
-            ) :
-            logsubexp(
-                logcdf_ad_safe(component, hi), logcdf_ad_safe(component, lo)
-            )
+        lg = _log_mass(component, lo, hi)
         isfinite(lg) && return exp(lg) / w
         m = x - (a + b) / 2
         δ = w / (2 * sqrt(oftype(w, 3)))
@@ -1453,24 +1463,15 @@ function convolved_pdf(
     return map(xi -> _uniform_window_pdf(component, window, xi), x)
 end
 
-# Tail-stable log form: `logsubexp` on the same two branches the density
-# above uses, rather than `log` of the (possibly cancelled) linear-space
-# density. A component's `logccdf_ad_safe` can itself saturate to `-Inf`
-# deep in a right tail (its Gamma method trades tail precision for shape
-# differentiability), which would misreport a tiny-but-nonzero density
-# as exactly zero; recover that case from the already-guarded linear
-# density instead.
+# Where the log mass is `-Inf` deep in a tail the density itself has the
+# fallback.
 function _uniform_window_logpdf(component, window::Uniform, x::Real)
     a, b = minimum(window), maximum(window)
     hi, lo = x - a, x - b
-    l_hi = logcdf_ad_safe(component, hi)
-    l_hi == -Inf && return oftype(float(l_hi), -Inf)
-    lg = l_hi > log(oftype(l_hi, 0.5)) ?
-        logsubexp(
-            logccdf_ad_safe(component, hi), logccdf_ad_safe(component, lo)
-        ) :
-        logsubexp(logcdf_ad_safe(component, lo), l_hi)
-    result = lg - log(b - a)
+    S = _quad_eltype(component, float(hi))
+    minimum(component) < hi && lo < maximum(component) ||
+        return convert(S, isnan(x) ? NaN : -Inf)
+    result = _log_mass(component, lo, hi) - log(b - a)
     isfinite(result) && return result
     p = _uniform_window_pdf(component, window, x)
     return p <= 0 ? oftype(float(p), -Inf) : log(p)
