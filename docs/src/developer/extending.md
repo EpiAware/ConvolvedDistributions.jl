@@ -70,10 +70,9 @@ The function `Base.eltype` promotes the component element types, and without it 
 Optional, but worth copying for any member whose numeric path dominates.
 
 **Quantiles stay in core.**
-There is no closed-form inverse CDF for a generic continuous combination, so `quantile` brackets its `cdf` in `src/quantile.jl`, with no solver package.
+There is no closed-form inverse CDF for a generic combination, so `quantile` inverts the `cdf` with `cdf_bracket_quantile`, in `src/quantile.jl`.
 A new member gets this once its `cdf` is correct.
-A `Discrete`-typed member's `quantile` is the exact lattice scan (`_lattice_quantile` in `src/lattice.jl`); `Compound` follows both patterns, one per value support.
-The Optimization extension only adds a Nelder-Mead fallback for lattice folds the scan cannot reach.
+A `Discrete`-typed member's quantile is an integer.
 
 ## A worked sketch
 
@@ -257,7 +256,7 @@ The second verifies each leaf you pass it, before the first density computation 
 
 ## Shared vocabulary
 
-This package owns four small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
+This package owns five small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
 They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
 
 - `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped.
@@ -273,6 +272,9 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
   The window code therefore asks a defective component for the level `u * p`, the quantile of the law conditional on occurrence at `u`.
 - `observed_distribution(d)` is the distribution of the quantity observed of `d`, which is `d` itself unless the type says otherwise.
   Add a method for a type that holds several delays and is observed as their total.
+- `has_weight(d)` is whether `logpdf(d, x)` carries a weight that the other methods of `d` leave out.
+  The fallback asks what `d` wraps, so only the weighted type itself needs a method.
+  A combination refuses a part with a weight.
 
 The built-in members follow these rules.
 The function `get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components.
@@ -304,7 +306,7 @@ ConvolvedDistributions.occurrence_probability(d::Shifted) =
 - [ ] The full log family (`logcdf`, `ccdf`, `logccdf`), with the survival computed directly rather than as `1 - cdf`
 - [ ] Include the new file after `src/Convolved.jl`, which owns the shared window helpers (`_window_quantile`, `_CONVOLVED_TAIL`, `_min2`/`_max2`)
 - [ ] Exact analytic moments where the operation admits them
-- [ ] A correct `cdf`, which `quantile` inverts, and a lattice `quantile` for a `Discrete`-typed member
+- [ ] A correct `cdf`, which `quantile` inverts
 - [ ] Docstrings in the house style (`@doc` blocks, `# Examples`, `# See also`)
 - [ ] Export the verb; mark the type `public` in `src/public.jl`
 - [ ] Tests under `test/distributions/`, `test_convolved_interface` coverage in `test/package/interface.jl` (plus `test_discrete_pmf` coverage there if the member can be `Discrete`-typed), membership in `src/TestUtils.jl`, and ADFixtures gradient scenarios (numeric path w.r.t. each component, moments)

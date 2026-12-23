@@ -80,3 +80,23 @@ end
         @test part(x, t) ≈ value rtol = 1.0e-10
     end
 end
+
+@testitem "A family given as a function is right at any count" begin
+    using Distributions
+
+    laws = (
+        LogNormal(8.0, 0.1), LogNormal(15.0, 0.1), LogNormal(23.0, 0.1),
+        LogNormal(15.0, 1.5), Gamma(2.5, 1.0e6), Uniform(0.0, 1.0e7),
+    )
+    for law in laws, p in (0.001, 0.3, 0.9, 0.9999)
+        k = round(Int, quantile(law, p))
+        for (family, scale) in ((p -> Poisson(p), 1), (p -> Poisson(2p), 2))
+            other = mixed(family, law)
+            exact = mixed(Poisson, scale * law)
+            # The log mass of a `Poisson` is a difference of terms this large.
+            rtol = 1.0e-9 + 100 * eps() * k * log(k)
+            @test pdf(other, scale * k) ≈ pdf(exact, scale * k) rtol = rtol
+            @test cdf(other, scale * k) ≈ cdf(exact, scale * k) rtol = 1.0e-7
+        end
+    end
+end

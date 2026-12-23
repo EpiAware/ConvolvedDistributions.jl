@@ -470,8 +470,6 @@ end
 end
 
 @testitem "Compound discrete quantile is exact" begin
-    # No `using Optimization, OptimizationOptimJL`: the exact lattice
-    # route needs neither.
     using Distributions
 
     for d in (
@@ -500,14 +498,13 @@ end
 end
 
 @testitem "Compound continuous quantile inverts cdf" begin
-    using ConvolvedDistributions: quantile_initial_guess
-    using Distributions, Optimization, OptimizationOptimJL
+    using Distributions
 
     d = compound(Poisson(3.0), Gamma(2.0, 1.0))
     p0 = pdf(Poisson(3.0), 0)
     for p in (0.1, 0.25, 0.5, 0.75, 0.9)
         q = quantile(d, p)
-        @test cdf(d, q) ≈ p atol = 1.0e-3
+        @test cdf(d, q) ≈ p atol = 1.0e-9
     end
     @test quantile(d, 0.0) == 0.0
     @test quantile(d, 1.0) == Inf
@@ -516,19 +513,10 @@ end
     @test quantile(d, p0 / 2) == 0.0
     @test quantile(d, p0) == 0.0
 
-    # The Normal-approximation guess, clamped onto the support.
-    for p in (0.01, 0.5, 0.9)
-        expected = max(mean(d) + std(d) * quantile(Normal(), p), 0.0)
-        @test quantile_initial_guess(d, p) == [expected]
-    end
-    dd = compound(Poisson(3.0), Poisson(2.0))
-    @test quantile_initial_guess(dd, 0.5) == [round(mean(dd))]
-    @test_throws ArgumentError quantile_initial_guess(d, 1.5)
-
     # rand on a truncated Compound routes through the base quantile.
     td = truncated(d, 1.0, 8.0)
     q = quantile(td, 0.5)
-    @test cdf(td, q) ≈ 0.5 atol = 1.0e-3
+    @test cdf(td, q) ≈ 0.5 atol = 1.0e-9
     @test rand(td) isa Real
 end
 

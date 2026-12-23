@@ -107,6 +107,40 @@ function get_dist_recursive(d)
 end
 
 @doc raw"""
+    has_weight(d)
+
+Whether the `logpdf` of `d` carries a weight that its other methods leave out.
+
+The weight belongs to an observation of `d` and not to its law, so it has no
+meaning inside a sum, difference, product, ratio or compound, and these refuse a
+part that has one.
+The fallback asks the distribution that `d` wraps, through [`get_dist`](@ref),
+and is `false` when nothing is wrapped.
+A package with a weighted type adds a method that returns `true`.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.has_weight(truncated(Gamma(2.0, 1.5); upper = 4.0))
+
+# output
+
+false
+```
+"""
+function has_weight(d)
+    inner = get_dist(d)
+    inner === d && return false
+    return inner isa AbstractVector ? any(has_weight, inner) : has_weight(inner)
+end
+# The parts of a combination were checked when it was built.
+has_weight(::AbstractConvolvedDistribution) = false
+
+@doc raw"""
     observed_distribution(d)
 
 The univariate distribution of the quantity observed of `d`.

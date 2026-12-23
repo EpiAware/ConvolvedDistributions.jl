@@ -28,7 +28,7 @@ using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
-    truncated
+    quantile, truncated
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -425,6 +425,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [2.0, 0.3], (Constant([0.0, 0.5, 3.0]),)
     )
+    # Points one window width apart share a CDF, with the window fitted too.
+    _push!(
+        "Convolved Gamma+Uniform batched cdf wrt delay and window",
+        (θ, xs) -> begin
+            window = Uniform(θ[3], θ[3] + θ[4])
+            sum(abs2, cdf(convolved(Gamma(θ[1], θ[2]), window), xs))
+        end,
+        [2.0, 1.3, 0.0, 1.0], (Constant([0.4, 1.0, 2.0, 3.0, 5.0]),)
+    )
     # Batched cdf through the same closed form (scalar and batched paths
     # are separate `cdf` methods -- see src/Convolved.jl -- so both need
     # a differentiated check).
@@ -785,6 +794,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0], (Constant(obs_discrete),)
     )
     _push!(
+        "Convolved truncated Poisson+NegativeBinomial lattice",
+        (θ, ks) -> sum(ks) do k
+            d = convolved(
+                truncated(Poisson(2.0); lower = 1),
+                NegativeBinomial(θ[1], θ[2])
+            )
+            logpdf(d, k + 1) + cdf(d, k + 1)
+        end,
+        [2.0, 0.4], (Constant(obs_discrete),)
+    )
+    _push!(
         "Product Poisson*Poisson lattice",
         (θ, ks) -> sum(
             k -> logpdf(product(Poisson(θ[1]), Poisson(θ[2])), k), ks
@@ -1006,6 +1026,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             logccdf(convolved(atoms, Weibull(θ[2], θ[3])), z)
         end,
         [0.4, 1.5, 2.0], (Constant([3.0, 40.0]),)
+    )
+    # A quantile found by a search, which has the derivative of its inverse.
+    _push!(
+        "Convolved Gamma+LogNormal numeric quantile",
+        (θ, ps) -> sum(ps) do p
+            quantile(convolved(Gamma(θ[1], θ[2]), LogNormal(θ[3], 0.5)), p)
+        end,
+        [2.0, 1.0, 0.5], (Constant([0.1, 0.5, 0.95]),)
+    )
+    _push!(
+        "Point masses+Weibull numeric quantile",
+        (θ, ps) -> sum(ps) do p
+            atoms = DiscreteNonParametric([0.5, 1.5], [θ[1], 1 - θ[1]])
+            quantile(convolved(atoms, Weibull(θ[2], θ[3])), p)
+        end,
+        [0.4, 1.5, 2.0], (Constant([0.1, 0.5, 0.95]),)
     )
     # The thinning closed form: the gradient flows through `Poisson(λ q)`.
     _push!(
