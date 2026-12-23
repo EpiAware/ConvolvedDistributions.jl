@@ -610,10 +610,12 @@ function _pair_integral(
         # `r` is zero whatever `t` is.
         t1, t2 = _within_support(R, zero(z)) ? (T(-Inf), T(Inf)) : (b, b)
     end
-    lo, hi = _max2(a, t1), _min2(b, t2)
+    # Where the two coincide the end of `C` is taken, as no part of the branch
+    # is then past the support of `R`, and the derivative is that of the end.
+    lo, hi = _max2(t1, a), _min2(t2, b)
     # Where `R` is past its support the kernel is constant, so that part of the
     # branch contributes its mass.
-    result = zero(T)
+    result = zero(_pair_float(C, R, T))
     k_low, k_high = _saturated(q, R, !up), _saturated(q, R, up)
     if primal(t1) > primal(a) && !iszero(k_low)
         result += k_low * _mass_between(C, 1, a, _min2(b, t1))
@@ -693,11 +695,16 @@ _is_peak(powers, at, i) = isfinite(powers[i]) &&
 _replace((a, b)::NTuple{2, T}, i, x) where {T} =
     i == 1 ? (T(x), b) : (a, T(x))
 
+# The type of an integral over `C` and `R` with ends of type `T`, so that a sum
+# of its parts starts as what it becomes.
+_pair_float(C, R, ::Type{T}) where {T} =
+    promote_type(T, safe_partype(C), safe_partype(R))
+
 # The integral over the window `[lo, hi]`, with rough ends only at `ends`.
 function _window_integral(
         q, op, quad::F, C, R, z, lo::T, hi::T, ends, points::_PairPoints{P}
     ) where {F, T, P}
-    result = zero(T)
+    result = zero(_pair_float(C, R, T))
     mesh = _pair_mesh(
         op, P(primal(z)), P(primal(lo)), P(primal(hi)), points.c, points.r,
         map(P ∘ primal, ends.c), map(P ∘ primal, ends.r),
@@ -855,7 +862,7 @@ function _law_integral(q::_Quantity, d::Ratio, z, points)
     op, C, R = _pair(d)
     quad = _panel_rule(d.method.solver)
     lo, hi = minimum(C), maximum(C)
-    result = zero(_quad_float(typeof(z)))
+    result = zero(_pair_float(C, R, _quad_float(typeof(z))))
     if hi > 0
         result += _pair_integral(
             q, op, quad, C, R, z, _max2(lo, zero(lo)), hi, points
@@ -888,30 +895,30 @@ function _complemented(q, allowed::Bool, d, z, points)
 end
 
 function _numeric_pdf(d, z::Real, points = _law_points(d, typeof(z)))
-    T = _quad_float(typeof(z))
-    isnan(z) && return _narrow(_quad_eltype(d, z), T(NaN))
-    minimum(d) < z < maximum(d) || return _narrow(_quad_eltype(d, z), zero(T))
+    S = _quad_eltype(d, z)
+    isnan(z) && return convert(S, NaN)
+    minimum(d) < z < maximum(d) || return zero(S)
     f = _law_integral(_Density(), d, z, points)
-    return _narrow(_quad_eltype(d, z), max(f, zero(f)))
+    return _narrow(S, max(f, zero(f)))
 end
 
 function _numeric_cdf(d, z::Real, points = _law_points(d, typeof(z)))
-    T, S = _quad_float(typeof(z)), _quad_eltype(d, z)
-    isnan(z) && return _narrow(S, T(NaN))
-    z <= minimum(d) && return _narrow(S, zero(T))
-    z >= maximum(d) && return _narrow(S, _occ_as(T, occurrence_probability(d)))
+    S = _quad_eltype(d, z)
+    isnan(z) && return convert(S, NaN)
+    z <= minimum(d) && return zero(S)
+    z >= maximum(d) && return _occ_as(S, occurrence_probability(d))
     p = _complemented(_Below(), _survives(d), d, z, points)
-    return _narrow(_quad_eltype(d, z), clamp(p, zero(p), one(p)))
+    return _narrow(S, clamp(p, zero(p), one(p)))
 end
 
 function _numeric_ccdf(d, z::Real)
-    T = _quad_float(typeof(z))
-    isnan(z) && return _narrow(_quad_eltype(d, z), T(NaN))
-    z <= minimum(d) && return _narrow(_quad_eltype(d, z), one(T))
-    z >= maximum(d) && return _narrow(_quad_eltype(d, z), zero(T))
+    S = _quad_eltype(d, z)
+    isnan(z) && return convert(S, NaN)
+    z <= minimum(d) && return one(S)
+    z >= maximum(d) && return zero(S)
     points = _law_points(d, typeof(z))
     p = _complemented(_Above(), true, d, z, points)
-    return _narrow(_quad_eltype(d, z), clamp(p, zero(p), one(p)))
+    return _narrow(S, clamp(p, zero(p), one(p)))
 end
 
 # Whether the survival of `d` can be found directly: by a mixed fold

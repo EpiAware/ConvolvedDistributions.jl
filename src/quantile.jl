@@ -249,37 +249,36 @@ const _QUANTILE_UPPER = 0.9
 
 # The quantile of a law with no closed form. A law on the integer lattice has an
 # integer quantile, which carries no derivative.
+#
+# From `cdf(d, q) = p` the derivative is `(dp - dF) / f`, with `f` the density
+# at `q` and `dF` the change of the `cdf` there. The step that carries it is
+# zero in value. At an end of the support the quantile is that end.
 function _numeric_quantile(d, p::Real)
-    q = _quantile_search(d, p)
+    q, density = _quantile_search(d, p)
     _component_support(typeof(d)) === Discrete && return q
-    return _with_quantile_derivative(d, p, q)
+    iszero(density) && return float(q)
+    miss = p - cdf(d, q)
+    return q + (miss - primal(miss)) / density
 end
 
-# The search runs on primal values and carries no derivative.
+# The quantile and the density there, on primal values and with no derivative.
+# The density is zero for a count and at an end of the support. Where it is zero
+# inside the support the derivative has no bound, so it is held just above.
 @noinline function _quantile_search(d, p::Real)
     level = Float64(primal(p))
-    dp = primal_distribution(d)
+    dp = _primal_law(d)
     lattice = _component_support(typeof(d)) === Discrete
     search(tail) = cdf_bracket_quantile(
         dp, level; start = _quantile_start(dp, level), tail
     )
-    lattice || return search(level > _QUANTILE_UPPER ? :upper : :lower)
-    q = search(:lower)
-    isfinite(q) || (q = search(:upper))
-    return isfinite(q) ? Int(q) : q
-end
-
-# `q` with the derivative of the quantile. From `cdf(d, q) = p` that is
-# `(dp - dF) / f`, with `f` the density at `q` and `dF` the change of the `cdf`
-# there. The step is zero in value. At an end of the support the quantile is
-# that end. Where the density is zero the derivative has no bound, and it comes
-# out very large rather than zero.
-function _with_quantile_derivative(d, p, q)
-    dp = primal_distribution(d)
-    minimum(dp) < q < maximum(dp) || return float(q)
-    miss = p - cdf(d, q)
-    slope = max(Float64(pdf(dp, q)), floatmin(Float64))
-    return q + (miss - primal(miss)) / slope
+    if lattice
+        q = search(:lower)
+        isfinite(q) || (q = search(:upper))
+        return (isfinite(q) ? Int(q) : q), 0.0
+    end
+    q = search(level > _QUANTILE_UPPER ? :upper : :lower)
+    minimum(dp) < q < maximum(dp) || return q, 0.0
+    return q, max(Float64(primal(pdf(dp, q))), floatmin(Float64))
 end
 
 # Where to search from: the components' own quantiles combined.
@@ -292,6 +291,7 @@ function _quantile_start(d::Ratio, p)
     signed = minimum(d.x) < 0 || minimum(d.y) < 0
     return signed ? nothing : _window_quantile(d, p)
 end
+_quantile_start(d::Mixed, p) = _window_quantile(_representative(d), p)
 function _quantile_start(d::Compound, p)
     return _window_quantile(d.count, p) * _window_quantile(d.summand, 0.5)
 end
