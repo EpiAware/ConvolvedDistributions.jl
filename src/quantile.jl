@@ -250,9 +250,9 @@ const _QUANTILE_UPPER = 0.9
 # The quantile of a law with no closed form. A law on the integer lattice has an
 # integer quantile, which carries no derivative.
 #
-# From `cdf(d, q) = p` the derivative is `(dp - dF) / f`, with `f` the density at
-# `q` and `dF` the change of the `cdf` there. The step that carries it is zero in
-# value. At an end of the support the quantile is that end.
+# From `cdf(d, q) = p` the derivative is `(dp - dF) / f`, with `f` the density
+# at `q` and `dF` the change of the `cdf` there. The step that carries it is
+# zero in value. At an end of the support the quantile is that end.
 function _numeric_quantile(d, p::Real)
     q, density = _quantile_search(d, p)
     _component_support(typeof(d)) === Discrete && return q
