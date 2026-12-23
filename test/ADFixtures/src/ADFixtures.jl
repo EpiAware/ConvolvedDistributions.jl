@@ -67,8 +67,8 @@ Distributions.var(d::_DuckExponential) = 1 / d.rate^2
 Base.eltype(::Type{<:_DuckExponential}) = Float64
 
 # A mixing law that is not a `Distribution` and has no `quantile`: it gives
-# `mixed` the methods it calls and a `primal_distribution`, which is what a
-# duck-typed law needs under AD.
+# `mixed` the methods it calls and a `map_params`, which is what a duck-typed
+# law needs under AD.
 struct _DuckLaw{D}
     law::D
 end
@@ -78,8 +78,8 @@ Distributions.minimum(d::_DuckLaw) = Distributions.minimum(d.law)
 Distributions.maximum(d::_DuckLaw) = Distributions.maximum(d.law)
 Distributions.mean(d::_DuckLaw) = mean(d.law)
 Distributions.var(d::_DuckLaw) = var(d.law)
-function EpiAwareADTools.primal_distribution(d::_DuckLaw)
-    return _DuckLaw(EpiAwareADTools.primal_distribution(d.law))
+function EpiAwareADTools.map_params(g::G, d::_DuckLaw) where {G}
+    return _DuckLaw(EpiAwareADTools.map_params(g, d.law))
 end
 
 # An `Exponential` delay that starts at `open` and can no longer happen after
