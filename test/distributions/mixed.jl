@@ -103,10 +103,10 @@ end
     # Points with a mass exactly there, and points between them.
     for z in (-1.5, -0.5, -0.2, 0.5, 0.7, 1.5, 4.5)
         below = sum(p for (k, a, p) in joint if k - a <= z; init = 0.0)
-        @test cdf(difference(D, A), z) ≈ below atol = 1.0e-7
-        @test ccdf(difference(D, A), z) ≈ 1 - below atol = 1.0e-7
+        @test cdf(difference(D, A), z) ≈ below atol = 1.0e-14
+        @test ccdf(difference(D, A), z) ≈ 1 - below atol = 1.0e-14
         reflected = sum(p for (k, a, p) in joint if a - k <= z; init = 0.0)
-        @test cdf(difference(A, D), z) ≈ reflected atol = 1.0e-7
+        @test cdf(difference(A, D), z) ≈ reflected atol = 1.0e-14
     end
 end
 
@@ -158,6 +158,98 @@ end
         emp = count(<=(z), samp) / N
         @test isapprox(cdf(d, z), emp; atol = 1.0e-2)
     end
+end
+
+@testitem "Mixed folds are accurate far into both tails" setup = [MixedCases] begin
+    # The references are plain sums over far more lattice points than count.
+    lattice = (
+        (Poisson(3.0), 0:200), (Poisson(0.2), 0:120),
+        (NegativeBinomial(2.0, 0.3), 0:1500), (Geometric(0.2), 0:2000),
+        (Binomial(12, 0.4), 0:12),
+    )
+    others = (
+        LogNormal(0.5, 0.6), Normal(1.0, 2.0), Weibull(0.7, 1.2),
+        Exponential(2.0), Uniform(-1.0, 2.5),
+    )
+    function agrees(value, terms)
+        reference = sum(terms)
+        reference < 1.0e-14 && return value < 1.0e-13
+        return isapprox(value, reference; rtol = 1.0e-9)
+    end
+    points = (-30.4, -8.2, 0.6, 5.1, 24.9, 48.3)
+    for (D, ks) in lattice, C in others, z in points
+        for d in (convolved(D, C), convolved(C, D))
+            @test agrees(pdf(d, z), pdf(D, k) * pdf(C, z - k) for k in ks)
+            @test agrees(cdf(d, z), pdf(D, k) * cdf(C, z - k) for k in ks)
+            @test agrees(ccdf(d, z), pdf(D, k) * ccdf(C, z - k) for k in ks)
+        end
+        d = difference(D, C)
+        @test agrees(pdf(d, z), pdf(D, k) * pdf(C, k - z) for k in ks)
+        @test agrees(cdf(d, z), pdf(D, k) * ccdf(C, k - z) for k in ks)
+        @test agrees(ccdf(d, z), pdf(D, k) * cdf(C, k - z) for k in ks)
+        d = difference(C, D)
+        @test agrees(pdf(d, z), pdf(D, k) * pdf(C, z + k) for k in ks)
+        @test agrees(cdf(d, z), pdf(D, k) * cdf(C, z + k) for k in ks)
+        @test agrees(ccdf(d, z), pdf(D, k) * ccdf(C, z + k) for k in ks)
+    end
+
+    # A count plus point masses, counted in tenths.
+    masses = zip([1, 3, 17], [0.3, 0.3, 0.4])
+    D = Poisson(3.0)
+    d = convolved(D, DiscreteNonParametric([0.1, 0.3, 1.7], [0.3, 0.3, 0.4]))
+    for k in (15, 18, 22)
+        z = (10k + 1) / 10
+        above = sum(
+            pdf(D, j) * w for j in 0:200, (a, w) in masses
+                if 10j + a > 10k + 1
+        )
+        @test pdf(d, z) ≈ 0.3 * pdf(D, k)
+        @test ccdf(d, z) ≈ above
+    end
+
+    # The log survival stays finite where the survival is tiny.
+    d = convolved(NegativeBinomial(2.0, 0.3), LogNormal(0.5, 0.6))
+    @test logccdf(d, 90.1) ≈ log(ccdf(d, 90.1))
+    @test logccdf(d, 90.1) < -20
+end
+
+@testitem "Sums of counts are accurate far into both tails" begin
+    using Distributions
+    direct(f) = sum(f, 0:1500)
+    counts = (Poisson(2.0), Geometric(0.3), NegativeBinomial(2.0, 0.4))
+    for A in counts, B in counts
+        d = convolved(A, B)
+        for z in (0, 3, 40, 90)
+            @test pdf(d, z) ≈ direct(k -> pdf(A, k) * pdf(B, z - k))
+            @test cdf(d, z) ≈ direct(k -> pdf(A, k) * cdf(B, z - k))
+            @test ccdf(d, z) ≈ direct(k -> pdf(A, k) * ccdf(B, z - k))
+        end
+        d = difference(A, B)
+        for z in (-60, -20, -1, 0, 5, 20, 60)
+            @test pdf(d, z) ≈ direct(k -> pdf(B, k) * pdf(A, z + k))
+            @test cdf(d, z) ≈ direct(k -> pdf(B, k) * cdf(A, z + k))
+            @test ccdf(d, z) ≈ direct(k -> pdf(B, k) * ccdf(A, z + k))
+        end
+        d = product(A, B)
+        for z in (0, 7, 100, 1000)
+            survival = sum(k -> pdf(A, k) * ccdf(B, z / k), 1:1500)
+            @test ccdf(d, z) ≈ survival
+            @test logccdf(d, z) ≈ log(survival)
+        end
+    end
+
+    # Three counts, against the sum of the last with a closed form.
+    three = convolved(Poisson(2.0), Geometric(0.3), Poisson(1.0))
+    two = convolved(Poisson(3.0), Geometric(0.3))
+    for z in (0, 4, 90)
+        @test pdf(three, z) ≈ pdf(two, z)
+        @test ccdf(three, z) ≈ ccdf(two, z)
+    end
+
+    # Between two counts there is no mass.
+    @test pdf(convolved(Poisson(2.0), Geometric(0.3)), 2.5) == 0
+    @test cdf(difference(Poisson(2.0), Geometric(0.3)), 2.5) ==
+        cdf(difference(Poisson(2.0), Geometric(0.3)), 2)
 end
 
 @testitem "Product mixed fold: atom-at-zero is rejected" setup = [MixedCases] begin

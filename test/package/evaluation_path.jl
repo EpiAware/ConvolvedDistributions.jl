@@ -255,7 +255,8 @@ end
     # discrete or mixed route (no closed form), `pdf` actually took that
     # route — for a representative discrete, mixed and continuous case.
     @test is_exact(dl) && !has_closed_form(dl)
-    @test pdf(dl, 2) === ConvolvedDistributions._convolved_lattice_pdf(dl, 2)
+    @test pdf(dl, 2) ===
+        ConvolvedDistributions._mixed_pdf(Val(2), dl, 2)
     @test is_exact(dmixed) && !has_closed_form(dmixed)
     @test pdf(dmixed, 2.0) ===
         ConvolvedDistributions._mixed_pdf(Val(1), dmixed, 2.0)
