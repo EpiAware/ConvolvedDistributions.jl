@@ -1,7 +1,7 @@
 module ConvolvedDistributionsChainRulesCoreExt
 
 using ConvolvedDistributions: _window_quantile, _fold_range,
-    _is_rest_done,
+    _settled_range, _is_rest_done,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
     _quantile_search, _mesh_points, _end_powers, _pair_points,
@@ -23,6 +23,7 @@ ChainRulesCore.@non_differentiable _window_quantile(::Any, ::Any)
 
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 ChainRulesCore.@non_differentiable _fold_range(::Any, ::Any, ::Any, ::Any)
+ChainRulesCore.@non_differentiable _settled_range(::Any, ::Any, ::Any, ::Any)
 ChainRulesCore.@non_differentiable _is_rest_done(
     ::Any, ::Any, ::Any, ::Any, ::Any, ::Any
 )

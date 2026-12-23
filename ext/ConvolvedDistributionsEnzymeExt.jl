@@ -1,7 +1,7 @@
 module ConvolvedDistributionsEnzymeExt
 
 using ConvolvedDistributions: _window_quantile, _fold_range,
-    _is_rest_done,
+    _settled_range, _is_rest_done,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
@@ -31,6 +31,7 @@ EnzymeRules.inactive(::typeof(_window_quantile), args...) = nothing
 
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 EnzymeRules.inactive(::typeof(_fold_range), args...) = nothing
+EnzymeRules.inactive(::typeof(_settled_range), args...) = nothing
 EnzymeRules.inactive(::typeof(_is_rest_done), args...) = nothing
 
 # `_check_atoms_visible` is a construction-time guard that throws or

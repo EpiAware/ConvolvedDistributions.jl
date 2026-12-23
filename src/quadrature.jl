@@ -183,7 +183,7 @@ _part_powers(comp, ::_MeshPoints{T}) where {T} =
     _end_powers(comp, _mesh_points(comp, T))
 function _end_powers(d::Convolved, points)
     powers = map(c -> _part_powers(c, points), d.components)
-    return sum(first, powers), sum(last, powers)
+    return _over_parts(+, first, powers), _over_parts(+, last, powers)
 end
 function _end_powers(d::Difference, points)
     x, y = _part_powers(d.x, points), _part_powers(d.y, points)
@@ -259,8 +259,8 @@ function _peaks(d::Difference)
     return minimum(d.x) - minimum(d.y), maximum(d.x) - maximum(d.y)
 end
 _peaks(d::Convolved) =
-    sum(first ∘ _peaks_or_ends, d.components),
-    sum(last ∘ _peaks_or_ends, d.components)
+    _over_parts(+, first ∘ _peaks_or_ends, d.components),
+    _over_parts(+, last ∘ _peaks_or_ends, d.components)
 _peaks_or_ends(d) = _has_peak(d) ? _peaks(d) : (minimum(d), maximum(d))
 
 _peak_powers(d, points) = map(_ -> oftype(points[1], Inf), (1, 2))
@@ -653,51 +653,46 @@ function _smooth_integral(
         # `r` is zero whatever `t` is.
         t1, t2 = _within_support(R, zero(z)) ? (T(-Inf), T(Inf)) : (b, b)
     end
-    # Where the two coincide the end of `C` is taken, as no part of the branch
-    # is then past the support of `R`, and the derivative is that of the end.
-    lo, hi = _max2(t1, a), _min2(t2, b)
-    # Where `R` is past its support the kernel is constant, so that part of the
-    # branch contributes its mass.
-    result = zero(_pair_float(C, R, T))
     k_low, k_high = _saturated(q, R, !up), _saturated(q, R, up)
-    if primal(t1) > primal(a) && !iszero(k_low)
-        result += k_low * _mass_between(C, 1, a, _min2(b, t1))
-    end
-    if primal(t2) < primal(b) && !iszero(k_high)
-        result += k_high * _mass_between(C, -1, b, _max2(a, t2))
-    end
-    primal(hi) > primal(lo) || return result
-
     ends = _Ends{T, P}(
         (T(minimum(C)), T(maximum(C))), (T(r1), T(r2)),
         points.cpowers, points.rpowers
     )
-    _in_pieces(C) || _in_pieces(R) || return result +
-        _window_integral(q, op, quad, C, R, z, lo, hi, ends, points)
-    # One piece between each two peaks or breaks. Its ends are live, as the
-    # integral changes when a jump moves.
     at_c, at_r = _peaks_or_ends(C), _peaks_or_ends(R)
-    from = lo
-    while primal(from) < primal(hi)
-        to = hi
-        for t in _jumps(C)
-            to = _nearest_after(from, T(t), to)
+    result = zero(_pair_float(C, R, T))
+    # One piece at a time. Where `R` is past its support the kernel is constant,
+    # so that piece is a mass of `C`. Between, a piece ends at each peak or
+    # break. The ends are live, as the integral changes when a jump moves.
+    from = a
+    while primal(from) < primal(b)
+        if primal(from) < primal(t1)
+            to = _min2(b, t1)
+            iszero(k_low) || (result += k_low * _mass_between(C, 1, a, to))
+        elseif primal(from) >= primal(t2)
+            to = b
+            iszero(k_high) ||
+                (result += k_high * _mass_between(C, -1, b, from))
+        else
+            to = _min2(t2, b)
+            for t in _jumps(C)
+                to = _nearest_after(from, T(t), to)
+            end
+            for r in _jumps(R)
+                to = _nearest_after(from, T(_inverse(op, z, r)), to)
+            end
+            for i in 1:2
+                isfinite(points.cpeaks[i]) || continue
+                to = _nearest_after(from, T(at_c[i]), to)
+            end
+            for i in 1:2
+                isfinite(points.rpeaks[i]) || continue
+                to = _nearest_after(from, T(_inverse(op, z, at_r[i])), to)
+            end
+            piece = _piece_ends(op, z, ends, at_c, at_r, points, from, to, up)
+            result += _window_integral(
+                q, op, quad, C, R, z, from, to, piece, points
+            )
         end
-        for r in _jumps(R)
-            to = _nearest_after(from, T(_inverse(op, z, r)), to)
-        end
-        for i in 1:2
-            isfinite(points.cpeaks[i]) || continue
-            to = _nearest_after(from, T(at_c[i]), to)
-        end
-        for i in 1:2
-            isfinite(points.rpeaks[i]) || continue
-            to = _nearest_after(from, T(_inverse(op, z, at_r[i])), to)
-        end
-        piece = _piece_ends(op, z, ends, at_c, at_r, points, from, to, up)
-        result += _window_integral(
-            q, op, quad, C, R, z, from, to, piece, points
-        )
         from = to
     end
     return result
@@ -713,7 +708,6 @@ _jumps(::Convolved) = ()
 _jumps(d::Difference) = _mixed_slot(d) === nothing ? () : density_breaks(d)
 # A mixture with jumps is taken a part at a time.
 _jumps(::UnivariateMixture) = ()
-_in_pieces(d) = _has_peak(d) || !isempty(_jumps(d))
 _nearest_after(from, t, to) = primal(from) < primal(t) < primal(to) ? t : to
 
 # The ends of a window: where the rough ends of `C` and `R` are, live, each as a
