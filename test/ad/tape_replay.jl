@@ -48,6 +48,35 @@
     check(batch, [0.3, 0.8], [0.6, 0.5])
 end
 
+# A package that holds a sum inside its own law puts the whole of it on the tape.
+@testitem "A sum inside another call replays on a tape" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using EpiAwareADTools: forward_differentiated
+    import ForwardDiff, ReverseDiff
+
+    day_mass(d, x) = log(cdf(d, x + 1) - cdf(d, x))
+    laws = (
+        x -> convolved(Gamma(x[1], 1.0), LogNormal(x[2], 0.5)),
+        x -> difference(Gamma(x[1], 1.0), LogNormal(x[2], 0.5)),
+        x -> product(Gamma(x[1], 1.0), LogNormal(x[2], 0.5)),
+        x -> ratio(Gamma(x[1], 1.0), LogNormal(x[2], 0.5)),
+        x -> convolved(mixed(Poisson, Gamma(x[1], x[2])), Exponential(1.0)),
+    )
+    for law in laws
+        f(x) = forward_differentiated(day_mass, law(x), x[3])
+        tape = ReverseDiff.compile(
+            ReverseDiff.GradientTape(f, [2.0, 0.7, 1.5])
+        )
+        gradient = zeros(3)
+        for x in ([2.0, 0.7, 1.5], [3.1, 0.2, 0.4])
+            ReverseDiff.gradient!(gradient, tape, x)
+            @test gradient ≈ ForwardDiff.gradient(f, x) rtol = 1.0e-8
+        end
+    end
+end
+
 # A law from another package with no `map_params` cannot be rebuilt on a tape,
 # so its calls are recorded step by step.
 @testitem "A law a tape cannot rebuild still has a gradient" tags = [

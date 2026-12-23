@@ -36,3 +36,24 @@
     )
     @test primal_distribution(dn).method isa NumericSolver
 end
+
+@testitem "map_params rebuilds a law from its parts' parameters" begin
+    using ConvolvedDistributions, Distributions
+    using EpiAwareADTools: map_params
+
+    n = NumericSolver()
+    build(a, b) = (
+        convolved(Gamma(a, 1.0), LogNormal(b, 0.5); method = n),
+        difference(Gamma(a, 1.0), LogNormal(b, 0.5); method = n),
+        product(Gamma(a, 1.0), LogNormal(b, 0.5); method = n),
+        ratio(Gamma(a, 1.0), LogNormal(b, 0.5); method = n),
+        compound(Poisson(a), Exponential(b); method = n),
+        mixed(Poisson, Gamma(a, b)),
+        convolved(difference(Gamma(a, 1.0), Exponential(b)), Normal(b, 1.0)),
+    )
+    swap = Dict(2.0 => 3.0, 0.7 => 0.4)
+    for (d, expected) in zip(build(2.0, 0.7), build(3.0, 0.4))
+        @test map_params(x -> get(swap, x, x), d) == expected
+        @test map_params(identity, d) == d
+    end
+end
