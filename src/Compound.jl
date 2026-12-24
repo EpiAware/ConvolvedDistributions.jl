@@ -840,10 +840,9 @@ pdf(d::Compound, zs::AbstractVector{<:Real}) =
 logpdf(d::Compound, zs::AbstractVector{<:Real}) =
     _answer(compound_logpdf, d, zs)
 
-# Distributions.jl scores each point alone, and a batch shares its work.
-Distributions.loglikelihood(
-    d::Union{Convolved, Compound}, zs::AbstractVector{<:Real}
-) = sum(logpdf(d, zs))
+# Distributions.jl scores each point alone. A batch of counts takes one pass.
+Distributions.loglikelihood(d::_DiscreteCompound, zs::AbstractVector{<:Real}) =
+    sum(logpdf(d, zs))
 
 @doc "
 

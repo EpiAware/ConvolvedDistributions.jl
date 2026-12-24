@@ -1970,9 +1970,7 @@ function compound_logpdf(
         d::Compound, components::Tuple,
         z::_Points, method::NumericSolver
     )
-    return map(z, _pdf_route(d, z)) do zi, p
-        insupport(d, zi) && p > 0 ? log(p) : oftype(p, -Inf)
-    end
+    return map(p -> p > 0 ? log(p) : oftype(p, -Inf), _pdf_route(d, z))
 end
 
 @doc "

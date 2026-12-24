@@ -23,7 +23,7 @@ using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
-    quantile, truncated, censored, MixtureModel
+    loglikelihood, quantile, truncated, censored, MixtureModel
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -913,7 +913,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Compound Poisson∘Gamma power mixture",
         (θ, zs) -> begin
             d = compound(Poisson(θ[1]), Gamma(θ[2], θ[3]))
-            return sum(z -> logpdf(d, z) + logccdf(d, z), zs)
+            return sum(logpdf(d, zs)) + sum(z -> logccdf(d, z), zs)
         end,
         [3.0, 2.0, 1.0], [0.5, 5.0, 12.0]
     )
@@ -1274,10 +1274,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
     _push!(
         "Chain sizes with each case seen by chance",
-        (θ, ks) -> sum(
-            logpdf(
-                compound(chain_size(offspring(θ)), Bernoulli(θ[3])), ks
-            )
+        (θ, ks) -> loglikelihood(
+            compound(chain_size(offspring(θ)), Bernoulli(θ[3])), ks
         ),
         [log(0.6), log(0.5), 0.7], [0, 2, 5, 2]
     )
