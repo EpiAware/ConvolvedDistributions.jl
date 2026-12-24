@@ -973,6 +973,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [800.0, 4.0], [400, 150]
     )
+    # Thinned counts, which stay in their family.
+    _push!(
+        "Compound count∘Bernoulli closed-form cdf family",
+        (θ, ks) -> begin
+            counts = (
+                NegativeBinomial(θ[1], θ[2]), Binomial(5, θ[2]), Poisson(θ[1]),
+            )
+            sum(counts) do count
+                d = compound(count, Bernoulli(θ[3]))
+                sum(ks) do k
+                    logpdf(d, k) + cdf(d, k) + ccdf(d, k) + logcdf(d, k) +
+                        logccdf(d, k)
+                end
+            end
+        end,
+        [1.5, 0.3, 0.6], [0, 2]
+    )
     # Nearly every term is present, and then every term.
     _push!(
         "Compound near-certain Binomial cdf family",
@@ -1101,6 +1118,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             )
         end,
         [0.5, 0.1, 2.0, 3.0], [1, 4]
+    )
+
+    # Every function of such a law, with the count, the rate or both fitted.
+    _push!(
+        "All functions of a count thinned at a random rate",
+        (θ, ns) -> begin
+            count, rate = NegativeBinomial(θ[1], θ[2]), Beta(θ[3], θ[4])
+            laws = (
+                mixed(_Thinned(count), rate),
+                mixed(_Thinned(count), Beta(2.0, 3.0)),
+                mixed(_Thinned(NegativeBinomial(0.5, 0.1)), rate),
+            )
+            sum(laws) do d
+                mean(d) + var(d) + sum(ns) do n
+                    pdf(d, n) + logpdf(d, n) + cdf(d, n) + ccdf(d, n) +
+                        logcdf(d, n) + logccdf(d, n) + mass(d, n, n + 2) +
+                        logmass(d, n, n + 2) + pgf(d, n / 5)
+                end
+            end
+        end,
+        [0.5, 0.1, 2.0, 3.0], [1, 3]
     )
 
     # A rule built outside the function that is differentiated.
