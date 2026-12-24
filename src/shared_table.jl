@@ -55,7 +55,7 @@ _table_pair(d::_WindowedSum) =
         return _NO_CELLS
     below = [round(Int, x / step) * Int(split) for x in xs]
     others = _sum_terms(last(_table_pair(d)))
-    middle = sum(c -> _window_quantile(c, 0.5), others)
+    middle = Float64(sum(c -> _window_quantile(c, 0.5), others))
     return _Cells(below, step / split, middle)
 end
 

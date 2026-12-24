@@ -131,9 +131,11 @@ The same holds for [`difference`](@ref), [`product`](@ref), and [`ratio`](@ref),
 
 ## Do batched and scalar log densities agree?
 
-Yes, to machine precision.
-Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates each point as the scalar method does.
-The batch is cheaper because the components' quantiles, which place the quadrature panels, are found once.
+Yes, to about `1e-7`.
+For a sum of delays at evenly spaced points, such as days, `cdf`, `pdf` and `logpdf` over a vector work out each delay once on a grid that all the points share.
+This is several times faster than one point at a time.
+Any other batch integrates each point as the scalar method does, and agrees with it to machine precision.
+A batch also goes that way where the grid would not serve it, for example if a delay is much narrower than the step between the points, or is truncated.
 
 ## [How do I convolve a numeric timeseries?](@id faq-timeseries)
 

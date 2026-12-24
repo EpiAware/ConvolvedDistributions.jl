@@ -284,6 +284,44 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         batched(logpdf, θ -> convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4))),
         [2.0, 1.0], obs
     )
+    # Days, which one table of each part serves, in the parameters and in the
+    # days. The last ones have a CDF near one.
+    for (name, law, last) in (
+            (
+                "sum",
+                θ -> convolved(Gamma(θ[1], θ[2]), LogNormal(θ[3], θ[4])), 40,
+            ),
+            (
+                "rough sum",
+                θ -> convolved(Weibull(θ[1] / 3, θ[2]), Gamma(θ[4], θ[3])), 40,
+            ),
+            (
+                "windowed sum",
+                θ -> convolved(
+                    Uniform(0.0, 1.0), Gamma(θ[1], θ[2]),
+                    LogNormal(θ[3], θ[4])
+                ), 40,
+            ),
+            (
+                "sum with a mixture",
+                θ -> convolved(
+                    MixtureModel(
+                        [Gamma(θ[1], θ[2]), Gamma(1.5, 2.0)], [0.4, 0.6]
+                    ), LogNormal(θ[3], θ[4])
+                ), 20,
+            ),
+        )
+        both(θ, days) = sum(logpdf(law(θ), days)) + sum(cdf(law(θ), days))
+        _push!(
+            "Convolved $name of delays, a batch of days", both,
+            [2.1, 3.3, 1.55, 0.52], collect(1.0:last)
+        )
+        θ₀ = [2.1, 3.3, 1.55, 0.52]
+        _push!(
+            "Convolved $name of delays wrt the days",
+            days -> both(θ₀, days), collect(1.0:12.0)
+        )
+    end
     _push!(
         "Convolved Gamma+LogNormal batched wrt points",
         x -> begin

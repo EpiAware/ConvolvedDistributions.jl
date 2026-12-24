@@ -60,7 +60,7 @@ end
                 (convolved(x, Normal(0.0, 1.0)), [-1.0, 0.5, 2.0, 4.0]),
                 (convolved(Normal(0.0, 1.0), Normal(1.0, 2.0)), [1.0, 3.5]),
             ), f in (pdf, logpdf, cdf)
-        @test f(d, xs) ≈ f.(d, xs) rtol = 1.0e-13
+        @test f(d, xs) ≈ f.(d, xs) rtol = 1.0e-8
     end
 
     # The gradient in the parameters, with the fitted part in each place, and
@@ -72,8 +72,8 @@ end
     for f in (pdf, logpdf, cdf), law in (first_part, last_part)
         batch(xs) = ForwardDiff.gradient(θ -> sum(f(law(θ), xs)), θ)
         single(xs) = ForwardDiff.gradient(θ -> each(f, law(θ), xs), θ)
-        @test batch(few) ≈ single(few) rtol = 1.0e-10
-        @test batch(many) ≈ single(many) rtol = 1.0e-10
+        @test batch(few) ≈ single(few) rtol = 1.0e-7
+        @test batch(many) ≈ single(many) rtol = 1.0e-7
     end
     d = convolved(x, y)
     for f in (pdf, logpdf, cdf)
