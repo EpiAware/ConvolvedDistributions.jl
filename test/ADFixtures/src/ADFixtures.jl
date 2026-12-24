@@ -17,7 +17,7 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, logmass
+    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, mass, logmass
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
@@ -308,6 +308,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             return logmass(convolved(Uniform(0.0, 1.0), gated), x, x + 1)
         end,
         [2.0, 1.0, 3.0], [1.5, 2.2]
+    )
+    # The gated law gives no `partype`, as the interface does not ask for one.
+    _push!(
+        "Masses and log masses of a gated delay over several days",
+        (θ, xs) -> sum(xs) do x
+            gated = _GatedExponential(θ[1], θ[2], θ[3])
+            return mass(gated, x, x + θ[4]) + logmass(gated, x, x + θ[4])
+        end,
+        [2.0, 1.0, 3.0, 0.7], [0.8, 1.5, 2.6]
     )
     # The times of the gate move the pieces the integral is taken over.
     _push!(
