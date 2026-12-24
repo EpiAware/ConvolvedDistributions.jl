@@ -226,16 +226,20 @@ function _tilted_value(
         value::F, numeric::G, comp, pmin, pmax, r, x, method, ::Type{T}
     ) where {F, G, T}
     closed = comp isa _TiltedLaw && !(method isa NumericSolver)
-    delay, a, b, tilt, at = closed && _is_small(T) ?
-        map(_double, (comp, pmin, pmax, r, x)) : (comp, pmin, pmax, r, x)
-    w, d = b - a, at - a
-    v = tilt * w
+    if closed && _is_small(T)
+        wide = map(_double, (comp, pmin, pmax, r, x))
+        W = typeof(_double(zero(T)))
+        p = _tilted_value(value, numeric, wide..., method, W)
+        return convert(T, p)
+    end
+    w, d = pmax - pmin, x - pmin
+    v = r * w
     if closed && abs(primal(v)) >= _SMALL_TILT
-        I, D, e, f = _tilted_terms(delay, tilt, d - w, d, _max2(v, zero(v)))
+        I, D, e, f = _tilted_terms(comp, r, d - w, d, _max2(v, zero(v)))
         # `rel(v)`, over `exp(v)` for a positive tilt.
         rel = _exp_rel_expm1(-abs(v))
         p, error = value(
-            I / (w * rel), D / (v * rel), e / abs(primal(w * rel)),
+            comp, I / (w * rel), D / (v * rel), e / abs(primal(w * rel)),
             f / abs(primal(v * rel)), d - w
         )
         isfinite(primal(p)) && error <= _TILTED_ERROR * primal(p) &&
@@ -292,7 +296,7 @@ function _tilted_cdf(comp, x, pmin, pmax, r, method)
     x <= minimum(comp) + pmin && return zero(T)
     x >= maximum(comp) + pmax && return one(T)
     return _tilted_value(
-        (f, excess, e_f, e, q) -> (cdf_ad_safe(comp, q) + excess, e),
+        (comp, f, excess, e_f, e, q) -> (cdf_ad_safe(comp, q) + excess, e),
         _numeric_cdf,
         comp, pmin, pmax, r, x, method, T
     )
@@ -375,7 +379,7 @@ function _tilted_ccdf(comp, x, pmin, pmax, r, method)
     x <= minimum(comp) + pmin && return one(T)
     x >= maximum(comp) + pmax && return zero(T)
     return _tilted_value(
-        (f, excess, e_f, e, q) -> (ccdf_ad_safe(comp, q) - excess, e),
+        (comp, f, excess, e_f, e, q) -> (ccdf_ad_safe(comp, q) - excess, e),
         _route_ccdf,
         comp, pmin, pmax, r, x, method, T
     )
@@ -422,7 +426,7 @@ function _tilted_pdf(comp, x, pmin, pmax, r, method)
     isnan(x) && return convert(T, NaN)
     minimum(comp) + pmin < x < maximum(comp) + pmax || return zero(T)
     return _tilted_value(
-        (f, excess, e_f, e, q) -> (f, e_f), _numeric_pdf,
+        (comp, f, excess, e_f, e, q) -> (f, e_f), _numeric_pdf,
         comp, pmin, pmax, r, x, method, T
     )
 end

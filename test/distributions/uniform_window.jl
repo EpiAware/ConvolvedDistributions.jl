@@ -957,6 +957,30 @@ end
     end
 end
 
+@testitem "a window keeps its slopes in single precision" begin
+    using ConvolvedDistributions: logmass, tilted_window_ccdf
+    using Distributions, ForwardDiff
+
+    makes = (p -> Gamma(p...), p -> LogNormal(p...), p -> Normal(p...))
+    window(w) = Uniform(zero(w), w)
+    quantities = (
+        (d, x, w) -> cdf(convolved(d, window(w)), x),
+        (d, x, w) -> sum(cdf(convolved(d, window(w)), [x, x + w])),
+        (d, x, w) -> logmass(convolved(d, window(w)), x, x + w),
+        (d, x, w) -> logpdf(convolved(d, window(w)), x),
+        (d, x, w) -> tilted_window_ccdf(d, zero(w), w, w / 2, x),
+    )
+    p = [2.0, 0.5]
+    for make in makes, f in quantities
+        exact = ForwardDiff.gradient(q -> f(make(q), 2.5, 0.25), p)
+        single(q) = f(make(q), 2.5f0, 0.25f0)
+        @test single(Float32.(p)) isa Float32
+        slopes = ForwardDiff.gradient(single, Float32.(p))
+        @test eltype(slopes) === Float32
+        @test slopes ≈ exact rtol = 1.0e-5
+    end
+end
+
 @testitem "a window that ends on the mean of a Normal has a Hessian" begin
     using Distributions, ForwardDiff
     using ConvolvedDistributions: logmass

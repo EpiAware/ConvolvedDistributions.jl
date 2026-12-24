@@ -221,14 +221,23 @@ end
 _logtail(::Type{Pareto}, upper, t, (α, m)) =
     upper ? -α * log1p(t / m) : log1mexp(-α * log1p(t / m))
 
-_setup(::Type{Beta}, α, β) = (α / (α + β),)
+# The partial mean is the mean times a tail of `Beta(α + 1, β)`, which differs
+# from that of the law by `t^α (1 - t)^β / (α B(α, β))`.
+_setup(::Type{Beta}, α, β) = (α / (α + β), log(α) + logbeta(α, β))
 _ends(::Type{Beta}, p...) = (0.0, 1.0)
 _slope(::Type{Beta}, t, (α, β)) = primal((α + 1) / t + (β + 1) / (1 - t))
-function _tails(::Type{Beta}, sides, t, (α, β), (mean,))
+function _tails(::Type{Beta}, sides, t, (α, β), (mean, log_b))
     upper = sides === nothing ? primal(t) > primal(mean) : first(sides)
-    tail = upper ? ccdf_ad_safe : cdf_ad_safe
-    return (upper, upper), tail(Beta(α, β; check_args = false), t),
-        mean * tail(Beta(α + 1, β; check_args = false), t)
+    law = Beta(α, β; check_args = false)
+    term = exp(α * log(t) + β * log1p(-t) - log_b)
+    if upper
+        S = ccdf_ad_safe(law, t)
+        return (true, true), S, mean * (S + term)
+    end
+    F = cdf_ad_safe(law, t)
+    # The difference cancels near zero.
+    M = primal(t) > 1.0e-7 ? F - term : term * t * (α + β) / (α + 1)
+    return (false, false), F, mean * M
 end
 _logtail(::Type{Beta}, upper, t, (α, β)) =
     (upper ? logccdf_ad_safe : logcdf_ad_safe)(Beta(α, β), t)
@@ -390,8 +399,8 @@ function (::_WindowMass{Q, L})(
     T, w = typeof(zero_), b - a
     l, h = float(from - a), float(to - a)
     (isnan(primal(l)) || isnan(primal(h))) && return T(NaN)
-    lo = first(_ends(L, p...))
-    primal(h) > lo && primal(h) > primal(l) ||
+    lo, hi = _ends(L, p...)
+    primal(h) > max(lo, primal(l)) && primal(l - w) < hi ||
         return T(Q === :logmass ? -Inf : 0)
     state = _start(L, zero_, h, p...)
     if !(primal(h) < Inf)
