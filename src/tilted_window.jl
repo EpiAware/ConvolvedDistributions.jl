@@ -145,7 +145,14 @@ const _TILT_SERIES_TOL = 1.0e-17
 # `z_t = (log(t) - μ) / σ`.
 function _lognormal_moment(μ, σ, zq, zd, n)
     s = n * σ
-    return n * μ + s^2 / 2 + logmass(Normal(), zq - s, zd - s)
+    return n * μ + s^2 / 2 + _log_normal_mass(zq - s, zd - s)
+end
+# The log scale is the faster one below the median, where most of the terms are.
+function _log_normal_mass(from, to)
+    primal(to) < 0 || return logmass(Normal(), from, to)
+    below = logcdf_ad_safe(Normal(), to)
+    primal(from) == -Inf && return below
+    return below + log1mexp(logcdf_ad_safe(Normal(), from) - below)
 end
 
 function _tilted_terms(comp::LogNormal, r, q, d, shift)
