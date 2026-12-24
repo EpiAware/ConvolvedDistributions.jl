@@ -18,13 +18,13 @@ ForwardDiff.:≺(::Type{<:ForwardDiff.Tag}, ::Type{_RuleTag}) = true
 ForwardDiff.:≺(::Type{_RuleTag}, ::Type{<:ForwardDiff.Tag}) = false
 
 # These compare as plain numbers, as the reverse backends do. ForwardDiff places
-# equal numbers by their derivatives, which would move a point that is exactly on
-# the end of a support, or on an atom, to one side of it.
+# equal numbers by their derivatives, which would move a point exactly on the
+# end of a support, or on an atom, to one side of it.
 const _RuleDual = Dual{_RuleTag}
 for f in (:(==), :<, :<=, :isequal, :isless)
     @eval Base.$f(x::_RuleDual, y::_RuleDual) =
         $f(ForwardDiff.value(x), ForwardDiff.value(y))
-    for R in (Dual, AbstractFloat, Irrational, Integer, Rational, Real)
+    for R in (Dual, AbstractFloat, Irrational, Integer, Rational)
         @eval Base.$f(x::_RuleDual, y::$R) = $f(ForwardDiff.value(x), y)
         @eval Base.$f(x::$R, y::_RuleDual) = $f(x, ForwardDiff.value(y))
     end
