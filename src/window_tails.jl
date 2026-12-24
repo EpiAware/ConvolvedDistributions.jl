@@ -63,16 +63,24 @@ end
 
 _gamma_tail(upper, y::T, k::T) where {T <: AbstractFloat} =
     gamma_inc(k, y)[1 + upper]
-# The derivative in the shape is a one-sided difference, of the log as that is
-# nearly straight. The step's own error is smooth. A smaller step would let
-# rounding through, which a narrow window multiplies.
+# The derivative in the shape is a difference of the log, as that is nearly
+# straight. A one-sided one costs a single evaluation and is good to 1e-4. A
+# smaller step would let rounding through, which a narrow window multiplies. A
+# second derivative needs a central one, with a longer step.
 function _gamma_tail(upper, y::D, k::D) where {T, D <: Dual{T}}
     y0, k0 = ForwardDiff.value(y), ForwardDiff.value(k)
     F(k) = _gamma_tail(upper, y0, k)
-    F0, δ = F(k0), 2 * cbrt(eps(typeof(primal(k0)))) * min(k0, one(k0))
+    F0, ϵ, near = F(k0), eps(typeof(primal(k0))), min(k0, one(k0))
     dy = (upper ? -1 : 1) * exp((k0 - 1) * log(y0) - y0 - loggamma(k0))
-    dk = iszero(partials(k)) || iszero(F0) ? zero(k0) :
+    dk = if iszero(partials(k)) || iszero(F0)
+        zero(k0)
+    elseif k0 isa Dual
+        δ = 8 * sqrt(sqrt(ϵ)) * near
+        F0 * log(F(k0 + δ) / F(k0 - δ)) / 2δ
+    else
+        δ = 2 * cbrt(ϵ) * near
         F0 * log(F(k0 + δ) / F0) / δ
+    end
     return Dual{T}(F0, dy * partials(y) + dk * partials(k))
 end
 

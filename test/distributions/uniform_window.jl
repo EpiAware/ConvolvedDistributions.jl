@@ -110,6 +110,15 @@ end
         end
         @test ForwardDiff.gradient(value, θ) ≈ differences atol = 1.0e-6
     end
+
+    # The second derivative in the shape, against 60 digit arithmetic.
+    for (θ, x, expected) in (
+            ([2.0, 1.5], 3.0, -0.25206364921514524),
+            ([100.0, 2.0], 160.0, -0.00876369700944641),
+        )
+        value(v) = logcdf(convolved(Gamma(v...), Uniform(0.0, 1.0)), x)
+        @test ForwardDiff.hessian(value, θ)[1] ≈ expected rtol = 2.0e-3
+    end
 end
 
 @testitem "the mean of a delay below and above a point" begin
