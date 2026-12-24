@@ -176,6 +176,57 @@ end
     )
 end
 
+# Each function of a mixed law, where its family, its law or both are fitted.
+@testitem "Every function of a mixed law replays on a tape" tags = [
+    :ad, :reversediff, :reversediff_compiled,
+] begin
+    using ADFixtures: _Thinned
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: mass, logmass, pgf
+    import ForwardDiff, ReverseDiff
+
+    struct Spread{T}
+        width::T
+    end
+    (f::Spread)(m) = Normal(m, f.width)
+
+    thinned(x) = _Thinned(NegativeBinomial(x[1], x[2]))
+    count = _Thinned(NegativeBinomial(1.5, 0.3))
+    laws = (
+        x -> mixed(thinned(x), Beta(x[3], x[4])),
+        x -> mixed(thinned(x), Beta(2.0, 3.0)),
+        x -> mixed(count, Beta(x[3], x[4])),
+        x -> mixed(Spread(x[1]), Gamma(x[3], x[4])),
+        x -> mixed(Spread(x[1]), Gamma(2.0, 1.0)),
+        x -> mixed(Spread(1.5), Gamma(x[3], x[4])),
+    )
+    at_a_point = map(
+        f -> d -> f(d, 2), (pdf, logpdf, cdf, ccdf, logcdf, logccdf)
+    )
+    functions = (
+        at_a_point..., mean, var, d -> quantile(d, 0.7),
+        d -> mass(d, 1, 3), d -> logmass(d, 1, 3),
+    )
+    points = ([1.5, 0.3, 2.0, 3.0], [0.6, 0.7, 1.2, 0.9])
+    function check(g, recorded, replayed)
+        fresh = ForwardDiff.gradient(g, replayed)
+        @test ReverseDiff.gradient(g, replayed) ≈ fresh rtol = 1.0e-6 atol =
+            1.0e-10
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(g, recorded))
+        gradient = ReverseDiff.gradient!(zeros(4), tape, replayed)
+        @test gradient ≈ fresh rtol = 1.0e-6 atol = 1.0e-10
+        @test ReverseDiff.value(tape.tape.output) ≈ g(replayed) rtol = 1.0e-10
+        return nothing
+    end
+    for law in laws, f in functions
+        check(x -> f(law(x)), points...)
+        check(x -> f(law(x)), reverse(points)...)
+    end
+    for law in laws[1:3]
+        check(x -> pgf(law(x), 0.4), points...)
+    end
+end
+
 # The fields of a callable struct are rebuilt with the law that holds it.
 @testitem "A tape rebuilds the family of a mixed law from its fields" tags = [
     :ad, :reversediff, :reversediff_compiled,
@@ -208,10 +259,6 @@ end
         ),
         x -> extinct(
             mixed(_Thinned(NegativeBinomial(x[1], x[3])), Beta(x[2], 3.0))
-        ),
-        x -> logpdf(mixed(_Thinned(count), Beta(x[1], x[2])), 2),
-        x -> logpdf(
-            mixed(_Thinned(NegativeBinomial(x[1], x[3])), Beta(x[2], 3.0)), 2
         ),
         # Numbers and a tuple, in a family of continuous laws.
         x -> cdf(

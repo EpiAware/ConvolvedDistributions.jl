@@ -17,7 +17,7 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, logmass
+    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, mass, logmass
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
@@ -1094,13 +1094,25 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.5, 0.1, 2.0, 3.0], [1, 4]
     )
 
+    # Every function of such a law, with the count, the rate or both fitted.
     _push!(
-        "Log mass of a count thinned at a random rate",
+        "All functions of a count thinned at a random rate",
         (θ, ns) -> begin
-            thinned = _Thinned(NegativeBinomial(θ[1], θ[2]))
-            return sum(n -> logpdf(mixed(thinned, Beta(θ[3], θ[4])), n), ns)
+            count, rate = NegativeBinomial(θ[1], θ[2]), Beta(θ[3], θ[4])
+            laws = (
+                mixed(_Thinned(count), rate),
+                mixed(_Thinned(count), Beta(2.0, 3.0)),
+                mixed(_Thinned(NegativeBinomial(0.5, 0.1)), rate),
+            )
+            sum(laws) do d
+                mean(d) + var(d) + sum(ns) do n
+                    pdf(d, n) + logpdf(d, n) + cdf(d, n) + ccdf(d, n) +
+                        logcdf(d, n) + logccdf(d, n) + mass(d, n, n + 2) +
+                        logmass(d, n, n + 2) + pgf(d, n / 5)
+                end
+            end
         end,
-        [0.5, 0.1, 2.0, 3.0], [0, 1, 3]
+        [0.5, 0.1, 2.0, 3.0], [1, 3]
     )
 
     # A rule built outside the function that is differentiated.
