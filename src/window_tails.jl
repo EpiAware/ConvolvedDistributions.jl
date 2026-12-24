@@ -66,8 +66,8 @@ function _logtail(::Type{Gamma}, upper, t, (k, θ))
 end
 
 # `Q(k, y)` and `P(k + 1, y)` over `y^k e^-y / Γ(k + 1)`, to 1e-8 where they
-# are used above, as a window multiplies an error between its ends. Each fraction is a recurrence, in units of `y` or `k + 1` that
-# keep it in range.
+# are used above, as a window multiplies an error between its ends. Each
+# fraction is a recurrence, in units of `y` or `k + 1` that keep it in range.
 function _upper_ratio(y, k)
     u = inv(y)
     c = 1 - k * u
