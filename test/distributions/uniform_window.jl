@@ -625,6 +625,12 @@ end
         slope = (logccdf(d, x + 1.0e-4) - logccdf(d, x - 1.0e-4)) / 2.0e-4
         @test ForwardDiff.derivative(t -> logccdf(d, t), x) ≈ slope rtol = 1.0e-4
     end
+    # Both tails of a far truncation change with the shape about as fast as each
+    # other, so their errors show in what is left.
+    in_shape(k) = logccdf(
+        convolved(truncated(Gamma(k, 1.5), 100.0, Inf), window), 103.0
+    )
+    @test ForwardDiff.derivative(in_shape, 2.0) ≈ 0.023800454272 rtol = 1.0e-5
 end
 
 @testitem "a window far narrower than the delay stays accurate" begin

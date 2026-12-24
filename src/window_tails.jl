@@ -79,10 +79,11 @@ end
 
 _gamma_tail(upper, y::T, k::T) where {T <: AbstractFloat} =
     gamma_inc(k, y)[1 + upper]
-# The derivative in the shape is a difference of the log, as that is nearly
-# straight. A one-sided one costs a single evaluation and is good to 1e-4. A
-# smaller step would let rounding through, which a narrow window multiplies. A
-# second derivative needs a central one, with a longer step.
+# The derivative in the shape is a one-sided difference of the log, which costs
+# a single evaluation. The log bends mostly as its leading factor does, `1 / Γ(k)`
+# above and `1 / Γ(k + 1)` below, and that is put right. A smaller step would let
+# rounding through, which a narrow window multiplies. A second derivative needs a
+# central difference, with a longer step.
 function _gamma_tail(upper, y::D, k::D) where {T, D <: Dual{T}}
     y0, k0 = ForwardDiff.value(y), ForwardDiff.value(k)
     F(k) = _gamma_tail(upper, y0, k)
@@ -95,7 +96,8 @@ function _gamma_tail(upper, y::D, k::D) where {T, D <: Dual{T}}
         F0 * log(F(k0 + δ) / F(k0 - δ)) / 2δ
     else
         δ = 2 * cbrt(ϵ) * near
-        F0 * log(F(k0 + δ) / F0) / δ
+        bend = trigamma(upper ? k0 : k0 + 1)
+        F0 * (log(F(k0 + δ) / F0) / δ + bend * δ / 2)
     end
     return Dual{T}(F0, dy * partials(y) + dk * partials(k))
 end

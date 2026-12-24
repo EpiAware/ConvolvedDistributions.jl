@@ -70,7 +70,7 @@ import Distributions: mgf
 using ForwardDiff: ForwardDiff, Dual, Partials, partials
 using IrrationalConstants: invsqrt2, logtwo
 using LogExpFunctions: log1mexp
-using SpecialFunctions: erfcx, gamma_inc, logerfc, loggamma
+using SpecialFunctions: erfcx, gamma_inc, logerfc, loggamma, trigamma
 
 # The shared EpiAware AD-safety layer: the tape-strip pair keeps quadrature
 # hyperparameters (window endpoints, panel breaks) off the AD path, and the
