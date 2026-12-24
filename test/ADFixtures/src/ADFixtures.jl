@@ -195,11 +195,9 @@ broken_scenario_names() = String[]
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
 backend_broken_scenarios() = Dict{String, Set{String}}()
 
-"""
-Points at which the harness replays a compiled tape, for the scenarios where
-its own points would put a truncation outside the law: a negative lower bound
-for a `LogNormal`, or one with almost no probability below it.
-"""
+# The harness's own points put a truncation outside these laws, or a probability
+# at exactly 1, where Distributions gives no gradient.
+"Points at which a compiled tape is replayed, by scenario name."
 replay_points() = Dict(
     "Convolved truncated LogNormal+Weibull batch numerical" => [
         [0.3, 0.4, 0.1, 6.0, 1.2, 1.5], [0.9, 0.9, 0.8, 14.0, 2.5, 3.0],
@@ -207,6 +205,15 @@ replay_points() = Dict(
     ],
     "Convolved truncated and censored delay+Uniform logccdf" => [
         [1.4, 0.8, 0.3, 6.5], [0.6, 0.4, 1.1, 12.0], [1.8, 1.0, 0.5, 9.0],
+    ],
+    "Compound count∘Bernoulli closed-form cdf family" => [
+        [0.4, 0.8, 0.95], [6.0, 0.1, 0.2], [2.5, 0.6, 0.05],
+    ],
+    "Compound Binomial batch of counts" => [
+        [0.05, 0.3], [0.95, 4.0], [0.3, 9.0],
+    ],
+    "Extinction probability of a count thinned at a random rate" => [
+        [0.2, 0.02, 0.6, 5.0], [3.0, 0.7, 6.0, 0.8], [1.0, 0.3, 9.0, 9.0],
     ],
 )
 
