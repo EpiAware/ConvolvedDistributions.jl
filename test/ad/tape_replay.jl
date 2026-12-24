@@ -98,8 +98,8 @@ end
     end
 end
 
-# The form used for a tilted window depends on the delay, the tilt and the point:
-# a closed form, a series of as many terms as it needs, or quadrature.
+# The form of a tilted window depends on the delay, the tilt and the point: a
+# closed form, a series of as many terms as it needs, or quadrature.
 @testitem "A compiled tape of a tilted window replays anywhere" tags = [
     :ad, :reversediff_compiled,
 ] begin
@@ -112,7 +112,7 @@ end
         tilted_window_cdf, tilted_window_logcdf, tilted_window_ccdf,
         tilted_window_pdf,
     )
-    # The parameters of the delay, the tilt, the end of the window and the point.
+    # The parameters of the delay, the tilt, the window's end and the point.
     points = (
         [2.0, 1.5, 0.25, 2.0, 3.0], [2.4, 1.1, 0.0, 2.0, 1.2],
         [0.7, 0.4, -0.9, 1.0, 9.0],
