@@ -252,6 +252,7 @@ end
 # the shadow of the memory it returns is that memory, so a value loaded from it
 # would have itself as its derivative.
 @noinline _fixed(x::AbstractFloat) = x
+@noinline _fixed(d::UnivariateDistribution) = _primal_law(d)
 @noinline _fixed(edges::Vector{<:AbstractFloat}, i::Int) = edges[i]
 
 # Interior split points of an adaptive quadrature over `[lower, upper]`, found

@@ -49,7 +49,10 @@ function Mooncake.rrule!!(
         for j in eachindex(ys)
             dxs[j] += dys[j] * partials(ys[j], 1)
         end
-        return (NoRData(), NoRData(), NoRData(), Base.tail(slopes)...)
+        return (
+            NoRData(), Mooncake.zero_rdata(primal(f)), NoRData(),
+            Base.tail(slopes)...,
+        )
     end
     return CoDual(map(ForwardDiff.value, ys), dys), pullback
 end

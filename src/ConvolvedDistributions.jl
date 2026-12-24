@@ -82,7 +82,7 @@ import EpiAwareADTools
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
     logccdf_ad_safe, logpdf_ad_safe, safe_partype,
-    forward_differentiated, map_params
+    forward_differentiated, map_params, Constant
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
@@ -165,6 +165,7 @@ include("forward_rule.jl")
 include("window_tails.jl")
 include("uniform_window.jl")
 include("windowed_sum.jl")
+include("shared_table.jl")
 include("point_masses.jl")
 # Exact closed forms for finite-support discrete components
 # (`DiscreteNonParametric`): two atom sets collapse to one, and an atom
