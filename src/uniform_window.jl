@@ -1050,10 +1050,10 @@ function convolved_logcdf(
         m::AnalyticalSolver
     )
     component, window = components
-    l = _uw_logcdf(
-        uniform_window_cdf(component, window, x, partial_expectation(component)),
-        component, window, x
+    p = uniform_window_cdf(
+        component, window, x, partial_expectation(component)
     )
+    l = _uw_logcdf(p, component, window, x)
     return _log_near_one(l, d, components, x, m)
 end
 
@@ -1071,10 +1071,10 @@ function convolved_logcdf(
         m::AnalyticalSolver
     )
     component, window = components
-    l = _uw_logcdf(
-        uniform_window_cdf(component, window, x, partial_expectation(component)),
-        component, window, x
+    p = uniform_window_cdf(
+        component, window, x, partial_expectation(component)
     )
+    l = _uw_logcdf(p, component, window, x)
     return _log_near_one(l, d, components, x, m)
 end
 

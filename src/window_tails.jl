@@ -48,15 +48,15 @@ _slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
     upper = sides === nothing ? primal(y) > primal(k) : first(sides)
     term = exp(k * log(y) - y - log_g)
     if upper
-        S = _gamma_tail(true, promote(y, k)...)
+        S = _gamma_tail(true, promote(y, k, term * k / y)...)
         return (true, true), S, mean * (S + term)
     end
     # Taking the term off loses digits near zero.
     if primal(y) > 0.1 * primal(k + 1)
-        F = _gamma_tail(false, promote(y, k)...)
+        F = _gamma_tail(false, promote(y, k, term * k / y)...)
         return (false, false), F, mean * (F - term)
     end
-    G = _gamma_tail(false, promote(y, k + 1)...)
+    G = _gamma_tail(false, promote(y, k + 1, term)...)
     return (false, false), G + term, mean * G
 end
 # A few terms of the continued fraction of each tail, enough far from the mean.
@@ -77,18 +77,21 @@ function _logtail(::Type{Gamma}, upper, t, (k, θ))
     return log_term - log1p(-y / f)
 end
 
-_gamma_tail(upper, y::T, k::T) where {T <: AbstractFloat} =
+# A tail of a gamma of shape `k`, with its density if that is known.
+_gamma_tail(upper, y::T, k::T, _ = nothing) where {T <: AbstractFloat} =
     gamma_inc(k, y)[1 + upper]
+_gamma_tail(upper, y::Dual, k::Dual) =
+    _gamma_tail(upper, y, k, exp((k - 1) * log(y) - y - loggamma(k)))
 # The derivative in the shape is a one-sided difference of the log, which costs
 # a single evaluation. The log bends mostly as its leading factor does,
 # `1 / Γ(k)` above and `1 / Γ(k + 1)` below, and that is put right. A smaller
 # step would let rounding through, which a narrow window multiplies. A second
 # derivative needs a central difference, with a longer step.
-function _gamma_tail(upper, y::D, k::D) where {T, D <: Dual{T}}
+function _gamma_tail(upper, y::D, k::D, density::D) where {T, D <: Dual{T}}
     y0, k0 = ForwardDiff.value(y), ForwardDiff.value(k)
     F(k) = _gamma_tail(upper, y0, k)
     F0, ϵ, near = F(k0), eps(typeof(primal(k0))), min(k0, one(k0))
-    dy = (upper ? -1 : 1) * exp((k0 - 1) * log(y0) - y0 - loggamma(k0))
+    dy = (upper ? -1 : 1) * ForwardDiff.value(density)
     dk = if iszero(partials(k)) || iszero(F0)
         zero(k0)
     elseif k0 isa Dual
@@ -140,19 +143,18 @@ end
 
 # The sides used, and the mean of the tail over `[h - w, h]`. `sides` asks for
 # certain ones. In a window that is narrow for where it is the form above
-# cancels, more so in each derivative, and three points of the tail do not.
+# cancels, more so in each derivative, and two points of the tail do not.
 @inline function _mean_tail(
         ::Type{L}, state, h, w, p, sides = nothing
     ) where {L}
     shared, t, last_sides, F_t, M_t = state
     T = typeof(F_t)
     h0, w0 = _held_end(h), _held_end(w)
-    if primal(w0) < primal(h0) / 100 && primal(w0) * _slope(L, h0, p) < 1
-        sides, v, _ = _tails(L, sides, h - w / 2, p, shared)
-        reach = w * oftype(w0, sqrt(0.15))
-        _, v_l, _ = _tails(L, sides, h - w / 2 - reach, p, shared)
-        _, v_h, _ = _tails(L, sides, h - w / 2 + reach, p, shared)
-        return sides, T((5 * (v_l + v_h) + 8 * v) / 18), state
+    if primal(w0) < primal(h0) / 100 && 4 * primal(w0) * _slope(L, h0, p) < 1
+        mid, reach = h - w / 2, w / oftype(w0, sqrt(12))
+        sides, v_h, _ = _tails(L, sides, mid + reach, p, shared)
+        _, v_l, _ = _tails(L, sides, mid - reach, p, shared)
+        return sides, T((v_l + v_h) / 2), state
     end
     l0 = h0 - w0
     sides, F_h, M_h = _tails(L, sides, h0, p, shared)
