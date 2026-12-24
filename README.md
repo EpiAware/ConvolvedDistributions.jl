@@ -18,6 +18,7 @@ Get the distribution of a sum, difference, product or ratio of independent quant
 - Use an exact formula where one exists and numerical integration otherwise, without choosing between them.
 - Take the gap between two events, or a product or ratio of two quantities, in the same way.
 - Add up a random number of values, such as the cases from a random number of clusters.
+- Get the distribution of an outbreak size, or of a count whose mean varies between people.
 
 ## Getting started
 
