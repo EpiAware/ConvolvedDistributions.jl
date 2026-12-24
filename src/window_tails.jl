@@ -50,7 +50,7 @@ _slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
     upper = sides === nothing ? primal(y) > primal(k) : first(sides)
     term = exp(k * log(y) - y - log_g)
     if upper
-        S = primal(y) > 1.5 * max(primal(k), 1) ? term * _upper_ratio(y, k) :
+        S = primal(y) > max(1.5 * primal(k), 2) ? term * _upper_ratio(y, k) :
             _gamma_tail(true, promote(y, k, term * k / y)...)
         return (true, true), S, mean * (S + term)
     end
@@ -65,8 +65,8 @@ function _logtail(::Type{Gamma}, upper, t, (k, θ))
         (upper ? log(_upper_ratio(y, k)) : log1p(_lower_ratio(y, k)))
 end
 
-# `Q(k, y)` and `P(k + 1, y)` over `y^k e^-y / Γ(k + 1)`, to 1e-7 where they
-# are used above. Each fraction is a recurrence, in units of `y` or `k + 1` that
+# `Q(k, y)` and `P(k + 1, y)` over `y^k e^-y / Γ(k + 1)`, to 1e-8 where they
+# are used above, as a window multiplies an error between its ends. Each fraction is a recurrence, in units of `y` or `k + 1` that
 # keep it in range.
 function _upper_ratio(y, k)
     u = inv(y)

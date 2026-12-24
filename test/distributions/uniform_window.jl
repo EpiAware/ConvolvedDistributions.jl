@@ -124,33 +124,40 @@ end
     end
 end
 
-# Either side of where a tail passes between a continued fraction and an
-# incomplete gamma, against 120 digit arithmetic.
+# A tail passes between a continued fraction and an incomplete gamma at 0.6 of
+# the shape plus one, and at 2 or 1.5 of the shape, in units of the scale. The
+# narrower windows have an end on each side, where a mismatch would show most.
+# The expected values come from 120 digit arithmetic.
 @testitem "a window of a Gamma holds across the forms of its tails" begin
     using Distributions, ForwardDiff
 
-    for (f, θ, x, expected, slopes) in (
+    for (f, θ, w, x, expected, slopes) in (
             (
-                logccdf, [0.7, 3.0], 4.4, -1.7762801430498654,
-                [1.934021650951546, 0.4963404735999859],
-            ), (
-                logccdf, [0.7, 3.0], 4.6, -1.8531181955723004,
-                [1.9689973927221727, 0.5194345714587407],
-            ), (
-                logcdf, [5.3, 0.8], 3.0, -1.768740292646398,
-                [-0.7019855474613633, -3.534814293138842],
-            ), (
-                logcdf, [5.3, 0.8], 3.1, -1.660895394714574,
-                [-0.6714243691736413, -3.4375112189101973],
-            ), (
-                logccdf, [5.3, 0.8], 6.3, -1.6826558601903638,
-                [0.6046146581401752, 4.542838694538202],
-            ), (
-                logccdf, [5.3, 0.8], 7.4, -2.4225359944491296,
-                [0.7383584269405162, 6.084348492737918],
+                logccdf, [0.05, 1.7], 0.05, 3.42, -5.933444592093043,
+                [21.484489868305133, 1.60238941779445],
+            ),
+            (
+                logccdf, [0.7, 3.0], 1.0, 5.9, -2.3446092742341684,
+                [2.1679631819102068, 0.6685134250185252],
+            ),
+            (
+                logccdf, [0.7, 3.0], 1.0, 6.5, -2.567791823921723,
+                [2.2468644091436016, 0.7368689307543561],
+            ),
+            (
+                logcdf, [5.3, 0.8], 1.0, 3.5, -1.292045425094902,
+                [-0.561059654175693, -3.057688568501047],
+            ),
+            (
+                logcdf, [5.3, 0.8], 0.05, 3.05, -1.2777674823038851,
+                [-0.5676485519988661, -3.093429967606471],
+            ),
+            (
+                logccdf, [5.3, 0.8], 1.0, 6.8, -2.008088244164229,
+                [0.6670938135488036, 5.235655180822087],
             ),
         )
-        value(v) = f(convolved(Gamma(v...), Uniform(0.0, 1.0)), x)
+        value(v) = f(convolved(Gamma(v...), Uniform(0.0, w)), x)
         @test value(θ) ≈ expected rtol = 1.0e-7
         @test ForwardDiff.gradient(value, θ) ≈ slopes rtol = 1.0e-5
     end
