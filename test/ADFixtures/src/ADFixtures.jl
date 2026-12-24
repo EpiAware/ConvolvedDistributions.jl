@@ -452,16 +452,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # The mass of a delay with no closed form in a window, at zero and beyond.
     _push!(
         "Uniform-window cdf of a Convolved Gamma+LogNormal delay",
-        (θ, xs) -> let c = convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.5))
-            sum(
-                x -> ConvolvedDistributions.uniform_window_cdf(
-                    c, Uniform(0.0, 1.0), x,
-                    t -> ConvolvedDistributions.gl_integrate(
-                        u -> u * pdf(c, u), zero(t), t
-                    )
-                ),
-                xs
-            )
+        (θ, xs) -> begin
+            c = convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.5))
+            d = convolved(c, Uniform(0.0, 1.0))
+            sum(x -> cdf(d, x), xs)
         end,
         [2.0, 0.3], [0.0, 0.5, 3.0]
     )

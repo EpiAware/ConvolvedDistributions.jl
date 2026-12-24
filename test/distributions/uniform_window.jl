@@ -179,41 +179,33 @@ end
     end
 end
 
-@testitem "the mean of a delay below and above a point" begin
-    using ConvolvedDistributions: partial_expectation, upper_partial_expectation
+@testitem "the two tails and partial means of a law add up" begin
+    using ConvolvedDistributions: _family, _numbers, _origin, _setup, _tails_at
     using Distributions
 
     for delay in (
             Gamma(2.0, 1.5), Gamma(0.5, 3.0), Gamma(10.0, 0.2),
             LogNormal(1.5, 0.5), LogNormal(1.5, 9.0), Weibull(2.0, 1.5),
-            Weibull(1.5, 2.0), Weibull(0.7, 3.0),
+            Weibull(0.7, 3.0), Exponential(2.0), InverseGamma(2.5, 3.0),
+            LogLogistic(3.0, 2.5), Pareto(2.5, 1.2), Beta(2.0, 3.0),
+            Uniform(1.0, 4.0), Normal(3.0, 1.3),
         )
-        below = partial_expectation(delay)
-        above = upper_partial_expectation(delay)
-        for t in (0.5, 2.0, 8.0)
-            @test below(t) + above(t) ≈ mean(delay) rtol = 1.0e-10
-        end
-        @test below(0.0) == 0.0
-        @test above(0.0) ≈ mean(delay) rtol = 1.0e-14
-        for t in (-1.0e-12, -1.0)
-            @test below(t) == 0.0
-            @test above(t) ≈ mean(delay) rtol = 1.0e-14
+        L, p, o = _family(delay), _numbers(delay), _origin(delay)
+        shared = _setup(L, p...)
+        for x in (-1.0, 0.0, 0.3, 0.9, 2.0, 3.5, 8.0)
+            _, F, below = _tails_at(L, (false, false), x - o, p, shared)
+            _, S, above = _tails_at(L, (true, true), x - o, p, shared)
+            @test F ≈ cdf(delay, x) atol = 1.0e-9
+            @test S ≈ ccdf(delay, x) atol = 1.0e-9
+            @test below + above ≈ mean(delay) - o rtol = 1.0e-8
         end
     end
-
-    # The mean is infinite.
-    @test_throws DomainError partial_expectation(LogLogistic(2.0, 1.0))
-    @test_throws DomainError upper_partial_expectation(LogLogistic(2.0, 0.8))
 
     # A shape so large that its gamma function overflows, as a sampler can
     # propose. All of the mass is far above these points.
     for shape in (1.0097410503568854e32, 5.363748528908569e195)
-        delay = Gamma(shape, 1.0)
-        d = convolved(Uniform(0.0, 1.0), delay)
+        d = convolved(Uniform(0.0, 1.0), Gamma(shape, 1.0))
         for t in (0.5, 1.0, 4.0, 100.0)
-            @test partial_expectation(delay)(t) ≈ 0.0 atol = 1.0e-6
-            @test upper_partial_expectation(delay)(t) ≈ mean(delay) rtol =
-                1.0e-6
             @test !any(isnan, (cdf(d, t), pdf(d, t), logpdf(d, t)))
         end
     end
@@ -416,8 +408,7 @@ end
 end
 
 @testitem "a window beside a delay with no finite mean, and in Float32" begin
-    using ConvolvedDistributions: evaluation_path, uniform_window_cdf,
-        uniform_window_ccdf
+    using ConvolvedDistributions: evaluation_path
     using Distributions
 
     # The LogLogistic survival stays accurate deep in the upper tail, where
@@ -634,19 +625,6 @@ end
         @test logcdf(d, x) ≈ reference rtol = 1.0e-7
         @test cdf(d, x) ≈ exp(reference) rtol = 1.0e-10
     end
-
-    # The series and the integration-by-parts form agree where both are
-    # accurate.
-    delay = Gamma(3.0, 1.2)
-    window = Uniform(0.0, 2.0)
-    k, θ = shape(delay), scale(delay)
-    closure = t -> k * θ * cdf(Gamma(k + 1, θ), t)
-    for x in (0.2, 0.7, 1.2, 1.9)
-        @test cdf(convolved(delay, window), x) ≈
-            ConvolvedDistributions.uniform_window_cdf(
-            delay, window, x, closure
-        ) rtol = 1.0e-9
-    end
 end
 
 # The expected logs come from 77 digit arithmetic, on both sides of where a tail
@@ -733,9 +711,8 @@ end
     end
 end
 
-@testitem "Vector uniform_window_cdf and ccdf match the scalar methods" begin
+@testitem "a batch through a window matches one point at a time" begin
     using Distributions
-    const CD = ConvolvedDistributions
 
     # A regular grid spaced by the window width shares the component CDF
     # between adjacent windows; the other grids cover points below the
@@ -751,14 +728,15 @@ end
         Weibull(1.5, 3.0), Exponential(2.0), Normal(5.0, 2.0),
     )
     windows = (Uniform(0.0, 1.0), Uniform(0.0, 0.5), Uniform(-1.0, 2.0))
+    convolved_ccdf = ConvolvedDistributions.convolved_ccdf
     for c in comps, w in windows, xs in grids
         d = convolved(c, w)
         @test isequal(
-            CD.uniform_window_cdf(c, w, xs),
+            cdf(d, xs),
             [cdf(d, x) for x in xs]
         )
         @test isequal(
-            CD.uniform_window_ccdf(c, w, xs),
+            convolved_ccdf(d, d.components, xs, d.method),
             [ccdf(d, x) for x in xs]
         )
     end
@@ -768,14 +746,13 @@ end
     @test cdf(d, xs) == [cdf(d, x) for x in xs]
 end
 
-@testitem "Vector uniform_window_cdf ForwardDiff gradient" begin
+@testitem "the gradient of a batch through a window" begin
     using Distributions
     using ForwardDiff
-    const CD = ConvolvedDistributions
 
     xs = collect(0.0:1.0:30.0)
     w = Uniform(0.0, 1.0)
-    shared(θ) = sum(CD.uniform_window_cdf(Gamma(θ[1], θ[2]), w, xs))
+    shared(θ) = sum(cdf(convolved(Gamma(θ[1], θ[2]), w), xs))
     function pointwise(θ)
         d = convolved(Gamma(θ[1], θ[2]), w)
         return sum(cdf(d, x) for x in xs)
@@ -818,7 +795,9 @@ end
         delay isa Union{LogNormal, Weibull} || continue
         d = convolved(delay, window)
         xs = [x, x + w]
-        @test ConvolvedDistributions.uniform_window_ccdf(delay, window, xs) ≈
+        above_each =
+            ConvolvedDistributions.convolved_ccdf(d, d.components, xs, d.method)
+        @test above_each ≈
             ccdf.(d, xs) rtol = 1.0e-7
     end
     # Log masses of one day, by integrals in extended precision.
@@ -842,8 +821,7 @@ end
 
 @testitem "The gradient of a batch whose windows meet" begin
     using Distributions, ForwardDiff
-    using ConvolvedDistributions: partial_expectation, uniform_window_ccdf,
-        upper_partial_expectation
+    using ConvolvedDistributions: convolved_ccdf
 
     # Points one window width apart share a CDF, and the first is exactly the
     # width of the window away from its start.
@@ -856,10 +834,10 @@ end
         θ -> Beta(θ[3], θ[4]), θ -> Chisq(θ[4]),
     )
     window(θ) = Uniform(θ[1], θ[1] + θ[2])
-    survival(d, w, x::Real) = uniform_window_ccdf(
-        d, w, x, partial_expectation(d), upper_partial_expectation(d)
-    )
-    survival(d, w, x) = uniform_window_ccdf(d, w, x)
+    function survival(d, w, x)
+        law = convolved(d, w)
+        return convolved_ccdf(law, law.components, x, law.method)
+    end
     probability(d, w, x) = cdf(convolved(d, w), x)
     θ = [0.0, 1.0, 2.0, 1.3]
     for delay in delays, f in (probability, survival)

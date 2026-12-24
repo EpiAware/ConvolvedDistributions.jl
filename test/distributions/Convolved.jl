@@ -405,16 +405,11 @@ end
     @test partype(compound(Poisson(2.0), g)) === D
     @test @inferred(partype(convolved(g, ln))) === D
 
-    # A uniform-window mass of a delay with `Dual` parameters keeps the
-    # tangent, at an observation of 0 and at a positive one.
+    # A delay with no closed form keeps its derivatives through a window, at an
+    # observation of 0 and at a positive one.
     f(θ, x) = begin
         c = convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.5))
-        ConvolvedDistributions.uniform_window_cdf(
-            c, Uniform(0.0, 1.0), x,
-            t -> ConvolvedDistributions.gl_integrate(
-                u -> u * pdf(c, u), zero(t), t
-            )
-        )
+        cdf(convolved(c, Uniform(0.0, 1.0)), x)
     end
     θ = [2.0, 0.3]
     for x in (0.0, 0.5, 3.0)
