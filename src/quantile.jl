@@ -31,14 +31,14 @@ plain `Float64` that carries no gradient.
 
 # Arguments
 - `dist`: a distribution, or any object with `cdf(dist, x)`.
-- `p`: target probability in `[0, 1]`, or with `tail = :logccdf` the log
-  survival target `log(1 - q)` in `[-Inf, 0]`.
+- `p`: target probability in `[0, 1]`, or its log in `[-Inf, 0]` with
+  `tail = :logcdf`, or the log of the survival there with `tail = :logccdf`.
 
 # Keyword arguments
 - `tail`: `:lower` (the default) searches the `cdf` for `p`. `:upper` searches
   the `logccdf` for `log1p(-p)`, which is accurate where `1 - cdf` would round
-  to zero; `dist` then needs a `logccdf` method. `:logccdf` takes `p` as the log
-  survival target itself, for a survival too small for `1 - p` to hold.
+  to zero; `dist` then needs a `logccdf` method. `:logcdf` and `:logccdf` take
+  `p` as a log, for a probability or a survival too small for `p` to hold.
 - `start`: a point to search from. A good one saves evaluations and does not
   change the answer.
 
@@ -87,10 +87,12 @@ function cdf_bracket_quantile(
         dist, p::Real; tail::Symbol = :lower,
         start::Union{Nothing, Real} = nothing
     )::Float64
-    tail in (:lower, :upper, :logccdf) || throw(
-        ArgumentError("`tail` must be :lower, :upper or :logccdf, got :$tail.")
+    tail in (:lower, :upper, :logcdf, :logccdf) || throw(
+        ArgumentError(
+            "`tail` must be :lower, :upper, :logcdf or :logccdf, got :$tail."
+        )
     )
-    log_target = tail === :logccdf
+    log_target = tail in (:logcdf, :logccdf)
     (log_target ? p <= 0 : 0 <= p <= 1) || throw(
         DomainError(
             p, log_target ? "`p` must lie in [-Inf, 0]." :
@@ -99,13 +101,19 @@ function cdf_bracket_quantile(
     )
     lo = _support_bound(minimum, dist, -Inf)
     hi = _support_bound(maximum, dist, Inf)
-    iszero(p) && return lo
-    p == (log_target ? -Inf : 1) && return hi
+    least, most = tail === :logcdf ? (-Inf, 0.0) :
+        tail === :logccdf ? (0.0, -Inf) : (0.0, 1.0)
+    p == least && return lo
+    p == most && return hi
     # `level` increases, and first reaches `target` at the quantile.
     pf = Float64(primal(p))
-    target = tail === :lower ? pf : log_target ? -pf : -log1p(-pf)
-    level(x) = tail === :lower ? Float64(primal(cdf(dist, x))) :
-        -Float64(primal(logccdf(dist, x)))
+    target = tail === :upper ? -log1p(-pf) : tail === :logccdf ? -pf : pf
+    level(x) = Float64(
+        primal(
+            tail === :lower ? cdf(dist, x) : tail === :logcdf ?
+                logcdf(dist, x) : -logccdf(dist, x)
+        )
+    )
     # A law on the integers is only asked for its `cdf` at integers.
     lattice = _component_support(typeof(dist)) === Discrete
     snap = lattice ? round : identity

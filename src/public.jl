@@ -31,6 +31,9 @@ public evaluation_path, has_closed_form, is_exact
 # adds an `integrate` method.
 public GaussLegendre, integrate, gl_integrate, is_default_payload
 
+# The probability of an interval, for any law.
+public mass, logmass
+
 # Solver-method dispatch: the per-quantity multiple-dispatch
 # extension points a downstream package (or this one) adds an analytic
 # pair method to (on a tuple-typed `components` argument), plus the shared

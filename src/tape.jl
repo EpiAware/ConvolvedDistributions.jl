@@ -6,8 +6,10 @@
 # law rebuilt by `map_params`.
 function _replayed(f::F, d, x, rest...) where {F}
     # A number on a tape is not held in plain bits.
-    isbits(d) && isbitstype(eltype(x)) && return f(d, x, rest...)
+    isbits(d) && isbitstype(eltype(x)) && all(isbits, rest) &&
+        return f(d, x, rest...)
     _is_plain(safe_partype(d)) && _is_plain(eltype(x)) &&
+        all(r -> _is_plain(typeof(r)), rest) &&
         return forward_differentiated(f, d, x, rest...)
     return forward_differentiated(_as_float, d, x, f, rest...)
 end
@@ -16,7 +18,11 @@ _is_plain(::Type{T}) where {T} = T <: AbstractFloat || isbitstype(T)
 _as_float(d, x, f::F, rest...) where {F} = float(f(d, x, rest...))
 
 # `generic`, such as `convolved_cdf`, for the methods of a combination.
-_answer(generic::F, d, x) where {F} = _replayed(_direct, d, x, generic)
+function _answer(generic::F, d, x) where {F}
+    _has_own_rule(d, generic) && return _direct(d, x, generic)
+    return _replayed(_direct, d, x, generic)
+end
+_has_own_rule(d, generic) = false
 _direct(d, x, generic::F) where {F} = generic(d, _parts(d), x, d.method)
 
 _parts(d::Convolved) = d.components

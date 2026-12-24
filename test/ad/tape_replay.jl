@@ -68,6 +68,36 @@
     check(batch, [0.3, 0.8], [0.6, 0.5])
 end
 
+# The ends of an interval move past the support and from one tail to the other.
+@testitem "A compiled tape of an interval's mass replays anywhere" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: mass, logmass
+    import ForwardDiff, ReverseDiff
+
+    uniforms(x) = convolved(Uniform(0.0, x[1]), Uniform(0.0, x[2]))
+    seen(x) = convolved(Gamma(x[1], x[2]), Uniform(0.0, 1.0))
+    cases = (
+        (x -> mass(uniforms(x), 1.0, 3.0), [1.0, 1.0], [2.0, 2.5]),
+        (x -> mass(Gamma(2.0, 1.0), x[1], x[2]), [-1.0, 0.5], [1.0, 9.0]),
+        (x -> mass(Gamma(2.0, 1.0), 1.0, x[1]), [2.0], [20.0]),
+        (x -> logmass(Gamma(x[1], x[2]), 3.0, 4.0), [2.0, 1.0], [2.0, 0.004]),
+        (x -> logmass(seen(x), 3.0, 4.0), [2.0, 1.0], [2.0, 0.003]),
+        (
+            x -> logmass(seen(x), x[3], x[4]), [2.0, 1.0, -1.0, 0.5],
+            [2.0, 0.7, 2.0, 5.0],
+        ),
+    )
+    for (f, a, b) in cases, (recorded, replayed) in ((a, b), (b, a))
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        gradient = similar(replayed)
+        ReverseDiff.gradient!(gradient, tape, replayed)
+        @test gradient ≈ ForwardDiff.gradient(f, replayed) rtol = 1.0e-8
+        @test ReverseDiff.value(tape.tape.output) ≈ f(replayed) rtol = 1.0e-10
+    end
+end
+
 # A package that holds a sum inside its own law puts all of it on the tape.
 @testitem "A sum inside another call replays on a tape" tags = [
     :ad, :reversediff_compiled,

@@ -25,7 +25,7 @@ const QA_CONFIG = (
     # ExplicitImports `ignore`: symbols an extension legitimately imports
     # non-publicly (kit-check order dependence; see EpiAwarePackageTools
     # issue on deterministic ExplicitImports scope).
-    ei_ignore = (),
+    ei_ignore = (:Dual, :Partials, :partials),
 
     # Docstring `crossref_ignore`: upstream names docstrings link to via
     # `[`name`](@ref)`, e.g. (:pdf, :cdf, :logpdf).
