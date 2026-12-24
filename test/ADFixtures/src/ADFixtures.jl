@@ -329,10 +329,10 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             "Convolved $name of delays, a batch of days", both,
             [2.1, 3.3, 1.55, 0.52], collect(1.0:last)
         )
-        θ₀ = [2.1, 3.3, 1.55, 0.52]
         _push!(
             "Convolved $name of delays wrt the days",
-            days -> both(θ₀, days), collect(1.0:12.0)
+            (days, θ) -> both(θ, days), collect(1.0:12.0),
+            [2.1, 3.3, 1.55, 0.52]
         )
     end
     _push!(

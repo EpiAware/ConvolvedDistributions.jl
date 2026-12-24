@@ -93,7 +93,8 @@ end
 _starts_at_zero(c) = false
 function _starts_at_zero(c::ContinuousUnivariateDistribution)
     c isa _Combination && return false
-    marked = _mapped_law(p -> Dual{_RuleTag}(primal(p), one(primal(p))), c)
+    mark(p) = Dual{_RuleTag}(primal(p), one(primal(p)))
+    marked = _rebuilt_law(law -> map_params(mark, law), c)
     marked isa typeof(c) && return false
     low = minimum(marked)
     return iszero(primal(low)) && !(low isa Dual && !iszero(partials(low))) &&
@@ -103,8 +104,8 @@ end
 # The distance between the quartiles.
 _spread(c) = _window_quantile(c, 0.75) - _window_quantile(c, 0.25)
 
-# `f(d, t)` at each node of each cell, times the weight of the node. Nothing here
-# maps over the tuples of `_CELL`: Julia maps a long tuple through a
+# `f(d, t)` at each node of each cell, times the weight of the node. Nothing
+# here maps over the tuples of `_CELL`: Julia maps a long tuple through a
 # `Vector{Any}`, which can crash the garbage collector under Enzyme forward.
 function _fill_table(f::F, d, cells, nodes, weights) where {F}
     h, n = cells.width, maximum(cells.below)

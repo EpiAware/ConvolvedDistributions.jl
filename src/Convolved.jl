@@ -478,10 +478,10 @@ end
 # The primal law of a component, or the component itself when it names no
 # parameters to rebuild from: a duck type is refused with an `ArgumentError`,
 # and a `Distribution` with no `params` fails inside `Distributions.params`.
-_primal_law(comp) = _mapped_law(primal, comp)
-function _mapped_law(g::G, comp) where {G}
+_primal_law(comp) = _rebuilt_law(primal_distribution, comp)
+function _rebuilt_law(rebuild::F, comp) where {F}
     return try
-        map_params(g, comp)
+        rebuild(comp)
     catch e
         e isa ArgumentError ||
             e isa MethodError && e.f === Distributions.namedparams || rethrow()
