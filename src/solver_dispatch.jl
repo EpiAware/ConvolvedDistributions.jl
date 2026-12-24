@@ -1415,9 +1415,8 @@ ratio_pair(x, y) = nothing
 # Normal(0, σx) / Normal(0, σy) ~ Cauchy(0, σx / σy). Only the zero-mean
 # case is analytic: the general Marsaglia-Hinkley density has no
 # elementary closed form and no `Distributions.jl` type, so non-zero
-# means stay on the numeric path. Branching on `iszero(μ)` is
-# parameter-value dependent; see the `Ratio` docstring for the resulting
-# AD hazard exactly at zero means.
+# means stay on the numeric path. The gradient in a mean is zero there by
+# symmetry; the `Ratio` docstring has what that leaves out.
 function ratio_pair(x::Normal, y::Normal)
     μx, σx = params(x)
     μy, σy = params(y)
