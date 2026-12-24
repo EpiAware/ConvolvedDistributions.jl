@@ -93,6 +93,27 @@ Distributions.cdf(d::_Ending, x::Real) =
 Distributions.ccdf(d::_Ending, x::Real) = 1 - cdf(d, x)
 ConvolvedDistributions.occurrence_probability(d::_Ending) = d.happens
 
+# An event with a hazard that is constant over each day, and after the last.
+struct _DailyHazard{T <: Real} <: ContinuousUnivariateDistribution
+    rates::Vector{T}
+    before::Vector{T}       # the hazard summed up to the start of each day
+end
+function _DailyHazard(rates)
+    rates = collect(rates)
+    return _DailyHazard(rates, collect(cumsum(rates) .- rates))
+end
+Distributions.params(d::_DailyHazard) = (d.rates,)
+Distributions.partype(::_DailyHazard{T}) where {T} = T
+Distributions.minimum(::_DailyHazard) = 0.0
+Distributions.maximum(::_DailyHazard) = Inf
+function _summed_hazard(d::_DailyHazard, x)
+    day = clamp(floor(Int, x), 0, length(d.rates) - 1)
+    return d.before[day + 1] + d.rates[day + 1] * max(x - day, zero(x))
+end
+Distributions.cdf(d::_DailyHazard, x::Real) = -expm1(-_summed_hazard(d, x))
+Distributions.ccdf(d::_DailyHazard, x::Real) = exp(-_summed_hazard(d, x))
+Distributions.logccdf(d::_DailyHazard, x::Real) = -_summed_hazard(d, x)
+
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
 struct _GatedExponential{T <: Real} <: ContinuousUnivariateDistribution
@@ -374,6 +395,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             return mass(gated, x, x + θ[4]) + logmass(gated, x, x + θ[4])
         end,
         [2.0, 1.0, 3.0, 0.7], [0.8, 1.5, 2.6]
+    )
+    _push!(
+        "Masses and log masses of days under a daily hazard",
+        (θ, xs) -> begin
+            law = _DailyHazard(θ)
+            sum(x -> mass(law, x, x + 1) + logmass(law, x, x + 1), xs)
+        end,
+        0.05 .+ 0.02 .* sin.(1:12), collect(0.0:14.0)
     )
     # Intervals to before and past the fitted end of a law that may not happen.
     _push!(
