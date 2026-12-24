@@ -4,7 +4,7 @@
 
 ## Scope
 
-Gives ReverseDiff the gradient rule for a `Gamma` or `LogNormal` delay seen through a uniform window.
+Gives ReverseDiff the gradient rule for a common delay seen through a uniform window.
 A compiled tape works the window out again at each replay, so it holds at parameters far from those it was recorded at.
 Load ReverseDiff alongside ConvolvedDistributions to get it.
 

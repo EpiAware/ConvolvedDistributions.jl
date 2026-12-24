@@ -68,9 +68,10 @@ end
 # `shift` is the log of that.
 
 # `(I, D, e, f)`, with bounds `e` and `f` on the rounding errors of `I` and `D`,
-# which are infinite where the form does not apply; `nothing` for a delay
-# without one.
-_tilted_terms(comp, r, q, d, shift) = nothing
+# which are infinite where the form does not apply.
+const _TiltedLaw = Union{
+    Exponential, Uniform, Normal, Gamma, Erlang, Chisq, LogNormal,
+}
 _no_terms(x) = (oftype(x, NaN), oftype(x, NaN), Inf, Inf)
 function _closed_terms(I, M)
     e, f = _CLOSED_ROUNDING * primal(I), _CLOSED_ROUNDING * primal(M)
@@ -211,26 +212,38 @@ function _tilted_type(comp, args...)
     return promote_type(map(float ∘ typeof, args)..., safe_partype(comp))
 end
 
+# Closed forms cancel, more so in a narrow window, so a smaller number than a
+# `Float64` is widened for them.
+_is_small(::Type{T}) where {T} =
+    typeof(primal(zero(T))) <: Union{Float16, Float32}
+_double(x::Real) = 1.0 * x
+_double(xs::AbstractVector) = map(_double, xs)
+_double(d::Distribution) = map_params(_double, d)
+
 # The closed form where it is accurate, else the numeric route. `value` gives
 # the result and its error.
 function _tilted_value(
         value::F, numeric::G, comp, pmin, pmax, r, x, method, ::Type{T}
     ) where {F, G, T}
+    closed = comp isa _TiltedLaw && !(method isa NumericSolver)
+    if closed && _is_small(T)
+        wide = map(_double, (comp, pmin, pmax, r, x))
+        W = typeof(_double(zero(T)))
+        p = _tilted_value(value, numeric, wide..., method, W)
+        return convert(T, p)
+    end
     w, d = pmax - pmin, x - pmin
     v = r * w
-    if !(method isa NumericSolver) && abs(primal(v)) >= _SMALL_TILT
-        terms = _tilted_terms(comp, r, d - w, d, _max2(v, zero(v)))
-        if terms !== nothing
-            I, D, e, f = terms
-            # `rel(v)`, over `exp(v)` for a positive tilt.
-            rel = _exp_rel_expm1(-abs(v))
-            p, error = value(
-                I / (w * rel), D / (v * rel), e / abs(primal(w * rel)),
-                f / abs(primal(v * rel)), d - w
-            )
-            isfinite(primal(p)) && error <= _TILTED_ERROR * primal(p) &&
-                return convert(T, p)
-        end
+    if closed && abs(primal(v)) >= _SMALL_TILT
+        I, D, e, f = _tilted_terms(comp, r, d - w, d, _max2(v, zero(v)))
+        # `rel(v)`, over `exp(v)` for a positive tilt.
+        rel = _exp_rel_expm1(-abs(v))
+        p, error = value(
+            comp, I / (w * rel), D / (v * rel), e / abs(primal(w * rel)),
+            f / abs(primal(v * rel)), d - w
+        )
+        isfinite(primal(p)) && error <= _TILTED_ERROR * primal(p) &&
+            return convert(T, p)
     end
     p = numeric(_tilted_sum(comp, pmin, pmax, r, method), x)
     return convert(T, p)
@@ -283,7 +296,7 @@ function _tilted_cdf(comp, x, pmin, pmax, r, method)
     x <= minimum(comp) + pmin && return zero(T)
     x >= maximum(comp) + pmax && return one(T)
     return _tilted_value(
-        (f, excess, e_f, e, q) -> (cdf_ad_safe(comp, q) + excess, e),
+        (comp, f, excess, e_f, e, q) -> (cdf_ad_safe(comp, q) + excess, e),
         _numeric_cdf,
         comp, pmin, pmax, r, x, method, T
     )
@@ -366,7 +379,7 @@ function _tilted_ccdf(comp, x, pmin, pmax, r, method)
     x <= minimum(comp) + pmin && return one(T)
     x >= maximum(comp) + pmax && return zero(T)
     return _tilted_value(
-        (f, excess, e_f, e, q) -> (ccdf_ad_safe(comp, q) - excess, e),
+        (comp, f, excess, e_f, e, q) -> (ccdf_ad_safe(comp, q) - excess, e),
         _route_ccdf,
         comp, pmin, pmax, r, x, method, T
     )
@@ -413,7 +426,7 @@ function _tilted_pdf(comp, x, pmin, pmax, r, method)
     isnan(x) && return convert(T, NaN)
     minimum(comp) + pmin < x < maximum(comp) + pmax || return zero(T)
     return _tilted_value(
-        (f, excess, e_f, e, q) -> (f, e_f), _numeric_pdf,
+        (comp, f, excess, e_f, e, q) -> (f, e_f), _numeric_pdf,
         comp, pmin, pmax, r, x, method, T
     )
 end

@@ -56,3 +56,32 @@ end
         end
     end
 end
+
+@testitem "A tape of a window keeps its slopes in single precision" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: logmass, tilted_window_ccdf
+    import ForwardDiff, ReverseDiff
+
+    makes = (p -> Gamma(p...), p -> LogNormal(p...), p -> Normal(p...))
+    window(w) = Uniform(zero(w), w)
+    quantities = (
+        (d, x, w) -> cdf(convolved(d, window(w)), x),
+        (d, x, w) -> sum(cdf(convolved(d, window(w)), [x, x + w])),
+        (d, x, w) -> logmass(convolved(d, window(w)), x, x + w),
+        (d, x, w) -> logpdf(convolved(d, window(w)), x),
+        (d, x, w) -> tilted_window_ccdf(d, zero(w), w, w / 2, x),
+    )
+    p, q = [2.0, 0.5], [1.5, 0.8]
+    for make in makes, f in quantities
+        single(p) = f(make(p), 2.5f0, 0.25f0)
+        tape = ReverseDiff.compile(
+            ReverseDiff.GradientTape(single, Float32.(p))
+        )
+        slopes = ReverseDiff.gradient!(tape, Float32.(q))
+        @test eltype(slopes) === Float32
+        exact = ForwardDiff.gradient(q -> f(make(q), 2.5, 0.25), q)
+        @test slopes ≈ exact rtol = 1.0e-5
+    end
+end

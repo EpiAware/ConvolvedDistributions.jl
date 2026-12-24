@@ -86,6 +86,10 @@ end
         d = convolved(make(p), window)
         @test isnan(mass(d, NaN, 2.0)) && isnan(logmass(d, 2.0, NaN))
         @test mass(d, 3.0, 3.0) == mass(d, -3.0, -1.0) == 0.0
+        for x in (-Inf, 3.0, Inf)
+            @test mass(d, x, x) == 0.0
+            @test logmass(d, x, x) == -Inf
+        end
         for (from, to) in ((-1.0, 0.8), (1.0, 2.0), (2.0, 9.0), (3.0, Inf))
             F(p) = logmass(convolved(make(p), window), from, to)
             @test mass(d, from, to) ≈ cdf(d, to) - cdf(d, from) atol = 1.0e-12
@@ -114,6 +118,30 @@ end
     logs = [logmass(d, x, x + 1.0) for x in 7000.0:7300.0]
     @test all(<(0.03), abs.(diff(logs) .+ 0.05))
     @test any(<(-360), logs)
+
+    # Far out, against 300 bit values.
+    d = convolved(LogNormal(1.5, 0.5), window)
+    for (day, value) in (
+            (100.0, -24.113545878125812), (200.0, -34.377966662384594),
+            (2000.0, -82.26870156332636),
+        )
+        @test logmass(d, day, day + 1) ≈ value atol = 1.0e-10
+    end
+
+    # The tails of a narrow delay underflow between its forms, on either side.
+    for (shape, x) in ((1.0e4, 15.0), (1.0e4, 7.5), (1.0e5, 12.0), (1.0e5, 9.0))
+        F(p) = logccdf(convolved(Gamma(p...), window), x)
+        G(p) = logcdf(convolved(Gamma(p...), window), x)
+        M(p) = logmass(convolved(Gamma(p...), window), x - 1, x)
+        p = [shape, 10 / shape]
+        for f in (F, G, M)
+            @test isfinite(f(p))
+            @test all(isfinite, ForwardDiff.gradient(f, p))
+        end
+    end
+    narrow = convolved(Gamma(1.0e4, 1.0e-3), window)
+    @test logccdf(narrow, 15.0) ≈ -645.5428216901947
+    @test logmass(narrow, 14.0, 15.0) ≈ -386.12290008733686
 end
 
 @testitem "the mass up to the end of a law that may never happen" begin

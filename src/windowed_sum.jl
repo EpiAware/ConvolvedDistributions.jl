@@ -8,10 +8,8 @@
 # Each expectation is one integral over `Y`, on the panels a sum of the two
 # delays has, because `E[(r - X)^+]` and `E[(X - r)^+]` have closed forms.
 
-# The laws with a closed form for the mean of a part of them.
-const _LawWithMean = Union{_TailLaw, _WINDOW_FAMILIES}
 const _WindowedSum = Convolved{
-    <:Tuple{_LawWithMean, ContinuousUnivariateDistribution, Uniform},
+    <:Tuple{_TailLaw, ContinuousUnivariateDistribution, Uniform},
     <:NumericSolver,
 }
 
@@ -21,12 +19,6 @@ struct _Excess <: _Quantity end        # E[(R - r)^+], for `r` in the support
 _partial(::_Below) = _Shortfall()
 _partial(::_Above) = _Excess()
 
-function _kernel(::_Shortfall, op, R, t, r)
-    return r * cdf_ad_safe(R, r) - partial_expectation(R)(r)
-end
-function _kernel(::_Excess, op, R, t, r)
-    return upper_partial_expectation(R)(r) - r * ccdf_ad_safe(R, r)
-end
 # Past the support these are lines in `r`, which `_windowed_mass` adds.
 _saturated(::Union{_Shortfall, _Excess}, R, above::Bool) = 0.0
 
@@ -41,16 +33,13 @@ _past_support(p::_PairPoints{T}) where {T} = _PairPoints{T}(
     p.c, map(_ -> T(NaN), p.r), p.cpowers, (T(Inf), T(Inf)),
     p.cpeaks, (T(Inf), T(Inf))
 )
-# One evaluation gives both terms.
 _kernel(::_Shortfall, op, R::_TailLaw, t, r) =
-    _forward_rule(_Partial{false, _family(R)}(), r, _numbers(R)...)
+    _forward_rule(_Partial{false, _family(R)}(), r - _origin(R), _numbers(R)...)
 _kernel(::_Excess, op, R::_TailLaw, t, r) =
-    _forward_rule(_Partial{true, _family(R)}(), r, _numbers(R)...)
+    _forward_rule(_Partial{true, _family(R)}(), r - _origin(R), _numbers(R)...)
 struct _Partial{Upper, L} <: Function end
 function (::_Partial{Upper, L})(r, p::Vararg{Real, N}) where {Upper, L, N}
-    shared = _setup(L, p...)
-    primal(r) > 0 || return Upper ? first(shared) - r : zero(first(shared) - r)
-    _, F, M = _tails(L, (Upper, Upper), r, p, shared)
+    _, F, M = _tails_at(L, (Upper, Upper), r, p, _setup(L, p...))
     return Upper ? M - r * F : r * F - M
 end
 _kernel(::_Shortfall, op, R::_PastSupport, t, r) = r - R.mean
@@ -152,8 +141,8 @@ function _with_window(x, y, window, method)
     _component_support(typeof(x)) === Continuous &&
         _component_support(typeof(y)) === Continuous || return nothing
     (_mixes_masses(x) || _mixes_masses(y)) && return nothing
-    components = x isa _LawWithMean ? (x, y, window) :
-        y isa _LawWithMean ? (y, x, window) : return nothing
+    components = x isa _TailLaw ? (x, y, window) :
+        y isa _TailLaw ? (y, x, window) : return nothing
     components[2] isa ContinuousUnivariateDistribution || return nothing
     return Convolved(components, NumericSolver(method.solver))
 end

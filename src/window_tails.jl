@@ -12,12 +12,15 @@
 # logs that stay finite beyond that.
 
 # `_setup(L, p...)` is what every point of a family shares: the mean first.
+# `_ends(L, p...)` is the ends of the support, as plain numbers.
 # `_slope(L, t, p)` is about the most the log of a tail changes by per unit of
 # `t`.
-# `_tails(L, sides, t, p, shared)` is, at `t > 0`, the sides used, the tail and
-# the partial mean on them. `sides` is a flag for each, true for the upper one,
-# or `nothing` for whichever is smaller. `_logtail` is the log of a tail that
-# underflows.
+# `_tails(L, sides, t, p, shared)` is, inside the support, the sides used, the
+# tail and the partial mean on them. `sides` is a flag for each, true for the
+# upper one, or `nothing` for whichever is smaller. `_logtail` is the log of a
+# tail that underflows.
+
+_ends(::Type, p...) = (0.0, Inf)
 
 _setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)
 _slope(::Type{LogNormal}, t, (μ, σ)) =
@@ -36,33 +39,51 @@ function _tails(::Type{LogNormal}, sides, t, (μ, σ), (mean,))
 end
 function _logtail(::Type{LogNormal}, upper, t, (μ, σ))
     z = (log(t) - μ) / σ
-    return logerfc((upper ? invsqrt2 : -invsqrt2) * z) - logtwo
+    return _log_normal_tail(upper, z)
+end
+# `logerfc` gives up far out.
+function _log_normal_tail(upper, z)
+    u = (upper ? invsqrt2 : -invsqrt2) * z
+    return (primal(u) > 0 ? log(erfcx(u)) - u^2 : logerfc(u)) - logtwo
 end
 
-# The partial mean is the mean times a tail of a gamma of shape `k + 1`, and
-# `P(k, y) = P(k + 1, y) + y^k e^-y / Γ(k + 1)`. Away from the mean both are
-# that last term times a short continued fraction, which has every derivative
-# and costs less than an incomplete gamma.
+# The partial mean is the mean times a tail of a gamma of shape `k + 1`.
 _setup(::Type{Gamma}, k, θ) = (k * θ, loggamma(k + 1))
 _slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
 @inline function _tails(::Type{Gamma}, sides, t, (k, θ), (mean, log_g))
     y = t / θ
     upper = sides === nothing ? primal(y) > primal(k) : first(sides)
-    term = exp(k * log(y) - y - log_g)
-    if upper
-        S = primal(y) > max(1.5 * primal(k), 2) ? term * _upper_ratio(y, k) :
-            _gamma_tail(true, promote(y, k, term * k / y)...)
-        return (true, true), S, mean * (S + term)
-    end
-    G = primal(y) < 0.6 * primal(k + 1) ? term * _lower_ratio(y, k) :
-        _gamma_tail(false, promote(y, k, term * k / y)...) - term
-    return (false, false), G + term, mean * G
+    scale, at_k, above_k = _gamma_tails(upper, y, k, log_g)
+    return (upper, upper), scale * at_k, mean * scale * above_k
 end
 function _logtail(::Type{Gamma}, upper, t, (k, θ))
     y = t / θ
     log_term = k * log(y) - y - loggamma(k + 1)
     return log_term +
         (upper ? log(_upper_ratio(y, k)) : log1p(_lower_ratio(y, k)))
+end
+
+# The tails at `y` of gammas of shapes `k` and `k + 1`, over a scale that comes
+# first. They differ by `y^k e^-y / Γ(k + 1)`, which is the scale, and over it
+# the smaller is a short continued fraction. That has every derivative and costs
+# less than an incomplete gamma, except near the mean of a large shape.
+@inline function _gamma_tails(upper, y, k, log_g)
+    term = exp(k * log(y) - y - log_g)
+    low = primal(y) < 0.6 * primal(k + 1)
+    r = if upper && primal(y) > max(1.5 * primal(k), 2)
+        _upper_ratio(y, k)
+    elseif low || primal(y) < 10
+        P = _lower_ratio(y, k, low ? 6 : 12)
+        upper ? 1 / term - 1 - P : P
+    elseif iszero(primal(term))
+        # Both tails have underflowed, to nothing or to everything.
+        whole = oftype(term, upper == (primal(y) < primal(k)))
+        return one(term), whole, whole
+    else
+        tail = _gamma_tail(upper, promote(y, k, term * k / y)...) / term
+        upper ? tail : tail - 1
+    end
+    return upper ? (term, r, 1 + r) : (term, 1 + r, r)
 end
 
 # `Q(k, y)` and `P(k + 1, y)` over `y^k e^-y / Γ(k + 1)`, to 1e-8 where they
@@ -77,11 +98,11 @@ function _upper_ratio(y, k)
     end
     return k * u * q / p
 end
-function _lower_ratio(y, k)
+function _lower_ratio(y, k, terms = 6)
     u = inv(k + 1)
     x, c = y * u, k * u
-    p, q = c + 13 * u, one(c)
-    for i in 6:-1:1
+    p, q = c + (2 * terms + 1) * u, one(c)
+    for i in terms:-1:1
         g = (c + 2i * u) * p - (c + i * u) * x * q
         p, q = (c + (2i - 1) * u) * g + i * u * x * p, g
     end
@@ -114,6 +135,149 @@ function _gamma_tail(upper, y::D, k::D, density::D) where {T, D <: Dual{T}}
         F0 * (log(F(k0 + δ) / F0) / δ + bend * δ / 2)
     end
     return Dual{T}(F0, dy * partials(y) + dk * partials(k))
+end
+
+# With `x = (t / λ)^k` the tail is `e^-x`, and the partial mean is the mean
+# times a tail of a gamma of shape `1 + 1 / k` at `x`. That is `t e^-x` times a
+# ratio, which stays finite where the mean overflows.
+_setup(::Type{Weibull}, k, λ) =
+    (λ * gamma(1 + inv(k)), loggamma(1 + inv(k)))
+_slope(::Type{Weibull}, t, (k, λ)) = primal(k / t * (1 + (t / λ)^k))
+_power(t, k, λ) = exp(clamp(k * log(t / λ), -700, 300))
+@inline function _tails(::Type{Weibull}, sides, t, (k, λ), (mean, log_g))
+    x, a = _power(t, k, λ), inv(k)
+    small = (primal(x) > logtwo, primal(x) > primal(a))
+    S = exp(-x)
+    _, _, above_a = _gamma_tails(small[2], x, a, log_g)
+    M = t * S * above_a
+    sides === nothing && return small, small[1] ? S : -expm1(-x), M
+    return sides, sides[1] ? S : -expm1(-x), sides[2] == small[2] ? M : mean - M
+end
+function _logtail(::Type{Weibull}, upper, t, (k, λ))
+    x = _power(t, k, λ)
+    return upper ? -x : k * log(t / λ) + log(_exp_rel_expm1(-x))
+end
+
+_setup(::Type{Exponential}, θ) = (θ,)
+_slope(::Type{Exponential}, t, (θ,)) = primal(1 / t + 1 / θ)
+@inline function _tails(::Type{Exponential}, sides, t, (θ,), _)
+    y = t / θ
+    upper = sides === nothing ? primal(y) > logtwo : first(sides)
+    S = exp(-y)
+    upper && return (true, true), S, (t + θ) * S
+    F = -expm1(-y)
+    # The first form cancels near zero.
+    M = primal(y) > 1.0e-4 ? F - y * S : y^2 * (0.5 - y / 3 + y^2 / 8)
+    return (false, false), F, θ * M
+end
+_logtail(::Type{Exponential}, upper, t, (θ,)) =
+    upper ? -t / θ : log(-expm1(-t / θ))
+
+# Its inverse is a gamma of shape `α`, and its partial mean is the mean times a
+# tail of one of shape `α - 1`.
+_setup(::Type{InverseGamma}, α, θ) = (θ / (α - 1), loggamma(α))
+_slope(::Type{InverseGamma}, t, (α, θ)) = primal((α + θ / t) / t)
+@inline function _tails(::Type{InverseGamma}, sides, t, (α, θ), (mean, log_g))
+    k, y = α - 1, θ / t
+    upper = sides === nothing ? primal(y) < primal(k) : first(sides)
+    scale, at_k, above_k = _gamma_tails(!upper, y, k, log_g)
+    return (upper, upper), scale * above_k, mean * scale * at_k
+end
+_logtail(::Type{InverseGamma}, upper, t, (α, θ)) =
+    _logtail(Gamma, !upper, θ / t, (α, one(θ)))
+
+# The partial mean is the mean times a tail of a beta at `F(t)`.
+function _setup(::Type{LogLogistic}, α, β)
+    b = inv(β)
+    return (α * b * oftype(b, π) / sinpi(b),)
+end
+_slope(::Type{LogLogistic}, t, (α, β)) = primal(β / t)
+function _tails(::Type{LogLogistic}, sides, t, (α, β), (mean,))
+    v, b = β * log(t / α), inv(β)
+    F, S = logistic(v), logistic(-v)
+    upper = sides === nothing ? primal(v) > 0 : first(sides)
+    c, F = upper ? (-b, S) : (b, F)
+    return (upper, upper), F,
+        mean * cdf_ad_safe(Beta(1 + c, 1 - c; check_args = false), F)
+end
+_logtail(::Type{LogLogistic}, upper, t, (α, β)) =
+    -log1pexp((upper ? β : -β) * log(t / α))
+
+# From the least value, with `v = log(1 + t / m)` the tail is `e^(-α v)`. The
+# upper partial mean needs a shape above one, and is of size `1 / (α - 1)`.
+_setup(::Type{Pareto}, α, m) = (m / (α - 1),)
+_slope(::Type{Pareto}, t, (α, m)) = primal((1 + α) / t)
+function _tails(::Type{Pareto}, sides, t, (α, m), _)
+    v = log1p(t / m)
+    S = exp(-α * v)
+    if sides === nothing
+        upper = primal(S) < 0.5
+        sides = (upper, upper && primal(α) > 1.1)
+    end
+    M = sides[2] ? S * (α * t + m) / (α - 1) :
+        m * v * _exp_rel_expm1(-(α - 1) * v) - t * S
+    return sides, sides[1] ? S : -expm1(-α * v), M
+end
+_logtail(::Type{Pareto}, upper, t, (α, m)) =
+    upper ? -α * log1p(t / m) : log1mexp(-α * log1p(t / m))
+
+# The partial mean is the mean times a tail of `Beta(α + 1, β)`, which differs
+# from that of the law by `t^α (1 - t)^β / (α B(α, β))`.
+_setup(::Type{Beta}, α, β) = (α / (α + β), log(α) + logbeta(α, β))
+_ends(::Type{Beta}, p...) = (0.0, 1.0)
+_slope(::Type{Beta}, t, (α, β)) = primal((α + 1) / t + (β + 1) / (1 - t))
+function _tails(::Type{Beta}, sides, t, (α, β), (mean, log_b))
+    upper = sides === nothing ? primal(t) > primal(mean) : first(sides)
+    law = Beta(α, β; check_args = false)
+    term = exp(α * log(t) + β * log1p(-t) - log_b)
+    if upper
+        S = ccdf_ad_safe(law, t)
+        return (true, true), S, mean * (S + term)
+    end
+    F = cdf_ad_safe(law, t)
+    # The difference cancels near zero.
+    M = primal(t) > 1.0e-7 ? F - term : term * t * (α + β) / (α + 1)
+    return (false, false), F, mean * M
+end
+_logtail(::Type{Beta}, upper, t, (α, β)) =
+    (upper ? logccdf_ad_safe : logcdf_ad_safe)(Beta(α, β), t)
+
+# From the lower end.
+_setup(::Type{Uniform}, c) = (c / 2,)
+_ends(::Type{Uniform}, c) = (0.0, primal(c))
+_slope(::Type{Uniform}, t, (c,)) = primal(1 / t + 1 / (c - t))
+function _tails(::Type{Uniform}, sides, t, (c,), _)
+    upper = sides === nothing ? primal(t) > primal(c) / 2 : first(sides)
+    F, M = upper ? ((c - t) / c, (c - t) * (c + t) / 2c) : (t / c, t^2 / 2c)
+    return (upper, upper), F, M
+end
+_logtail(::Type{Uniform}, upper, t, (c,)) = log((upper ? c - t : t) / c)
+
+# From the mean.
+_setup(::Type{Normal}, σ) = (zero(σ),)
+_ends(::Type{Normal}, p...) = (-Inf, Inf)
+_slope(::Type{Normal}, t, (σ,)) = primal((1 + abs(t) / σ) / σ)
+function _tails(::Type{Normal}, sides, t, (σ,), _)
+    z = t / σ
+    small = primal(z) > 0
+    upper = sides === nothing ? small : first(sides)
+    e = exp(-z^2 / 2)
+    F = e * erfcx((small ? z : -z) * invsqrt2) / 2
+    M = σ * invsqrt2π * e
+    return (upper, upper), upper == small ? F : 1 - F, upper ? M : -M
+end
+_logtail(::Type{Normal}, upper, t, (σ,)) =
+    _log_normal_tail(upper, t / σ)
+
+# The tails anywhere: past an end one is empty and the other is whole.
+@inline function _tails_at(::Type{L}, sides, t, p, shared) where {L}
+    lo, hi = _ends(L, p...)
+    lo < primal(t) < hi && return _tails(L, sides, t, p, shared)
+    above = primal(t) >= hi
+    sides === nothing && (sides = (above, above))
+    whole = first(shared)
+    return sides, oftype(whole, sides[1] != above),
+        sides[2] != above ? whole : zero(whole)
 end
 
 # The four quantities.
@@ -161,22 +325,19 @@ end
     shared, t, last_sides, F_t, M_t = state
     T = typeof(F_t)
     h0, w0 = _held_end(h), _held_end(w)
-    if primal(w0) < primal(h0) / 100 && 4 * primal(w0) * _slope(L, h0, p) < 1
+    narrow = primal(w0) < abs(primal(h0)) / 100 &&
+        primal(h0) < last(_ends(L, p...))
+    if narrow && 40 * primal(w0) * _slope(L, h0, p) < 1
         mid, reach = h - w / 2, w / oftype(w0, sqrt(12))
-        sides, v_h, _ = _tails(L, sides, mid + reach, p, shared)
-        _, v_l, _ = _tails(L, sides, mid - reach, p, shared)
+        sides, v_h, _ = _tails_at(L, sides, mid + reach, p, shared)
+        _, v_l, _ = _tails_at(L, sides, mid - reach, p, shared)
         return sides, T((v_l + v_h) / 2), state
     end
     l0 = h0 - w0
-    sides, F_h, M_h = _tails(L, sides, h0, p, shared)
+    sides, F_h, M_h = _tails_at(L, sides, h0, p, shared)
     upper, mean_upper = sides
-    F_l, M_l = if l0 === t && sides == last_sides
-        F_t, M_t
-    elseif primal(l0) <= 0
-        T(upper), mean_upper ? T(first(shared)) : zero(T)
-    else
-        Base.tail(_tails(L, sides, l0, p, shared))
-    end
+    F_l, M_l = l0 === t && sides == last_sides ? (F_t, M_t) :
+        Base.tail(_tails_at(L, sides, l0, p, shared))
     E = mean_upper ? M_l - M_h : M_h - M_l
     v = (h0 * F_h - l0 * F_l + (upper ? E : -E)) / w0
     v = _moved(_moved(v, (F_h - F_l) / w0, h), (F_l - v) / w0, w)
@@ -186,9 +347,10 @@ end
 # part of the window by its larger end counts, so that is what is averaged.
 function _log_mean_tail(::Type{L}, upper, h, w, p) where {L}
     l = h - w
-    upper && primal(l) <= 0 && return _logtail(L, true, h, p)
-    near = upper ? l : h
-    across = upper ? w : -(primal(l) > 0 ? w : h)
+    lo, hi = _ends(L, p...)
+    primal(upper ? hi - l : h - lo) > 0 || return oftype(h, -Inf)
+    near, across = upper ? (l, primal(h) < hi ? w : hi - l) :
+        (h, -(primal(l) > lo ? w : h - lo))
     p0 = map(primal, p)
     log_tail(t) = _logtail(L, upper, t, p0)
     fall = abs(ForwardDiff.derivative(log_tail, primal(near)))
@@ -219,7 +381,9 @@ _carry(::_Window{Q, L}, x, a, b, p::Vararg{Real, N}) where {Q, L, N} =
     q, T = Val(Q), typeof(state[4])
     h, w = float(x - a), b - a
     isnan(primal(h)) && return T(NaN), state
-    0 < primal(h) < Inf || return _at_end(q, primal(h) > 0, T), state
+    lo, hi = _ends(L, p...)
+    primal(h) > lo || return _at_end(q, false, T), state
+    primal(h - w) < hi || return _at_end(q, true, T), state
     (upper, _), v, state = _mean_tail(L, state, h, w, p)
     log_v() = _log_mean_tail(L, upper, h, w, p)
     return T(_from_tail(q, upper, v, log_v)), state
@@ -234,17 +398,18 @@ function (::_WindowMass{Q, L})(
     zero_ = zero(float(+(from, to, a, b, p...)))
     T, w = typeof(zero_), b - a
     l, h = float(from - a), float(to - a)
-    isnan(primal(h - l)) && return T(NaN)
-    primal(h) > 0 && primal(h) > primal(l) ||
+    (isnan(primal(l)) || isnan(primal(h))) && return T(NaN)
+    lo, hi = _ends(L, p...)
+    primal(h) > max(lo, primal(l)) && primal(l - w) < hi ||
         return T(Q === :logmass ? -Inf : 0)
     state = _start(L, zero_, h, p...)
     if !(primal(h) < Inf)
         q = Q === :logmass ? :logccdf : :ccdf
         return T(_Window{q, L}()(from, a, b, p...))
     end
-    sides = first(_tails(L, nothing, _held_end(h), p, first(state)))
+    sides = first(_tails_at(L, nothing, _held_end(h), p, first(state)))
     upper, v_l = first(sides), T(first(sides))
-    if primal(l) > 0
+    if primal(l) > lo
         _, v_l, state = _mean_tail(L, state, l, w, p, sides)
     end
     _, v_h, _ = _mean_tail(L, state, h, w, p, sides)
@@ -254,7 +419,7 @@ function (::_WindowMass{Q, L})(
     ends = ((v_l, l), (v_h, h))
     (v, t), (v_far, t_far) = upper ? ends : reverse(ends)
     larger = _log_mean(L, v, upper, t, w, p)
-    primal(l) > 0 || return T(larger)
+    primal(l) > lo || return T(larger)
     smaller = _log_mean(L, v_far, upper, t_far, w, p)
     return T(_log_less(larger, smaller))
 end
@@ -313,44 +478,64 @@ end
 function _at_bounds(
         ::Type{T}, ::Type{L}, upper, near, far, p, shared
     ) where {T, L}
-    sides = (upper, upper)
-    at_end(t) = !(0 < primal(t) < Inf)
-    return at_end(near) ? one(T) : T(_tails(L, sides, near, p, shared)[2]),
-        at_end(far) ? zero(T) : T(_tails(L, sides, far, p, shared)[2])
+    tail(t) = T(_tails_at(L, (upper, upper), t, p, shared)[2])
+    return tail(near), tail(far)
 end
 _log_tail(::Type{L}, F, upper, t, p) where {L} =
-    0 < primal(t) < Inf && _underflows(F) ? _logtail(L, upper, t, p) : log(F)
+    _underflows(F) && first(_ends(L, p...)) < primal(t) < last(_ends(L, p...)) ?
+    _logtail(L, upper, t, p) : log(F)
 # `log(exp(a) - exp(b))`. A log of zero has no derivative.
 function _log_less(a, b)
     primal(b) == -Inf && return a + zero(b)
     return primal(b) < primal(a) ? a + log1mexp(b - a) : oftype(a + b, -Inf)
 end
 
-# The laws that take this route, as a family and its numbers.
+# The laws that take this route, as a family, its numbers and where they count
+# from.
 
-const _TailLaw = Union{Gamma, LogNormal, Erlang, Chisq}
+const _TailLaw = Union{
+    Gamma, LogNormal, Erlang, Chisq, Weibull, Exponential, Pareto, Beta,
+    Uniform, Normal,
+}
 const _BoundedTailLaw = Union{
     Truncated{<:_TailLaw}, Distributions.Censored{<:_TailLaw},
 }
-_family(::Union{Gamma, Erlang, Chisq}) = Gamma
-_family(::LogNormal) = LogNormal
-_numbers(d::Union{Gamma, LogNormal}) = params(d)
+# These need a shape above one, for a finite mean.
+const _MeanTailLaw = Union{InverseGamma, LogLogistic}
+_family(d) = typeof(d).name.wrapper
+_family(::Union{Erlang, Chisq}) = Gamma
+_numbers(d) = params(d)
 _numbers(d::Erlang) = (float(shape(d)), scale(d))
 _numbers(d::Chisq) = (dof(d) / 2, oftype(float(dof(d)), 2))
+_numbers(d::Normal) = (std(d),)
+_numbers(d::Uniform) = (maximum(d) - minimum(d),)
+_origin(d) = false
+_origin(d::Normal) = mean(d)
+_origin(d::Union{Uniform, Pareto}) = minimum(d)
 
-function _window_value(::Val{Q}, d::_TailLaw, window::Uniform, x) where {Q}
+# `f(q, d, window, xs...)`, with smaller numbers than a `Float64` widened.
+function _widened(f::F, q, d, window, xs...) where {F}
+    T = promote_type(
+        map(x -> float(eltype(x)), xs)..., safe_partype(d),
+        safe_partype(window)
+    )
+    _is_small(T) || return f(q, d, window, xs...)
+    y = f(q, _double(d), _double(window), map(_double, xs)...)
+    return y isa AbstractVector ? map(T, y) : T(y)
+end
+function _window_value(::Val{Q}, d, window::Uniform, x) where {Q}
+    a, b = params(window)
+    o = _origin(d)
     return _forward_rule(
-        _Window{Q, _family(d)}(), x, minimum(window), maximum(window),
-        _numbers(d)...
+        _Window{Q, _family(d)}(), x, a + o, b + o, _numbers(d)...
     )
 end
 # The mass of `d` seen through `window` on `(from, to]`, or its log.
-function _window_mass(
-        ::Val{Q}, d::_TailLaw, window::Uniform, from, to
-    ) where {Q}
+function _window_mass(::Val{Q}, d, window::Uniform, from, to) where {Q}
+    a, b = params(window)
+    o = _origin(d)
     return _forward_rule(
-        _WindowMass{Q, _family(d)}(), from, to, minimum(window),
-        maximum(window), _numbers(d)...
+        _WindowMass{Q, _family(d)}(), from, to, a + o, b + o, _numbers(d)...
     )
 end
 _inner(d::Truncated) = d.untruncated
@@ -359,74 +544,72 @@ function _window_value(
         ::Val{Q}, d::_BoundedTailLaw, window::Uniform, x
     ) where {Q}
     law = _inner(d)
-    lo = d.lower === nothing ? 0.0 : float(d.lower)
-    hi = d.upper === nothing ? Inf : float(d.upper)
+    a, b = params(window)
+    o = _origin(law)
+    lo = d.lower === nothing ? -Inf : float(d.lower) - o
+    hi = d.upper === nothing ? Inf : float(d.upper) - o
     return _forward_rule(
-        _BoundedWindow{Q, _family(law), d isa Truncated}(), x,
-        minimum(window), maximum(window), lo, hi, _numbers(law)...
+        _BoundedWindow{Q, _family(law), d isa Truncated}(), x, a + o, b + o,
+        lo, hi, _numbers(law)...
     )
 end
 
 # A window beside one of these laws, in either order.
 const _WindowedLaw = Union{_TailLaw, _BoundedTailLaw}
+const _BesideWindow{D} = Union{Tuple{D, Uniform}, Tuple{Uniform, D}}
+const _WindowPair = _BesideWindow{<:_WindowedLaw}
+const _MeanWindowPair = _BesideWindow{<:_MeanTailLaw}
+_law_and_window(parts::Tuple{Any, Uniform}) = parts
+_law_and_window(parts::Tuple{Uniform, Any}) = reverse(parts)
+_law_and_window(parts::Tuple{Uniform, Uniform}) = parts
+_has_mean(parts::_WindowPair) = true
+_has_mean(parts::_MeanWindowPair) = _has_mean(first(_law_and_window(parts)))
+_has_mean(d::InverseGamma) = primal(shape(d)) > 1
+_has_mean(d::LogLogistic) = primal(last(params(d))) > 1
+_uniform_window_cdf_supported(parts) = true
+_uniform_window_cdf_supported(parts::_MeanWindowPair) = _has_mean(parts)
+
 for (f, Q) in (
             (:convolved_cdf, :cdf), (:convolved_ccdf, :ccdf),
             (:convolved_logcdf, :logcdf), (:convolved_logccdf, :logccdf),
         ), X in (:Real, :(AbstractVector{<:Real}))
     q = Val(Q)
-    @eval $f(
-        ::Convolved, parts::Tuple{_WindowedLaw, Uniform}, x::$X,
-        ::AnalyticalSolver
-    ) = _window_value($q, parts[1], parts[2], x)
-    @eval $f(
-        ::Convolved, parts::Tuple{Uniform, _WindowedLaw}, x::$X,
-        ::AnalyticalSolver
-    ) = _window_value($q, parts[2], parts[1], x)
+    @eval $f(::Convolved, parts::_WindowPair, x::$X, ::AnalyticalSolver) =
+        _widened(_window_value, $q, _law_and_window(parts)..., x)
+    # Only the CDF has a batch by quadrature.
+    numeric = X === :Real || f === :convolved_cdf ?
+        :($f(d, parts, x, NumericSolver(m.solver))) :
+        :(map(xi -> $f(d, parts, xi, m), x))
+    @eval function $f(
+            d::Convolved, parts::_MeanWindowPair, x::$X, m::AnalyticalSolver
+        )
+        _has_mean(parts) || return $numeric
+        return _widened(_window_value, $q, _law_and_window(parts)..., x)
+    end
 end
-for (f, Q) in ((:mass, :mass), (:logmass, :logmass))
-    q = Val(Q)
+for (f, generic) in ((:mass, :_mass), (:logmass, :_logmass))
+    q = Val(f)
     @eval $f(
-        d::Convolved{<:Tuple{_TailLaw, Uniform}, <:AnalyticalSolver},
+        d::Convolved{<:_BesideWindow{<:_TailLaw}, <:AnalyticalSolver},
         from::Real, to::Real
-    ) = _window_mass($q, d.components..., from, to)
-    @eval $f(
-        d::Convolved{<:Tuple{Uniform, _TailLaw}, <:AnalyticalSolver},
-        from::Real, to::Real
-    ) = _window_mass($q, reverse(d.components)..., from, to)
+    ) = _widened(
+        _window_mass, $q, _law_and_window(d.components)..., from, to
+    )
+    @eval function $f(
+            d::Convolved{<:_BesideWindow{<:_MeanTailLaw}, <:AnalyticalSolver},
+            from::Real, to::Real
+        )
+        _has_mean(d.components) || return _replayed($generic, d, from, to)
+        return _widened(
+            _window_mass, $q, _law_and_window(d.components)..., from, to
+        )
+    end
 end
 # These calls have a gradient rule of their own, so a tape needs no other.
 _has_own_rule(
-    ::Convolved{
-        <:Union{Tuple{_WindowedLaw, Uniform}, Tuple{Uniform, _WindowedLaw}},
-        <:AnalyticalSolver,
-    }, ::Union{
+    d::Convolved{<:Union{_WindowPair, _MeanWindowPair}, <:AnalyticalSolver},
+    ::Union{
         typeof(convolved_cdf), typeof(convolved_ccdf),
         typeof(convolved_logcdf), typeof(convolved_logccdf),
     }
-) = true
-
-uniform_window_cdf(d::_WindowedLaw, window::Uniform, x::Real) =
-    _window_value(Val(:cdf), d, window, x)
-uniform_window_cdf(
-    d::_WindowedLaw, window::Uniform, xs::AbstractVector{<:Real}
-) =
-    _window_value(Val(:cdf), d, window, xs)
-uniform_window_ccdf(d::_WindowedLaw, window::Uniform, x::Real) =
-    _window_value(Val(:ccdf), d, window, x)
-uniform_window_ccdf(
-    d::_WindowedLaw, window::Uniform, xs::AbstractVector{<:Real}
-) =
-    _window_value(Val(:ccdf), d, window, xs)
-
-partial_expectation(d::_TailLaw) = _partial_mean(d, false)
-upper_partial_expectation(d::_TailLaw) = _partial_mean(d, true)
-function _partial_mean(d, upper)
-    L, p = _family(d), _numbers(d)
-    shared = _setup(L, p...)
-    return function (t)
-        m = first(shared)
-        primal(t) > 0 || return (upper ? m : zero(m)) * one(float(t))
-        primal(t) < Inf || return (upper ? zero(m) : m) * one(float(t))
-        return last(_tails(L, (upper, upper), float(t), p, shared))
-    end
-end
+) = _has_mean(d.components)
