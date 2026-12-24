@@ -83,8 +83,8 @@ end
 end
 
 # `log(y^k e^-y / Γ(k + 1))`, from the distance of `y` from `k` and its value
-# where they are equal. As written its terms are of size `k`, and lose the digits
-# of a large shape between them.
+# where they are equal. As written its terms are of size `k`, and lose the
+# digits of a large shape between them.
 function _log_term(y, k, log_g)
     far = (y - k) / k
     near = abs(primal(far)) < 0.5
