@@ -15,7 +15,7 @@ cases is formed from independently sized pieces.
 `N` must be an integer-lattice discrete distribution with
 `minimum(count) >= 0`, and the summand must have non-negative support:
 the constructor throws an `ArgumentError` naming the offending family
-otherwise (negative summands are future work). A continuous summand
+otherwise. A continuous summand
 must also belong to a family closed under convolution, one with a
 registered [`convolve_power`](@ref) closed form (`Gamma` and
 `Exponential` among the built-ins; `Normal` is already excluded by the
@@ -206,7 +206,7 @@ function _check_summand(summand)
         ArgumentError(
             "compound requires a summand with non-negative support " *
                 "(minimum(summand) >= 0), but $(nameof(typeof(summand))) " *
-                "reaches below zero; negative summands are future work"
+                "reaches below zero"
         )
     )
     return nothing
@@ -225,7 +225,7 @@ function _check_summand_route(::Type{Continuous}, summand)
                 "registered convolve_power closed form for its n-fold sums " *
                 "(Gamma or Exponential among the built-ins), but " *
                 "$(nameof(typeof(summand))) has none; use one of those, or " *
-                "a discrete summand -- a grid-discretised route is future work"
+                "a discrete summand"
         )
     )
     return nothing
