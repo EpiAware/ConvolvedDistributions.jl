@@ -23,6 +23,13 @@ _has_finite_variance(d::TDist) = primal(dof(d)) > 2
 _has_finite_variance(d::Pareto) = primal(shape(d)) > 2
 _has_finite_variance(d::InverseGamma) = primal(shape(d)) > 2
 _has_finite_variance(d::BetaPrime) = primal(params(d)[2]) > 2
+_has_finite_variance(d::LogLogistic) = primal(params(d)[2]) > 2
+_has_finite_variance(d::Distributions.Frechet) = primal(shape(d)) > 2
+_has_finite_variance(
+    d::Union{
+        Distributions.GeneralizedPareto, Distributions.GeneralizedExtremeValue,
+    }
+) = primal(shape(d)) < 1 / 2
 _has_finite_variance(d::FDist) = primal(params(d)[2]) > 4
 _has_finite_variance(d::Distributions.AffineDistribution) =
     _has_finite_variance(d.ρ)
@@ -49,13 +56,13 @@ function _supports_fourier(d::Difference)
         _supports_fourier(d.x) &&
         _supports_fourier(d.y)
 end
-_supports_fourier(d) = _has_finite_variance(d)
+_supports_fourier(d) = _has_finite_variance(d) && !_has_masses(d)
 
 function _check_fourier_support(d)
     _supports_fourier(d) || throw(
         ArgumentError(
             "FourierSolver requires a continuous additive tree with finite " *
-                "component variances, got $(typeof(d))"
+                "component variances and no point masses, got $(typeof(d))"
         )
     )
     return nothing
@@ -63,7 +70,8 @@ end
 
 function _collapsed_leaf_count(components::Tuple)
     reduced = _collapse_analytic_pair(components)
-    reduced === nothing && return sum(_additive_leaf_count, components)
+    reduced === nothing &&
+        return _over_parts(+, _additive_leaf_count, components)
     return _collapsed_leaf_count(reduced)
 end
 
@@ -84,15 +92,17 @@ _additive_leaf_count(::Any) = 1
 const _FOURIER_TERMS_PER_SPREAD = 24
 const _AUTO_FOURIER_MAX_TERMS = 2048
 
-# A duck-typed leaf has no moments to size the terms from, so it keeps the
-# `FourierSolver` default.
+# A law with no moments to size the terms from keeps the quadrature route: a
+# duck type, or a truncated or censored law, for most of which `Distributions`
+# has no variance.
 _has_moments(::Any) = false
 _has_moments(::Distributions.UnivariateDistribution) = true
+_has_moments(::Union{Distributions.Truncated, Distributions.Censored}) = false
+_has_moments(d::UnivariateMixture) = all(_has_moments, components(d))
 _has_moments(d::Convolved) = all(_has_moments, d.components)
 _has_moments(d::Difference) = _has_moments(d.x) && _has_moments(d.y)
 
 function _auto_fourier_terms(d)
-    _has_moments(d) && _has_finite_variance(d) || return 0
     a, b = _fourier_bounds(d)
     spread = Distributions.std(primal_distribution(d))
     terms = _FOURIER_TERMS_PER_SPREAD * (b - a) / (pi * spread)
@@ -103,17 +113,96 @@ function _auto_fourier_terms(d)
     return ceil(Int, isnan(terms) ? limit : min(terms, limit))
 end
 
-_auto_fourier_solver(d) = FourierSolver(max(512, _auto_fourier_terms(d)))
+# Terms are cheap where every leaf has its characteristic function in closed
+# form. Tables for the others grow with the square of the terms.
+_auto_fourier_solver(d) = FourierSolver(
+    _all_analytic_cf(d) ? _AUTO_FOURIER_MAX_TERMS :
+        max(512, _auto_fourier_terms(d))
+)
+_all_analytic_cf(d::Convolved) = all(_all_analytic_cf, d.components)
+_all_analytic_cf(d::Difference) = _all_analytic_cf(d.x) && _all_analytic_cf(d.y)
+_all_analytic_cf(d) = _has_analytic_cf(d)
 
-function _should_auto_fourier(d, method::AnalyticalSolver)
+# Near its lower end a sum has mass `u^k` within `u`, with `k` the total of the
+# powers of its leaves. The error of a fixed number of terms falls as the terms
+# to the power `-k`, and of the density to the power `1 - k`. At six it is below
+# about 1e-11; the powers are read to a few per cent. A leaf whose own density
+# diverges, with a power below one, also has a characteristic function that is
+# hard to integrate.
+const _AUTO_FOURIER_SMOOTHNESS = 5.8
+function _is_fourier_smooth(d, derivatives)
+    powers = _leaf_powers(d)
+    return all(>(0.99), powers) &&
+        sum(powers) - derivatives >= _AUTO_FOURIER_SMOOTHNESS
+end
+_leaf_powers(d::Convolved) = _join(map(_leaf_powers, d.components)...)
+_leaf_powers(d::Difference) = _join(_leaf_powers(d.x), _leaf_powers(d.y))
+_leaf_powers(d) = (minimum(_end_powers(d, _mesh_points(d, Float64))),)
+_join(a::Tuple) = a
+_join(a::Tuple, b::Tuple, rest...) = _join((a..., b...), rest...)
+
+function _should_auto_fourier(d, method::AnalyticalSolver, derivatives = 0)
     return method.solver isa GaussLegendre &&
         method.solver == _default_solver_payload() &&
         _additive_leaf_count(d) >= 3 &&
         _supports_fourier(d) &&
+        _has_moments(d) &&
         _auto_fourier_terms(d) <= _AUTO_FOURIER_MAX_TERMS &&
+        _is_fourier_smooth(d, derivatives) &&
         # The COS expansion assumes a proper law, so a defective component
         # (total mass below one) keeps the quadrature route.
         occurrence_probability(d) == 1
+end
+
+# The default route for a sum it suits: Fourier inversion where its error is
+# small beside the value, and quadrature in the tails, where it is not.
+function _auto_fourier(generic::F, d, components, x::Real, method) where {F}
+    value = generic(d, components, x, _auto_fourier_solver(d))
+    return _fourier_or_numeric(generic, d, components, x, method, value)
+end
+function _auto_fourier(
+        generic::F, d, components, xs::AbstractVector, method
+    ) where {F}
+    values = generic(d, components, xs, _auto_fourier_solver(d))
+    # Strict Enzyme refuses a closure over the law and the constant points.
+    out = similar(values)
+    for i in eachindex(xs, values)
+        out[i] = _fourier_or_numeric(
+            generic, d, components, xs[i], method, values[i]
+        )
+    end
+    return out
+end
+function _fourier_or_numeric(
+        generic::F, d, components, x, method, value
+    ) where {F}
+    _fourier_resolves(_quantity(generic), d, primal(value)) && return value
+    numeric = generic(d, components, x, NumericSolver(method.solver))
+    return oftype(value, numeric)
+end
+
+# What each generic returns: a probability or a density, and whether its log.
+_quantity(::Union{typeof(convolved_cdf), typeof(difference_cdf)}) = (0, false)
+_quantity(::Union{typeof(convolved_ccdf), typeof(difference_ccdf)}) = (0, false)
+_quantity(::Union{typeof(convolved_logcdf), typeof(difference_logcdf)}) =
+    (0, true)
+_quantity(::Union{typeof(convolved_logccdf), typeof(difference_logccdf)}) =
+    (0, true)
+_quantity(::Union{typeof(convolved_pdf), typeof(difference_pdf)}) = (1, false)
+_quantity(::Union{typeof(convolved_logpdf), typeof(difference_logpdf)}) =
+    (1, true)
+
+# Whether a value is large enough for its error to be below about 1e-6 of it. A
+# density is taken over the width of the window, some thirty spreads.
+function _fourier_resolves((derivatives, is_log), d, value)
+    size = is_log ? exp(value) : value
+    analytic = _all_analytic_cf(d)
+    derivatives == 0 && return size > (analytic ? 1.0e-6 : 1.0e-5)
+    return size * _fourier_width(d) > (analytic ? 1.0e-5 : 0.1)
+end
+function _fourier_width(d)
+    a, b = _fourier_bounds(d)
+    return b - a
 end
 
 # ---------------------------------------------------------------------------
@@ -135,7 +224,7 @@ end
 # `Difference`).
 function _fourier_bounds(d::Convolved)
     bounds = map(_fourier_bounds, d.components)
-    return sum(first, bounds), sum(last, bounds)
+    return _over_parts(+, first, bounds), _over_parts(+, last, bounds)
 end
 
 function _fourier_bounds(d::Difference)

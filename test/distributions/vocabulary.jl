@@ -82,155 +82,47 @@ end
     @test get_dist_recursive(q) == [Gamma(2.0, 1.5), Poisson(2.0)]
 end
 
-@testitem "occurrence_probability of combinations is the product of the parts" begin
-    using Distributions, Test
-    using ConvolvedDistributions: occurrence_probability
+@testitem "observed_distribution is the law itself unless a type says otherwise" begin
+    using Distributions
+    using ConvolvedDistributions: observed_distribution
 
-    # A defective duck-typed component: the event occurs with probability `q`,
-    # so its cdf levels off at `q`.
-    struct DefectiveExp
-        q::Float64
-        rate::Float64
+    for d in (Gamma(2.0, 1.5), convolved(Gamma(2.0, 1.5), LogNormal(0.5, 0.4)))
+        @test observed_distribution(d) === d
     end
-    Distributions.cdf(d::DefectiveExp, t::Real) =
-        t <= 0 ? zero(t / 1) : d.q * -expm1(-d.rate * t)
-    Distributions.pdf(d::DefectiveExp, t::Real) =
-        t < 0 ? zero(t / 1) : d.q * d.rate * exp(-d.rate * t)
-    Distributions.logpdf(d::DefectiveExp, t::Real) = log(pdf(d, t))
-    Base.minimum(::DefectiveExp) = 0.0
-    Base.maximum(::DefectiveExp) = Inf
-    ConvolvedDistributions.occurrence_probability(d::DefectiveExp) = d.q
 
-    a = DefectiveExp(0.4, 1.0)
-    b = DefectiveExp(0.5, 0.7)
-    g = Gamma(2.0, 1.0)
-
-    @test occurrence_probability(a) == 0.4
-    @test occurrence_probability(convolved(g, g)) == 1.0
-
-    d = convolved(a, g)
-    @test occurrence_probability(d) ≈ 0.4
-    @test cdf(d, 60.0) ≈ occurrence_probability(d) atol = 1.0e-4
-
-    d2 = convolved(a, b, g)
-    @test occurrence_probability(d2) ≈ 0.2
-    @test cdf(d2, 80.0) ≈ occurrence_probability(d2) atol = 1.0e-4
-end
-
-@testitem "occurrence_probability of Difference, Product and Ratio multiplies the pair" begin
-    using Distributions, Test
-    using ConvolvedDistributions: occurrence_probability
-
-    # A defective `UnivariateDistribution`: an Exponential that occurs with
-    # probability `q`.
-    struct DefectiveGamma <: ContinuousUnivariateDistribution
-        q::Float64
-        base::Gamma{Float64}
+    struct Chain{T <: Tuple}
+        steps::T
     end
-    Distributions.params(d::DefectiveGamma) = (d.q, params(d.base)...)
-    Distributions.cdf(d::DefectiveGamma, t::Real) = d.q * cdf(d.base, t)
-    Distributions.pdf(d::DefectiveGamma, t::Real) = d.q * pdf(d.base, t)
-    Distributions.logpdf(d::DefectiveGamma, t::Real) =
-        log(d.q) + logpdf(d.base, t)
-    Base.minimum(d::DefectiveGamma) = minimum(d.base)
-    Base.maximum(d::DefectiveGamma) = maximum(d.base)
-    Distributions.insupport(d::DefectiveGamma, t::Real) = insupport(d.base, t)
-    ConvolvedDistributions.occurrence_probability(d::DefectiveGamma) = d.q
-
-    x = DefectiveGamma(0.6, Gamma(2.0, 1.0))
-    y = Gamma(3.0, 1.0)
-    @test occurrence_probability(difference(x, y)) ≈ 0.6
-    @test occurrence_probability(product(x, y)) ≈ 0.6
-    @test occurrence_probability(ratio(x, y)) ≈ 0.6
-    @test occurrence_probability(product(x, DefectiveGamma(0.5, y))) ≈ 0.3
-    @test occurrence_probability(difference(y, y)) == 1.0
+    ConvolvedDistributions.observed_distribution(d::Chain) =
+        convolved(d.steps...)
+    chain = Chain((Normal(1.0, 1.0), Normal(2.0, 1.0)))
+    @test mean(observed_distribution(chain)) == 3.0
 end
 
-@testitem "_has_own_quantile is cheap, inferred and follows later definitions" begin
+@testitem "Only a law with quantiles of its own is asked for them" begin
     using Distributions, Test
-    using ConvolvedDistributions: _has_own_quantile
+    using ConvolvedDistributions: _asks_quantile
 
-    struct LateQuantile end
-    @test !_has_own_quantile(LateQuantile(), 0.5)
-    Distributions.quantile(::LateQuantile, p::Real) = p
-    @test _has_own_quantile(LateQuantile(), 0.5)
-    @test (@inferred _has_own_quantile(LateQuantile(), 0.5)) isa Bool
-end
+    struct CdfOnlyLaw <: ContinuousUnivariateDistribution end
+    Distributions.cdf(::CdfOnlyLaw, x::Real) = cdf(Exponential(), x)
+    struct QuantileOnlyDuck end
+    Distributions.quantile(::QuantileOnlyDuck, p::Real) = p
 
-@testitem "_has_own_quantile is safe to call from many tasks at once" begin
-    using Distributions, Test
-    using ConvolvedDistributions: _has_own_quantile
-
-    struct ThreadedOwn end
-    struct ThreadedBare end
-    Distributions.quantile(::ThreadedOwn, p::Real) = p
-
-    results = fetch.(
-        [
-            Threads.@spawn(
-                [
-                    (
-                        _has_own_quantile(ThreadedOwn(), 0.5),
-                        _has_own_quantile(ThreadedBare(), 0.5),
-                    )
-                        for _ in 1:2000
-                ]
-            ) for _ in 1:8
-        ]
+    asked = (
+        Gamma(2.0, 1.0), truncated(Gamma(2.0, 1.0); upper = 3.0),
+        2.0 * Gamma(2.0, 1.0) + 1.0, censored(Normal(), -1.0, 1.0),
+        MixtureModel([Normal(), Normal(3.0, 1.0)]), QuantileOnlyDuck(),
     )
-    @test all(all(==((true, false)), r) for r in results)
-end
-
-@testitem "A defective UnivariateDistribution gets a window at the conditional quantile" begin
-    using Distributions, Test
-    import ConvolvedDistributions: _window_quantile, occurrence_probability
-
-    # Like a gated law: the cdf reaches only `q`, and `quantile` throws an
-    # `ArgumentError` for a level above that mass. Real parameters only, so
-    # `primal_distribution` can rebuild it.
-    struct GatedGamma <: ContinuousUnivariateDistribution
-        q::Float64
-        shape::Float64
-        scale::Float64
+    searched = (
+        CdfOnlyLaw(), truncated(CdfOnlyLaw(), 0.0, 3.0),
+        MixtureModel([CdfOnlyLaw(), CdfOnlyLaw()]),
+    )
+    for d in asked
+        @test @inferred(_asks_quantile(d))
     end
-    base(d::GatedGamma) = Gamma(d.shape, d.scale)
-    Distributions.params(d::GatedGamma) = (d.q, d.shape, d.scale)
-    Distributions.cdf(d::GatedGamma, t::Real) = d.q * cdf(base(d), t)
-    Distributions.pdf(d::GatedGamma, t::Real) = d.q * pdf(base(d), t)
-    Distributions.logpdf(d::GatedGamma, t::Real) = log(d.q) + logpdf(base(d), t)
-    Base.minimum(d::GatedGamma) = minimum(base(d))
-    Base.maximum(d::GatedGamma) = maximum(base(d))
-    Distributions.insupport(d::GatedGamma, t::Real) = insupport(base(d), t)
-    function Distributions.quantile(d::GatedGamma, p::Real)
-        p <= d.q || throw(ArgumentError("level $p above the mass $(d.q)"))
-        return quantile(base(d), p / d.q)
+    for d in searched
+        @test !@inferred(_asks_quantile(d))
     end
-    ConvolvedDistributions.occurrence_probability(d::GatedGamma) = d.q
-
-    g = GatedGamma(0.4, 2.0, 1.0)
-    for p in (1.0e-8, 0.5, 1 - 1.0e-8)
-        @test _window_quantile(g, p) ≈
-            quantile(Gamma(2.0, 1.0), p) rtol = 1.0e-6
-    end
-
-    # The same mass-below-one law as a duck type with its own `quantile`.
-    struct GatedDuck
-        q::Float64
-        base::Gamma{Float64}
-    end
-    Distributions.cdf(d::GatedDuck, t::Real) = d.q * cdf(d.base, t)
-    Distributions.quantile(d::GatedDuck, p::Real) =
-        p <= d.q ? quantile(d.base, p / d.q) :
-        throw(ArgumentError("above the mass"))
-    ConvolvedDistributions.occurrence_probability(d::GatedDuck) = d.q
-    @test _window_quantile(GatedDuck(0.4, Gamma(2.0, 1.0)), 1 - 1.0e-8) ≈
-        quantile(Gamma(2.0, 1.0), 1 - 1.0e-8) rtol = 1.0e-6
-
-    # A convolution with the defective law levels off at its occurrence
-    # probability on the numeric route.
-    d = convolved(g, Gamma(3.0, 1.0); method = NumericSolver())
-    @test occurrence_probability(d) ≈ 0.4
-    @test cdf(d, 60.0) ≈ 0.4 atol = 1.0e-4
 end
 
 @testsnippet DefectiveLaws begin
@@ -281,6 +173,48 @@ end
     ConvolvedDistributions.occurrence_probability(d::GatedUniform) = d.q
 end
 
+@testitem "the window of a law that may never occur" setup = [
+    DefectiveLaws,
+] begin
+    using ConvolvedDistributions: _window_quantile, occurrence_probability
+
+    # The levels of the window are of the law given that it occurs.
+    law = Gamma(2.0, 1.0)
+    for p in (1.0e-8, 0.5, 1 - 1.0e-8)
+        @test _window_quantile(GatedGamma(0.4, 2.0, 1.0), p) ≈
+            quantile(law, p) rtol = 1.0e-6
+    end
+
+    # The same for parts that are not a `Distribution`, with a `quantile` and
+    # without.
+    struct GatedDuck
+        q::Float64
+        law::Gamma{Float64}
+    end
+    Distributions.quantile(d::GatedDuck, p::Real) =
+        p <= d.q ? quantile(d.law, p / d.q) :
+        throw(ArgumentError("above the mass"))
+    struct SearchedDuck
+        q::Float64
+        law::Gamma{Float64}
+    end
+    for T in (GatedDuck, SearchedDuck)
+        @eval begin
+            Distributions.cdf(d::$T, t::Real) = d.q * cdf(d.law, t)
+            Distributions.pdf(d::$T, t::Real) = d.q * pdf(d.law, t)
+            Distributions.logpdf(d::$T, t::Real) = log(pdf(d, t))
+            Base.minimum(::$T) = 0.0
+            Base.maximum(::$T) = Inf
+            ConvolvedDistributions.occurrence_probability(d::$T) = d.q
+        end
+    end
+    @test _window_quantile(GatedDuck(0.4, law), 1 - 1.0e-8) ≈
+        quantile(law, 1 - 1.0e-8) rtol = 1.0e-6
+    d = convolved(SearchedDuck(0.4, law), GatedDuck(0.5, law), law)
+    @test occurrence_probability(d) ≈ 0.2
+    @test cdf(d, 80.0) ≈ 0.2 atol = 1.0e-4
+end
+
 @testitem "cdf of a combination with a defective component saturates at its occurrence probability" setup = [DefectiveLaws] begin
     using Distributions, Test
     using ConvolvedDistributions: occurrence_probability
@@ -297,12 +231,17 @@ end
             ratio(g, y; method = solver),
         )
         @test occurrence_probability(d) ≈ 0.4
+        @test cdf(d, 1.0e4) ≈ 0.4 atol = 1.0e-4
         @test cdf(d, Inf) == occurrence_probability(d)
         @test cdf(d, maximum(d)) ≈ occurrence_probability(d) atol = 1.0e-12
     end
 
+    @test occurrence_probability(difference(y, y)) == 1.0
+
     # Both components defective: the masses multiply.
-    both = convolved(g, GatedGamma(0.5, 3.0, 1.0); method = solver)
+    other = GatedGamma(0.5, 3.0, 1.0)
+    @test occurrence_probability(product(g, other)) ≈ 0.2
+    both = convolved(g, other; method = solver)
     @test cdf(both, Inf) ≈ 0.2
     @test cdf(both, 200.0) ≈ 0.2 atol = 1.0e-6
 end
@@ -398,5 +337,34 @@ end
         g = ForwardDiff.derivative(f, x0)
         fd = (f(x0 + 1.0e-6) - f(x0 - 1.0e-6)) / 2.0e-6
         @test g ≈ fd rtol = 1.0e-4
+    end
+end
+
+@testitem "combinations refuse a part with a weight" begin
+    using Distributions, Test
+    import ConvolvedDistributions
+    using ConvolvedDistributions: get_dist, has_weight
+
+    struct Weighty{D} <: ContinuousUnivariateDistribution
+        inner::D
+    end
+    ConvolvedDistributions.get_dist(w::Weighty) = w.inner
+    ConvolvedDistributions.has_weight(::Weighty) = true
+    Distributions.cdf(w::Weighty, x::Real) = cdf(w.inner, x)
+    Distributions.logcdf(w::Weighty, x::Real) = logcdf(w.inner, x)
+
+    g, l = Gamma(2.0, 1.5), LogNormal(0.5, 0.5)
+    @test !has_weight(g)
+    @test !has_weight(truncated(g; upper = 4.0))
+    @test !has_weight(convolved(g, l))
+    w = Weighty(g)
+    for part in (w, truncated(w; upper = 4.0))
+        @test has_weight(part)
+        @test_throws "put the weight outside" convolved(part, l)
+        @test_throws "put the weight outside" convolved([l, part])
+        @test_throws "put the weight outside" difference(l, part)
+        @test_throws "put the weight outside" product(part, l)
+        @test_throws "put the weight outside" ratio(l, part)
+        @test_throws "put the weight outside" compound(Poisson(2.0), part)
     end
 end

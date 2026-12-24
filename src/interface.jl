@@ -98,6 +98,11 @@ function _combine_support(
     return Continuous
 end
 
+# `f` of every part, combined by `op`. It is written out as one call, as the
+# compiler may not finish inferring `sum(f, parts)` over a tuple of laws inside
+# a differentiated function.
+_over_parts(op::O, f::F, parts::Tuple) where {O, F} = op(map(f, parts)...)
+
 _components_support(c::Tuple{Any}) = _component_support(typeof(c[1]))
 function _components_support(c::Tuple)
     return _combine_support(
@@ -110,21 +115,12 @@ end
 # Mixed discrete/continuous fold trait
 # ---------------------------------------------------------------------------
 #
-# A two-component combination with exactly one integer-lattice discrete
-# component is typed `Continuous` by `_combine_support` above (`Discrete`
-# only fires when EVERY component is), so the ordinary
-# `_DiscreteConvolved`-style S-parameter alias cannot select it for the
-# exact mixed fold. `_mixed_slot` is a Holy-trait companion to
-# `_combine_support`: it takes the SAME per-component `_component_support`
-# results and, by dispatch (never a runtime `if`/lookup table), reports
-# which slot (if any) holds the discrete factor -- `Val(1)`, `Val(2)`, or
-# `nothing` when neither side is integer-lattice discrete. The
-# both-discrete case also resolves to `nothing`: that pair is typed
-# `Discrete` and is already routed to the all-discrete exact fold before
-# this trait is ever consulted, so this guard just keeps the trait total
-# rather than encoding a reachable third route. Every call site passes
-# concrete component types, so this resolves to a compile-time constant
-# per specialisation -- no runtime branch survives.
+# A combination of exactly one integer-lattice discrete component and one other
+# is typed `Continuous` by `_combine_support` above, so its type parameter
+# cannot select the exact fold (`mixed_fold.jl`). `_mixed_slot` reports which
+# component is the discrete one, as `Val(1)`, `Val(2)` or `nothing`. It reads
+# only types, so it is a compile-time constant. The pdf and cdf routes and
+# `is_exact` all ask it, so what is reported is what runs.
 _mixed_slot(::Type{Discrete}, ::Type{Discrete}) = nothing
 _mixed_slot(::Type{Discrete}, ::Type{<:Distributions.ValueSupport}) = Val(1)
 _mixed_slot(::Type{<:Distributions.ValueSupport}, ::Type{Discrete}) = Val(2)
@@ -135,38 +131,29 @@ function _mixed_slot(
     return nothing
 end
 
-# The discrete-slot component picked out by `_mixed_slot(...)`, or
-# `nothing` when neither `x` nor `y` is the mixed fold's discrete factor.
-_mixed_discrete_component(::Val{1}, x, y) = x
-_mixed_discrete_component(::Val{2}, x, y) = y
-_mixed_discrete_component(::Nothing, x, y) = nothing
+# The fold evaluates only `UnivariateDistribution`s. Quadrature takes a
+# duck-typed component, and any other number of components.
+_mixed_slot(::Tuple) = nothing
+function _mixed_slot(
+        (x, y)::Tuple{UnivariateDistribution, UnivariateDistribution}
+    )
+    return _mixed_slot(
+        _component_support(typeof(x)), _component_support(typeof(y))
+    )
+end
+_mixed_slot(::AbstractConvolvedDistribution) = nothing
 
-# Whether `d` is a two-component combination with exactly one
-# integer-lattice discrete side -- the mixed discrete/continuous fold's
-# applicability condition. `d`'s own value-support type parameter
-# is `Continuous` for this case (see `_mixed_slot` above), so
-# `_exact_discrete_route` cannot detect it from that alone; each
-# concrete family member below overrides this with its OWN component
-# types via the SAME `_mixed_slot` trait the fold's route functions
-# dispatch on, so `is_exact`'s report can never drift from what a
-# fold-eligible pdf/cdf call actually executes. Defaults to `false` for
-# anything that does not implement the mixed fold (a future family
-# member, or a `Convolved` with three or more components -- see its own
-# docstring).
-_has_mixed_fold(::AbstractConvolvedDistribution) = false
-
-# Both sides genuine `UnivariateDistribution`s: what the `_Mixedable*`
-# aliases require of a pair before the mixed fold can take it. A
-# compile-time constant per specialisation.
-_real_pair(x, y) = x isa UnivariateDistribution && y isa UnivariateDistribution
+# The pair as `(discrete component, other component)`.
+_split_mixed(::Val{1}, (x, y)) = (x, y)
+_split_mixed(::Val{2}, (x, y)) = (y, x)
 
 # Whether the exact discrete route (the additive lattice fold in
 # `src/lattice.jl`, the `Product` divisor fold, the `Compound` lattice
 # recursion, or the mixed discrete/continuous fold) is available
 # for `d`. `Discrete`-typed `d` (every component integer-lattice
 # discrete, by `_component_support` above) always has one;
-# `Continuous`-typed `d` has one exactly when `_has_mixed_fold(d)` says
-# so (a two-component pair with exactly one integer-lattice discrete
+# `Continuous`-typed `d` has one exactly when `_mixed_slot(d)` finds one
+# (a two-component pair with exactly one integer-lattice discrete
 # side), or when the member declares its continuous route exact itself
 # (`Compound`, whose continuous route is a finite mixture of closed
 # forms rather than quadrature; see Compound.jl). This is the SAME
@@ -185,7 +172,7 @@ function _exact_discrete_route(
             <:Distributions.VariateForm, Continuous,
         }
     )
-    return _has_mixed_fold(d)
+    return _mixed_slot(d) !== nothing
 end
 
 # Off-lattice points carry no mass on a discrete combination; the concrete
@@ -449,6 +436,28 @@ function _check_component(c, who)
         )
     )
     c isa UnivariateDistribution || _check_density_method(c, who)
+    _check_reversed(c, who)
+    has_weight(c) && throw(
+        ArgumentError(
+            "$who would drop the weight of its $(nameof(typeof(c))) part, as " *
+                "a weight applies to an observation; put the weight outside, " *
+                "on the result of $who"
+        )
+    )
+    return nothing
+end
+
+# The CDF of a law scaled by a negative number is the survival of the law
+# inside, which counts an event that never occurs.
+_check_reversed(c, who) = nothing
+function _check_reversed(c::Distributions.AffineDistribution, who)
+    primal(c.σ) < 0 && primal(occurrence_probability(c)) < 1 && throw(
+        ArgumentError(
+            "$who cannot use a delay that may never occur scaled by a " *
+                "negative number, as its `cdf` counts the delays that do not " *
+                "occur; subtract the delay with `difference` instead"
+        )
+    )
     return nothing
 end
 
@@ -534,6 +543,7 @@ end
 # which a reverse pass would otherwise have to reconcile.
 function _check_atoms_visible(d::AbstractConvolvedDistribution)
     residual = _residual_components(d)
+    _check_masses(d, residual)
     _quadrature_over_atoms(d, residual) || return nothing
     atoms = Tuple(nameof(typeof(c)) for c in residual if _is_discrete_leaf(c))
     throw(
@@ -571,19 +581,15 @@ function _quadrature_over_atoms(
     return !_exact_fold_route(d, residual)
 end
 
-# The integer-lattice fold takes an all-lattice residual of any arity;
-# the mixed fold takes a two-component residual with exactly one
-# integer-lattice side, both sides genuine `UnivariateDistribution`s
-# (the `_Mixedable*` aliases' own bound).
-function _exact_fold_route(::AbstractConvolvedDistribution, residual::Tuple)
+# The integer-lattice fold takes an all-lattice residual of any arity. The
+# mixed fold takes one count and one other component, both genuine
+# `UnivariateDistribution`s (see `_mixed_slot`), and a sum is regrouped into
+# such a pair.
+_residual_pair(d, residual::Tuple) = residual
+function _exact_fold_route(d::AbstractConvolvedDistribution, residual::Tuple)
     all(c -> _component_support(typeof(c)) === Discrete, residual) &&
         return true
-    length(residual) == 2 || return false
-    all(c -> c isa UnivariateDistribution, residual) || return false
-    return _mixed_slot(
-        _component_support(typeof(residual[1])),
-        _component_support(typeof(residual[2]))
-    ) !== nothing
+    return _mixed_slot(_residual_pair(d, residual)) !== nothing
 end
 
 # ---------------------------------------------------------------------------

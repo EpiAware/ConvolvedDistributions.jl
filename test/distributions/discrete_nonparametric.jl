@@ -94,13 +94,44 @@ end
     # Atoms in a dense run each within `tol` of their neighbour must not
     # chain transitively into a single group when their total span exceeds
     # `tol`.
-    step = 0.6 * sqrt(eps(Float64))
+    step = 40 * eps(Float64)
     xs = [1.0 + k * step for k in 0:5]
     ws = fill(1.0 / length(xs), length(xs))
     merged = ConvolvedDistributions._merge_atoms(xs, ws)
     @test length(support(merged)) == 3
     @test probs(merged) ≈ [2 / 6, 2 / 6, 2 / 6]
     @test sum(probs(merged)) ≈ 1.0
+end
+
+@testitem "DiscreteNonParametric sums tell rounding from a real difference" begin
+    using Distributions
+    atoms(xs) = DiscreteNonParametric(xs, fill(1 / length(xs), length(xs)))
+
+    # `0.1 + 0.2` is not `0.3` in floating point, but it is the same point.
+    d = convolved(atoms([0.1, 0.2]), atoms([0.1, 0.2]))
+    @test pdf(d, 0.3) ≈ 0.5
+    @test logpdf(d, 0.3) ≈ log(0.5)
+    @test pdf(d, [0.2, 0.3, 0.4]) ≈ [0.25, 0.5, 0.25]
+    @test cdf(d, 0.3) ≈ 0.75
+    @test ccdf(d, 0.3) ≈ 0.25
+    @test pdf(d, 0.3 + 1.0e-9) == 0
+    @test cdf(d, 0.3 - 1.0e-9) ≈ 0.25
+    @test pdf(difference(atoms([1.1, 2.3]), atoms([1.0, 2.0])), 0.1) ≈ 0.25
+    @test cdf(difference(atoms([1.1, 2.3]), atoms([1.0, 2.0])), 0.1) ≈ 0.5
+    @test pdf(product(atoms([0.1, 0.7]), atoms([3.0, 5.0])), 0.3) ≈ 0.25
+    @test pdf(ratio(atoms([0.3, 0.7]), atoms([0.1, 1.0])), 3.0) ≈ 0.25
+    @test quantile(d, 0.5) ≈ 0.3
+    three = convolved(atoms([0.1, 0.2]), atoms([0.1, 0.2]), atoms([0.3]))
+    @test pdf(three, 0.6) ≈ 0.5
+
+    # Points far smaller than the largest one are still apart.
+    d = convolved(
+        DiscreteNonParametric([1.0, 2.0, 2.0e8], [0.4, 0.4, 0.2]),
+        atoms([0.0, 1.0])
+    )
+    @test pdf.(d, 1:3) ≈ [0.2, 0.4, 0.2]
+    small = atoms([1.0e-5, 2.0e-5])
+    @test cdf(product(small, small), 1.5e-10) ≈ 0.25
 end
 
 @testitem "DiscreteNonParametric collapse folds n-ary and nests" setup = [AtomCases] begin
@@ -137,14 +168,12 @@ end
     )
     @test pdf(outer, 1.3) ≈ pdf(d3, 1.3)
 
-    # An inner combination with no closed form offers none to the outer
-    # pair, so `evaluation_path` recurses honestly, and the atoms guard
-    # refuses the quadrature that would follow. The flat form folds the
-    # atoms into a continuous component and integrates the rest.
+    # Nested or flat, the atoms go into a continuous component and the rest is
+    # integrated.
     numeric = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
-    @test_throws ArgumentError convolved(numeric, thirds)
     flat = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4), thirds)
     @test evaluation_path(flat) === :numeric
+    @test pdf(convolved(numeric, thirds), 3.0) ≈ pdf(flat, 3.0)
     s, p = support(thirds), probs(thirds)
     @test pdf(flat, 3.0) ≈
         sum(p[i] * pdf(numeric, 3.0 - s[i]) for i in 1:4) rtol = 1.0e-4
@@ -261,6 +290,24 @@ end
     @test ConvolvedDistributions.ratio_pair(g, a3) === nothing
 end
 
+@testitem "the survival of point masses and a delay is accurate far out" begin
+    using Distributions
+    atoms, weights = [0.5, 1.0, 2.0], [0.2, 0.3, 0.5]
+    A = DiscreteNonParametric(atoms, weights)
+    for Y in (Gamma(2.0, 1.0), LogNormal(0.5, 0.6), Weibull(1.5, 2.0))
+        average(f) = sum(w * f(a) for (a, w) in zip(atoms, weights))
+        for z in (3.0, 20.0, 60.0)
+            d = convolved(A, Y)
+            @test ccdf(d, z) ≈ average(a -> ccdf(Y, z - a))
+            @test logccdf(d, z) ≈ log(average(a -> ccdf(Y, z - a)))
+            @test ccdf(difference(Y, A), z) ≈ average(a -> ccdf(Y, z + a))
+            @test cdf(difference(A, Y), -z) ≈ average(a -> ccdf(Y, a + z))
+            @test ccdf(product(A, Y), z) ≈ average(a -> ccdf(Y, z / a))
+            @test ccdf(ratio(Y, A), z) ≈ average(a -> ccdf(Y, z * a))
+        end
+    end
+end
+
 @testitem "_AtomMixture interface, bounds, quantiles, and sampling" setup = [AtomCases] begin
     using Random: MersenneTwister
     using Statistics: mean as smean, var as svar
@@ -351,10 +398,7 @@ end
     # returning a density of zero.
     @test_throws ArgumentError convolved(a3, a3; method = NumericSolver())
 
-    # Three components: an integer-lattice count next to two continuous
-    # components the mixed fold cannot take, unless the continuous pair
-    # first collapses to one.
-    @test_throws ArgumentError convolved(Poisson(1.0), g, Gamma(2.0, 2.0))
+    # A count next to two continuous components that collapse to one.
     ok = convolved(Poisson(1.0), g, Gamma(3.0, 1.0))
     @test pdf(ok, 2.0) ≈ pdf(convolved(Poisson(1.0), Gamma(5.0, 1.0)), 2.0)
 

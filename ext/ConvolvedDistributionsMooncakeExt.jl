@@ -1,10 +1,16 @@
 module ConvolvedDistributionsMooncakeExt
 
-using ConvolvedDistributions: _window_quantile, _lattice_quantile,
+using ConvolvedDistributions: _window_quantile, _search_range,
+    _check_count_law, _is_tail_done,
+    _settled_range, _is_rest_done,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
-    _check_component, _quantile_by_bracket
+    _check_component, _last_size, _extinction_root, _slope,
+    _quantile_search, _mesh_points, _end_powers,
+    _pair_points, _part_points, _pair_mesh,
+    _kinks, _fixed, _expectation_points, _decay_points, _family_points,
+    _primal_ratio, _primal_tail
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -27,21 +33,27 @@ using Mooncake: Mooncake
 # unbounded-above integration component (its upper window bound is always
 # a quantile of that component) returning a `NaN` on Mooncake forward.
 # This also hardens the `Convolved` numeric path; the `Any` first
-# slot matches `_lattice_quantile` below so duck-typed components (not
+# slot lets duck-typed components (not
 # subtyping `UnivariateDistribution`) are shielded too. The gamma-CDF
 # `@from_chainrules` lift ships in EpiAwareADTools' Mooncake extension.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_window_quantile), Any, Real,
 }
 
-# `_lattice_quantile` returns an `Int` lattice point via a summation
-# scan: a step function computed on AD-stripped (primal) bounds, so it
-# needs the same shield as `_window_quantile` above, for the same
-# reason (Mooncake does not lift the ChainRulesCore mark). The first
-# argument is untyped in its declaration (`Convolved`/`Difference`/
-# `Product` share one method), so the registered tuple type is `Any`.
+# Where the sum over a law's counts ends.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_lattice_quantile), Any, Real,
+    typeof(_is_tail_done), Any, Any, Any, Any, Any,
+}
+
+# The range of a mixed fold is a pair of `Int`s, found the same way.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_search_range), Any, Any, Any, Real,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_settled_range), Any, Any, Any, Real,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_is_rest_done), Any, Any, Any, Any, Any, Any,
 }
 
 # `_resolve_closed_form(components, method)` answers which quantities
@@ -74,13 +86,29 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_law_methods), Any, Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_check_count_law), Any, Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_check_component), Any, Any,
 }
 
 # The numeric quantile is found on primal values and carries no gradient, and
 # its root-finding loop would otherwise be recorded call by call.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_quantile_by_bracket), Any, Any,
+    typeof(_quantile_search), Any, Any,
+}
+# Searches of a chain size.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_last_size), Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_last_size), Any, Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_extinction_root), Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_slope), Any, Any,
 }
 
 # `_adaptive_breaks` runs the adaptive QuadGK search on primal values only:
@@ -101,5 +129,43 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_cf_tables), Any, Any,
 }
+
+# The quadrature mesh of a pair is laid out on primal values.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_mesh_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_end_powers), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_pair_points), Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_part_points), Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_pair_mesh), Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,
+    Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_kinks), Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_expectation_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_decay_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_family_points), Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_primal_ratio), Any, Any, Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_primal_tail), Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any, Any}
 
 end

@@ -82,8 +82,9 @@ via a 1D characteristic-function Fourier cosine (COS) expansion.
 Uses `n` cosine modes on a fixed primal support window, computing real and
 imaginary characteristic-function components purely in real arithmetic so
 automatic differentiation preserves parameter derivatives across backends.
-Auto-selected by [`AnalyticalSolver`](@ref) when an irreducible continuous
-sum or difference tree still has three or more leaves.
+[`AnalyticalSolver`](@ref) selects it for a continuous sum or difference tree of
+three or more leaves with no closed form, where the densities are smooth and
+the value is not far in a tail.
 
 # See also
 - [`AnalyticalSolver`](@ref): the default, preferring closed forms then

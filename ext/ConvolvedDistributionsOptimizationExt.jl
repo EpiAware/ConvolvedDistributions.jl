@@ -3,23 +3,13 @@ module ConvolvedDistributionsOptimizationExt
 # Optional Nelder-Mead inverse-CDF: `quantile_by_optimisation`, for a
 # distribution the core package cannot invert itself.
 #
-# A continuous `Convolved`, `Difference`, `Product`, `Ratio` or `Compound`
-# is inverted in core by a bracketed solve on its `cdf`
-# (`_quantile_by_bracket`), which needs no solver package. This extension
-# keeps the Nelder-Mead solve for an integer-lattice fold whose exact lattice
-# scan is unreachable, and for callers of `quantile_by_optimisation` on their
-# own distribution. The solver stack (Optimization.jl + OptimizationOptimJL.jl)
-# is a weak dependency.
-# Ported from CensoredDistributions `src/utils/quantile_optimization.jl`.
-#
-# For a `Discrete`-typed `d` this inverts an EXACT cdf but
-# still returns a non-lattice `Float64`, not the exact integer quantile
-# (a lattice-scan quantile would give that).
+# The package's own laws do not use it: `cdf_bracket_quantile` inverts their
+# `cdf` with no solver package. It is for callers of `quantile_by_optimisation`
+# on their own distribution. The solver stack (Optimization.jl and
+# OptimizationOptimJL.jl) is a weak dependency.
 
-using ConvolvedDistributions: Convolved, Difference, Product, Ratio, Compound,
-    _validate_quantile_p
-import ConvolvedDistributions: quantile_by_optimisation, quantile_initial_guess,
-    _lattice_numeric_quantile
+using ConvolvedDistributions: _validate_quantile_p
+import ConvolvedDistributions: quantile_by_optimisation
 using Distributions: UnivariateDistribution, cdf, insupport
 using Optimization: OptimizationFunction, OptimizationProblem, solve,
     ReturnCode
@@ -86,14 +76,6 @@ function quantile_by_optimisation(
         return postprocess(sol.u[1])
     end
     error("Quantile optimization failed to converge for p = $p")
-end
-
-# The integer-lattice arm of the numeric quantile: a Nelder-Mead solve from
-# the normal-approximation guess.
-function _lattice_numeric_quantile(
-        d::Union{Convolved, Difference, Product, Ratio, Compound}, p::Real
-    )
-    return quantile_by_optimisation(d, p, quantile_initial_guess(d, p))
 end
 
 end # module

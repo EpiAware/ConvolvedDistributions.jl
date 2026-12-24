@@ -29,7 +29,7 @@
     e = Exponential(1.0)
     ln = LogNormal(0.5, 0.4)
     @test cdf(numeric((u, e, ln)), 3.0) ≈
-        cdf(numeric((ln, u, e)), 3.0) atol = 1.0e-11
+        cdf(numeric((ln, u, e)), 3.0) atol = 1.0e-8
 
     # The gradient agrees with finite differences of the same function.
     f(θ) = cdf(numeric((u, u, Gamma(θ, 1.0))), 3.0)

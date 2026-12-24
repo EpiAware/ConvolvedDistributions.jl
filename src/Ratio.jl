@@ -41,20 +41,8 @@ F_Z(z) = \\int_{y > 0} F_X(z y)\\, f_Y(y)\\, \\mathrm{d}y +
          \\int_{y < 0} \\bar{F}_X(z y)\\, f_Y(y)\\, \\mathrm{d}y .
 ```
 
-Unlike [`Product`](@ref)'s Mellin form, there is no `1/y` factor: the
-`|y|` weight suppresses mass near `y = 0` instead of amplifying it, so
-the density stays bounded even when `Y`'s own density diverges there
-(`Gamma`/`Weibull` shape below one). The `y`-integration splits at zero
-because `|y|` has a kink there and the map `y \\mapsto z y` flips
-orientation across it. The density window is intersected with the
-*effective* (quantile-clamped) support of `X`, since the integrand's
-mass sits near `y \\approx (\\text{mass of } X) / z` and shrinks like
-`1/z` as `z` grows — a window tied only to `Y`'s own mass would miss it
-in the tails. The CDF uses a saturated constant plus a transition
-integral (as [`Convolved`](@ref) does), with a control variate anchored
-at the window endpoint nearest zero; this is exact algebra, applied
-unconditionally, and is what keeps the CDF accurate when `Y`'s density
-diverges at zero and `F_X(0) > 0`.
+The integral splits at zero, where `|y|` has a kink and the map
+`y \\mapsto z y` changes direction.
 
 Three pairs have closed forms: `Normal(0, \\sigma_X)` /
 `Normal(0, \\sigma_Y)` gives `Cauchy(0, \\sigma_X / \\sigma_Y)` (zero
@@ -389,212 +377,9 @@ function _maybe_analytic(d::Ratio)
     return ratio_pair(d.x, d.y)
 end
 
-# ---------------------------------------------------------------------------
-# Numeric quadrature: windows
-# ---------------------------------------------------------------------------
-
-# Effective (quantile-clamped, AD-stripped) support of the numerator. An
-# infinite end is replaced by an extreme quantile of X, trimming at most
-# `_CONVOLVED_TAIL` of X's mass per side, exactly as `_finite_window` does
-# for the integration component in `Convolved`. The integrand's mass sits
-# at y ~ (mass of X) / z, which moves with z and shrinks like 1/z, so
-# narrowing against X (not just Y) is what keeps the far-tail CDF/PDF
-# accurate (§4.2 of the design note; the central numerical difference
-# from `Product`).
-# `T` is the window type, as in `_difference_window`.
-function _ratio_x_window(d::Ratio, ::Type{T} = Float64) where {T}
-    xmin = minimum(d.x)
-    xmax = maximum(d.x)
-    lo = isfinite(xmin) ? _narrow(T, xmin) :
-        T(_window_quantile(d.x, _CONVOLVED_TAIL))
-    hi = isfinite(xmax) ? _narrow(T, xmax) :
-        T(_window_quantile(d.x, 1 - _CONVOLVED_TAIL))
-    return lo, hi
-end
-
-# Effective support of the denominator, split at zero into the negative
-# and positive branches (a branch with `hi <= lo` is empty). Unlike
-# `_product_mass_window` a zero endpoint is NOT nudged: the `|y|` factor
-# in the density (and the boundedness of F_X/ccdf_X in the CDF) leaves
-# the integrand bounded there, so there is no singularity to avoid.
-function _ratio_y_branches(d::Ratio, ::Type{T} = Float64) where {T}
-    ymin = minimum(d.y)
-    ymax = maximum(d.y)
-    lo = isfinite(ymin) ? _narrow(T, ymin) :
-        T(_window_quantile(d.y, _CONVOLVED_TAIL))
-    hi = isfinite(ymax) ? _narrow(T, ymax) :
-        T(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
-    neg = (lo, _min2(hi, zero(hi)))
-    pos = (_max2(lo, zero(lo)), hi)
-    return neg, pos
-end
-
-# Density integration window for one branch `(a, b)` of constant sign:
-# the branch intersected with the range where z * y lands in the
-# numerator's effective support `[xlo, xhi]`.
-function _ratio_pdf_window(a, b, z::Real, xlo, xhi)
-    b <= a && return (a, a)
-    if iszero(z)
-        # z * y = 0 for every y on the branch: the numerator factor is
-        # constant, so the window is either the whole branch or empty.
-        return (xlo <= 0 <= xhi) ? (a, b) : (a, a)
-    end
-    l = xlo / z
-    h = xhi / z
-    lower = _max2(a, _min2(l, h))     # min/max: z < 0 flips the interval
-    upper = _min2(b, _max2(l, h))
-    upper <= lower && return (lower, lower)
-    return (lower, upper)
-end
-
-# CDF window for one branch: the transition bounds `(lower, upper)` where
-# the kernel (`F_X` on the y > 0 branch, `ccdf_X` on y < 0) is neither
-# saturated nor zero, and `(sat_lo, sat_hi)`, the sub-interval of the
-# branch where the kernel is exactly 1 (the saturated mass, added as a
-# closed-form constant). `l, h = minmax(xlo / z, xhi / z)` are the
-# y-values where z * y crosses the numerator's effective support ends;
-# which side saturates depends on whether the branch sign matches the
-# sign of z (see the design note's table).
-function _ratio_cdf_window(is_pos::Bool, a, b, z::Real, xlo, xhi)
-    l, h = minmax(xlo / z, xhi / z)
-    lower = _max2(a, l)
-    upper = _min2(b, h)
-    if is_pos == (z > 0)
-        sat_lo, sat_hi = _max2(a, h), b
-    else
-        sat_lo, sat_hi = a, _min2(b, l)
-    end
-    return lower, upper, sat_lo, sat_hi
-end
-
-# ---------------------------------------------------------------------------
-# Numeric quadrature: integration
-# ---------------------------------------------------------------------------
-
-# Integrate one branch, returning a typed zero when the window is empty.
-# Deliberately `zero(lower)`, NOT `zero(f(lower))`: an empty branch's
-# `lower` is always the y = 0 boundary (Y has no mass on that side), and
-# calling the integrand there evaluates a differentiated component's
-# density (`pdf_ad_safe(d.x, ...)` or `pdf_ad_safe(d.y, 0)`) exactly at
-# its own support edge. The density value is a clean 0 there (checked:
-# shape > 1 Gamma numerator/denominator), but reverse-mode backends
-# (ReverseDiff) cache a local partial for the underlying `x^(shape - 1)`
-# term that involves `log(0) = -Inf`, and `0 * -Inf = NaN` survives the
-# outer `zero(...)` wrapping even though `zero(::Dual)` (ForwardDiff)
-# discards it cleanly -- confirmed by direct comparison, not asserted.
-# `lower` itself never touches that computation (it is a window bound
-# built from `_window_quantile`-stripped or literal-support values), so
-# seeding from it side-steps the hazard while still carrying a live
-# `Dual`/tracked type on the rare window whose bound is itself a
-# differentiated parameter (e.g. a `Uniform` denominator's own bound).
-function _ratio_branch(d, f::F, lower, upper, comp) where {F}
-    upper <= lower && return zero(lower)
-    return _solver_integrate(d, f, lower, upper, comp)
-end
-
-# Numeric ratio density:
-#   f_Z(z) = ∫ |y| f_X(z y) f_Y(y) dy   split into the y > 0 / y < 0
-# branches of the denominator, each windowed against the numerator's
-# effective support (`_ratio_pdf_window`).
-function _ratio_numeric_pdf(d::Ratio, z::Real)
-    return _narrow(_quad_eltype(d, z), _ratio_numeric_pdf_impl(d, z))
-end
-
-function _ratio_numeric_pdf_impl(d::Ratio, z::Real)
-    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
-    T = _small_float(_quad_eltype(d, z))
-    xlo, xhi = _ratio_x_window(d, T)
-    neg, pos = _ratio_y_branches(d, T)
-    integrand = y -> abs(y) * pdf_ad_safe(d.x, z * y) *
-        pdf_ad_safe(d.y, y)
-    nl, nu = _ratio_pdf_window(neg[1], neg[2], z, xlo, xhi)
-    pl, pu = _ratio_pdf_window(pos[1], pos[2], z, xlo, xhi)
-    result = _ratio_branch(d, integrand, nl, nu, d.y) +
-        _ratio_branch(d, integrand, pl, pu, d.y)
-    return max(result, zero(result))
-end
-
-# Integrate one branch of the CDF: a saturated constant term (the mass
-# of Y where the kernel is exactly 1) plus the transition integral with
-# the control variate anchored at the transition window's endpoint
-# nearest zero (`c = kernel(z * y_near)`):
-#   c * (F_Y(upper) - F_Y(lower)) + ∫_lower^upper (kernel(z y) - c) f_Y(y) dy
-# This is exact algebra, applied unconditionally so there is one code
-# path; it matters when Y's density diverges at y = 0 and F_X(0) > 0,
-# where the raw integrand has an integrable singularity a fixed-node
-# rule cannot resolve, but subtracting the constant `c` leaves a
-# resolvable O(|y|^{1-a}) integrand.
-function _ratio_branch_cdf(d::Ratio, is_pos::Bool, a, b, z::Real, xlo, xhi)
-    T = float(promote_type(typeof(z), typeof(a), typeof(b)))
-    b <= a && return zero(T)
-
-    lower, upper, sat_lo, sat_hi = _ratio_cdf_window(is_pos, a, b, z, xlo, xhi)
-    # A defective numerator saturates its kernel at its occurrence
-    # probability `occ_x`, not one; the `y < 0` kernel is `ccdf_X` minus the
-    # non-occurrence mass `1 - occ_x` (the event `X >= z y` needs `X` to occur).
-    occ_x = _occ_as(T, occurrence_probability(d.x))
-    sat = sat_hi > sat_lo ?
-        occ_x * (cdf_ad_safe(d.y, sat_hi) - cdf_ad_safe(d.y, sat_lo)) : zero(T)
-
-    upper <= lower && return sat
-
-    # One closure for both branches (a runtime `is_pos` test inside) rather
-    # than a ternary over two closures: the ternary has a `Union` of closure
-    # types, which forces the closures built from it onto the heap on every
-    # call.
-    kernel = y -> is_pos ? cdf_ad_safe(d.x, z * y) :
-        ccdf_ad_safe(d.x, z * y) - (1 - occ_x)
-    y_near = abs(lower) <= abs(upper) ? lower : upper
-    c = kernel(y_near)
-    base = c * (cdf_ad_safe(d.y, upper) - cdf_ad_safe(d.y, lower))
-    cv = _ratio_branch(
-        d,
-        y -> (kernel(y) - c) * pdf_ad_safe(d.y, y), lower, upper, d.y
-    )
-    return sat + base + cv
-end
-
-# Numeric ratio CDF, split into the y > 0 (kernel F_X) and y < 0 (kernel
-# ccdf_X) branches. `z = 0` is special-cased before any division (the
-# window arithmetic above divides by z): the kernel is constant on each
-# branch there, so F_Z(0) = F_X(0) P(Y > 0) + ccdf_X(0) P(Y < 0) exactly,
-# no quadrature needed.
-function _ratio_numeric_cdf(d::Ratio, z::Real)
-    return _narrow(_quad_eltype(d, z), _ratio_numeric_cdf_impl(d, z))
-end
-
-function _ratio_numeric_cdf_impl(d::Ratio, z::Real)
-    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(_quad_float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
-
-    T = _small_float(_quad_eltype(d, z))
-    neg, pos = _ratio_y_branches(d, T)
-
-    if iszero(z)
-        fx0 = cdf_ad_safe(d.x, zero(z))
-        occ_x0 = _occ_as(typeof(fx0), occurrence_probability(d.x))
-        gx0 = ccdf_ad_safe(d.x, zero(z)) - (1 - occ_x0)
-        pos_mass = pos[2] > pos[1] ?
-            cdf_ad_safe(d.y, pos[2]) - cdf_ad_safe(d.y, pos[1]) :
-            zero(fx0)
-        neg_mass = neg[2] > neg[1] ?
-            cdf_ad_safe(d.y, neg[2]) - cdf_ad_safe(d.y, neg[1]) :
-            zero(fx0)
-        # `+ zero(...)` promotes to the quadrature branch's result type, so
-        # `Float32` components infer one type across both branches.
-        result = fx0 * pos_mass + gx0 * neg_mass +
-            zero(_quad_float(typeof(z)))
-        return clamp(result, zero(result), one(result))
-    end
-
-    xlo, xhi = _ratio_x_window(d, T)
-    result = _ratio_branch_cdf(d, true, pos[1], pos[2], z, xlo, xhi) +
-        _ratio_branch_cdf(d, false, neg[1], neg[2], z, xlo, xhi)
-    return clamp(result, zero(result), one(result))
-end
+# A `Ratio` has quadrature as its only numeric route.
+_pdf_route(d::Ratio, z::Real) = _numeric_pdf(d, z)
+_cdf_route(d::Ratio, z::Real) = _numeric_cdf(d, z)
 
 # ---------------------------------------------------------------------------
 # Nesting: composite window quantile
@@ -635,20 +420,6 @@ function _throw_ratio_window(d::Ratio)
     )
 end
 
-# Default `quantile_initial_guess`: numerator quantile at `p` over
-# denominator quantile at `1 - p` (opposing tails, as the Difference
-# guess does for subtraction), falling back to the median ratio when
-# that is not finite (sign-crossing denominator), and to zero as a
-# last resort (symmetric numerator and denominator both about zero). A
-# downstream package overrides this per type.
-function quantile_initial_guess(d::Ratio, p::Real)
-    _validate_quantile_p(p)
-    g = float(quantile(d.x, p)) / float(quantile(d.y, 1 - p))
-    isfinite(g) && return [g]
-    m = float(quantile(d.x, 0.5)) / float(quantile(d.y, 0.5))
-    return [isfinite(m) ? m : zero(m)]
-end
-
 # ---------------------------------------------------------------------------
 # CDF / logcdf / pdf / logpdf
 # ---------------------------------------------------------------------------
@@ -664,7 +435,7 @@ docstring's *Density and CDF computation* section).
 See also: [`logcdf`](@ref)
 "
 function cdf(d::Ratio, z::Real)
-    return ratio_cdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_cdf, d, z)
 end
 
 @doc "
@@ -674,7 +445,7 @@ Compute the log cumulative distribution function.
 See also: [`cdf`](@ref)
 "
 function logcdf(d::Ratio, z::Real)
-    return ratio_logcdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_logcdf, d, z)
 end
 
 @doc "
@@ -690,11 +461,11 @@ occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
 See also: [`cdf`](@ref)
 "
 function ccdf(d::Ratio, z::Real)
-    return ratio_ccdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_ccdf, d, z)
 end
 
 function logccdf(d::Ratio, z::Real)
-    return ratio_logccdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_logccdf, d, z)
 end
 
 @doc "
@@ -708,7 +479,7 @@ AD-safe numeric quadrature ``f_Z(z) = \\int |y| f_X(z y) f_Y(y)
 See also: [`logpdf`](@ref)
 "
 function pdf(d::Ratio, z::Real)
-    return ratio_pdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_pdf, d, z)
 end
 
 @doc "
@@ -718,7 +489,7 @@ Compute the log probability density function.
 See also: [`pdf`](@ref), [`logcdf`](@ref)
 "
 function logpdf(d::Ratio, z::Real)
-    return ratio_logpdf(d, (d.x, d.y), z, d.method)
+    return _answer(ratio_logpdf, d, z)
 end
 
 @doc "
@@ -733,6 +504,5 @@ the `NumericSolver` arm, which inverts the `cdf` in core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Ratio, p::Real)
-    _validate_quantile_p(p)
-    return ratio_quantile(d, (d.x, d.y), p, d.method)
+    return _replayed(_direct_quantile, d, p, ratio_quantile)
 end
