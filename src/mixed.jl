@@ -197,7 +197,8 @@ end
     return _mesh_points(Gamma(k + 1, 1.0), Float64)
 end
 @noinline function _family_points(d::Mixed, x)
-    at = primal(x)
+    # The `cdf` of a family's law may take plain numbers alone.
+    d, at = _primal_law(d), primal(x)
     lo, hi = _fourier_leaf_bounds(d.law)
     applicable(cdf, d.family(lo), at) || return _NO_POINTS
     # At the largest count the CDF is one whatever the parameter, and its mass

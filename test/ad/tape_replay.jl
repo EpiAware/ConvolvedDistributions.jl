@@ -209,6 +209,10 @@ end
         x -> extinct(
             mixed(_Thinned(NegativeBinomial(x[1], x[3])), Beta(x[2], 3.0))
         ),
+        x -> logpdf(mixed(_Thinned(count), Beta(x[1], x[2])), 2),
+        x -> logpdf(
+            mixed(_Thinned(NegativeBinomial(x[1], x[3])), Beta(x[2], 3.0)), 2
+        ),
         # Numbers and a tuple, in a family of continuous laws.
         x -> cdf(
             convolved(
