@@ -1,6 +1,7 @@
 module ConvolvedDistributionsEnzymeExt
 
-using ConvolvedDistributions: _window_quantile, _search_range,
+using ConvolvedDistributions: ConvolvedDistributions, _window_quantile,
+    _search_range,
     _check_count_law, _is_tail_done,
     _settled_range, _is_rest_done,
     _check_atoms_visible, _resolve_closed_form, _check_components,
@@ -13,6 +14,9 @@ using ConvolvedDistributions: _window_quantile, _search_range,
     _quantile_search, _last_size, _extinction_root, _slope
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
+using ForwardDiff: Dual
+
+ConvolvedDistributions._hidden_orders(::Dual) = Int(Enzyme.within_autodiff())
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint — the
 # *location* at which to clamp an infinite integration limit. It is a
