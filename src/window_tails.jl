@@ -12,12 +12,16 @@
 # logs that stay finite beyond that.
 
 # `_setup(L, p...)` is what every point of a family shares: the mean first.
+# `_slope(L, t, p)` is about the most the log of a tail changes by per unit of
+# `t`.
 # `_tails(L, sides, t, p, shared)` is, at `t > 0`, the sides used, the tail and
 # the partial mean on them. `sides` is a flag for each, true for the upper one,
 # or `nothing` for whichever is smaller. `_logtail` is the log of a tail that
 # underflows.
 
 _setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)
+_slope(::Type{LogNormal}, t, (μ, σ)) =
+    primal((1 + (1 + abs((log(t) - μ) / σ)) / σ) / t)
 # The partial mean is the mean times a normal tail at `z - σ`. The mean can
 # overflow, and cancels against the tail in this form.
 function _tails(::Type{LogNormal}, sides, t, (μ, σ), (mean,))
@@ -38,6 +42,7 @@ end
 # The partial mean is the mean times a tail of a gamma of shape `k + 1`. One
 # incomplete gamma gives both, as `P(k, y) = P(k + 1, y) + y^k e^-y / Γ(k + 1)`.
 _setup(::Type{Gamma}, k, θ) = (k * θ, loggamma(k + 1))
+_slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
 function _tails(::Type{Gamma}, sides, t, (k, θ), (mean, log_g))
     y = t / θ
     upper = sides === nothing ? primal(y) > primal(k) : first(sides)
@@ -121,17 +126,20 @@ function _start(::Type{L}, zero_, h, p::Vararg{Real, N}) where {L, N}
 end
 
 # The sides used, and the mean of the tail over `[h - w, h]`. `sides` asks for
-# certain ones. In a window that is very narrow for where it is, the mean loses
-# its digits, and the tail is straight.
+# certain ones. In a window that is narrow for where it is the form above
+# cancels, more so in each derivative, and three points of the tail do not.
 @inline function _mean_tail(
         ::Type{L}, state, h, w, p, sides = nothing
     ) where {L}
     shared, t, last_sides, F_t, M_t = state
     T = typeof(F_t)
     h0, w0 = _held_end(h), _held_end(w)
-    if primal(w0) < 1.0e-8 * primal(h0)
+    if primal(w0) < primal(h0) / 100 && primal(w0) * _slope(L, h0, p) < 1
         sides, v, _ = _tails(L, sides, h - w / 2, p, shared)
-        return sides, T(v), state
+        reach = w * oftype(w0, sqrt(0.15))
+        _, v_l, _ = _tails(L, sides, h - w / 2 - reach, p, shared)
+        _, v_h, _ = _tails(L, sides, h - w / 2 + reach, p, shared)
+        return sides, T((5 * (v_l + v_h) + 8 * v) / 18), state
     end
     l0 = h0 - w0
     sides, F_h, M_h = _tails(L, sides, h0, p, shared)

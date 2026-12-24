@@ -111,13 +111,16 @@ end
         @test ForwardDiff.gradient(value, θ) ≈ differences atol = 1.0e-6
     end
 
-    # The second derivative in the shape, against 60 digit arithmetic.
-    for (θ, x, expected) in (
-            ([2.0, 1.5], 3.0, -0.25206364921514524),
-            ([100.0, 2.0], 160.0, -0.00876369700944641),
+    # The second derivative in the shape, against 60 digit arithmetic, for
+    # windows down to one far narrower than the delay.
+    for (θ, w, x, expected) in (
+            ([2.0, 1.5], 1.0, 3.0, -0.25206364921496666),
+            ([100.0, 2.0], 1.0, 160.0, -0.00876369700944641),
+            ([100.0, 2.0], 0.001, 160.0, -0.008749943207551304),
+            ([20.0, 2.0], 0.001, 12.0, -0.04685115831693783),
         )
-        value(v) = logcdf(convolved(Gamma(v...), Uniform(0.0, 1.0)), x)
-        @test ForwardDiff.hessian(value, θ)[1] ≈ expected rtol = 2.0e-3
+        value(v) = logcdf(convolved(Gamma(v...), Uniform(0.0, w)), x)
+        @test ForwardDiff.hessian(value, θ)[1] ≈ expected rtol = 1.0e-3
     end
 end
 
