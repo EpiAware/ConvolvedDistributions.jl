@@ -29,16 +29,19 @@ _forward_rule(f::F, args::Vararg{Any, N}) where {F, N} = f(args...)
 _forward_rule(f::F, xs::AbstractVector, args::Vararg{Any, N}) where {F, N} =
     _each(f, _Points(xs), args...)
 function _forward_rule(
-        f::F, xs::AbstractVector{<:AbstractFloat},
-        args::Vararg{AbstractFloat, N}
+        f::F, xs::Vector{<:AbstractFloat}, args::Vararg{AbstractFloat, N}
     ) where {F, N}
     return _forward_batch(f, xs, promote(args...)...)
 end
+# The backends' rules take a `Vector`, so a view or a range is copied.
+_forward_rule(
+    f::F, xs::AbstractVector{<:AbstractFloat}, args::Vararg{AbstractFloat, N}
+) where {F, N} = _forward_rule(f, collect(xs), args...)
 _forward_rule(
     f::F, xs::AbstractVector{<:Integer}, args::Vararg{AbstractFloat, N}
 ) where {F, N} = _forward_rule(f, float(xs), args...)
 @noinline _forward_batch(
-    f::F, xs::AbstractVector{<:AbstractFloat}, a::T, args::Vararg{T, N}
+    f::F, xs::Vector{<:AbstractFloat}, a::T, args::Vararg{T, N}
 ) where {F, T <: AbstractFloat, N} = _each(f, _Points(xs), a, args...)
 
 function _each(f::F, xs, args::Vararg{Real, N}) where {F, N}

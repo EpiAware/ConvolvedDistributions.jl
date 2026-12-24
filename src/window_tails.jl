@@ -43,7 +43,7 @@ end
 # incomplete gamma gives both, as `P(k, y) = P(k + 1, y) + y^k e^-y / Γ(k + 1)`.
 _setup(::Type{Gamma}, k, θ) = (k * θ, loggamma(k + 1))
 _slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
-function _tails(::Type{Gamma}, sides, t, (k, θ), (mean, log_g))
+@inline function _tails(::Type{Gamma}, sides, t, (k, θ), (mean, log_g))
     y = t / θ
     upper = sides === nothing ? primal(y) > primal(k) : first(sides)
     term = exp(k * log(y) - y - log_g)
@@ -108,7 +108,7 @@ _underflows(p) = primal(p) < sqrt(floatmin(typeof(primal(p))))
 _is_log(::Val{Q}) where {Q} = Q in (:logcdf, :logccdf)
 _of_upper(::Val{Q}) where {Q} = Q in (:ccdf, :logccdf)
 # A quantity from the smaller tail `p`, or from its log where it underflows.
-function _from_tail(q::Val, upper, p, log_p::F) where {F}
+@inline function _from_tail(q::Val, upper, p, log_p::F) where {F}
     same = upper == _of_upper(q)
     if _is_log(q)
         _underflows(p) && return same ? log_p() : -exp(log_p())
@@ -194,7 +194,7 @@ struct _Window{Q, L} end
     first(_visit(f, _carry(f, x, a, b, p...), x, a, b, p...))
 _carry(::_Window{Q, L}, x, a, b, p::Vararg{Real, N}) where {Q, L, N} =
     _start(L, zero(float(+(x, a, b, p...))), float(x - a), p...)
-function _visit(
+@inline function _visit(
         ::_Window{Q, L}, state, x, a, b, p::Vararg{Real, N}
     ) where {Q, L, N}
     q, T = Val(Q), typeof(state[4])

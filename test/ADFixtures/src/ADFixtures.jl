@@ -396,6 +396,14 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [2.0, 1.3, 0.0, 1.0], [0.4, 1.0, 2.0, 3.0, 5.0]
     )
+    _push!(
+        "Convolved Gamma+Uniform batched cdf at a view and a range",
+        (θ, xs) -> begin
+            d = convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 1.0))
+            sum(abs2, cdf(d, view(xs, 2:4))) + sum(abs2, cdf(d, 1.0:3.0))
+        end,
+        [2.0, 1.3], [0.4, 1.0, 2.0, 3.0, 5.0]
+    )
     # Days of a delay cut off at bounds that are fitted too: inside them, across
     # them and beyond.
     _push!(

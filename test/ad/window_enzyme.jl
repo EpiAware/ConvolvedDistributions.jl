@@ -25,6 +25,29 @@
     end
 end
 
+@testitem "Enzyme takes a batch at points the function closes over" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] begin
+    using ConvolvedDistributions, Distributions
+    using Enzyme: Enzyme, Forward, Reverse
+    import ForwardDiff
+
+    function check(days)
+        at_days(x) = sum(
+            cdf(convolved(Gamma(x[1], x[2]), Uniform(0.0, 1.0)), days)
+        )
+        x = [2.0, 1.5]
+        expected = ForwardDiff.gradient(at_days, x)
+        for mode in (Forward, Reverse)
+            slopes = Enzyme.gradient(mode, Enzyme.Const(at_days), x)[1]
+            @test collect(slopes) ≈ expected rtol = 1.0e-10
+        end
+        return nothing
+    end
+    check([1.0, 2.0, 3.0])
+    check(1.0:3.0)
+end
+
 @testitem "Enzyme takes several directions through a window at once" tags = [
     :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
 ] begin
