@@ -249,6 +249,7 @@ const _FAMILY_APART = 1.0e-5
 _representative(d::Mixed) = d.family(_median_parameter(d.law))
 
 Distributions.params(d::Mixed) = (d.law,)
+EpiAwareADTools.safe_partype(d::Mixed) = safe_partype(d.law)
 Base.minimum(d::Mixed) = minimum(_representative(d))
 Base.maximum(d::Mixed) = maximum(_representative(d))
 Distributions.insupport(d::Mixed, x::Real) = insupport(_representative(d), x)
@@ -279,6 +280,8 @@ function _count_law(d::_GammaPoisson)
     r, θ = params(d.law)
     return NegativeBinomial(r, inv(1 + θ); check_args = false)
 end
+convolve_power(d::_GammaPoisson, k::Integer) =
+    convolve_power(_count_law(d), k)
 Distributions.pdf(d::_GammaPoisson, x::Real) = exp(logpdf(d, x))
 Distributions.logpdf(d::_GammaPoisson, x::Real) =
     logpdf_ad_safe(_count_law(d), x)
