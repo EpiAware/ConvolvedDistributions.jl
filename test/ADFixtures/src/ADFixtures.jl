@@ -517,10 +517,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     # them and beyond.
     _push!(
         "Convolved truncated and censored delay+Uniform logccdf",
-        (θ, xs) -> sum((truncated, censored)) do bound
-            delay = bound(LogNormal(θ[1], θ[2]), θ[3], θ[4])
-            d = convolved(delay, Uniform(0.0, 1.0))
-            return sum(logccdf(d, xs)) + logcdf(d, xs[2])
+        (θ, xs) -> begin
+            law, window = LogNormal(θ[1], θ[2]), Uniform(0.0, 1.0)
+            cut = convolved(truncated(law, θ[3], θ[4]), window)
+            held = convolved(censored(law, θ[3], θ[4]), window)
+            sum(logccdf(cut, xs)) + logcdf(cut, xs[2]) +
+                sum(logccdf(held, xs)) + logcdf(held, xs[2])
         end,
         [1.0, 0.5, 0.7, 8.0], (Constant([0.4, 1.3, 3.0, 8.5]),)
     )

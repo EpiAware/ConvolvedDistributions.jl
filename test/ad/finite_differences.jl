@@ -21,6 +21,8 @@
     # (EpiAwarePackageTools#640) for the truncated case below.
     FD_XS = [0.5, 1.5, 3.0]
 
+    # Each case has its own tolerance: the derivative in a Gamma's shape is
+    # itself a difference in a window's closed form.
     function fd_cases()
         return (
             (
@@ -30,7 +32,7 @@
                         convolved(Gamma(θ[1], θ[2]), Uniform(0.0, θ[3])), x
                     ), FD_XS
                 ),
-                [2.0, 1.5, 2.0],
+                [2.0, 1.5, 2.0], 1.0e-4,
             ),
             (
                 "Uniform window width, closed-form logpdf",
@@ -39,7 +41,7 @@
                         convolved(LogNormal(θ[1], θ[2]), Uniform(0.0, θ[3])), x
                     ), FD_XS
                 ),
-                [1.0, 0.5, 2.0],
+                [1.0, 0.5, 2.0], 1.0e-6,
             ),
             (
                 "numeric Gamma + Gamma cdf",
@@ -51,7 +53,7 @@
                         ), x
                     ), FD_XS
                 ),
-                [2.0, 1.0],
+                [2.0, 1.0], 1.0e-6,
             ),
             (
                 "numeric Difference cdf",
@@ -63,7 +65,7 @@
                         ), x - 2.0
                     ), FD_XS
                 ),
-                [3.0, 1.5],
+                [3.0, 1.5], 1.0e-6,
             ),
             (
                 "truncated component with a parameter bound",
@@ -75,17 +77,17 @@
                         ), x
                     ), FD_XS
                 ),
-                [1.5, 1.0, 2.5],
+                [1.5, 1.0, 2.5], 1.0e-6,
             ),
         )
     end
 
     function check_against_finite_differences(mode)
         backend = AutoEnzyme(mode = Enzyme.set_runtime_activity(mode))
-        for (name, f, θ) in fd_cases()
+        for (name, f, θ, rtol) in fd_cases()
             reference = grad(central_fdm(5, 1), f, θ)[1]
             @test gradient(f, backend, θ) ≈
-                reference rtol = 1.0e-6 atol = 1.0e-9
+                reference rtol = rtol atol = 1.0e-9
         end
         return nothing
     end
