@@ -1,34 +1,42 @@
 module ConvolvedDistributionsEnzymeExt
 
-using ConvolvedDistributions: _window_quantile, _lattice_quantile,
+using ConvolvedDistributions: _window_quantile, _search_range,
+    _check_count_law, _is_tail_done,
+    _settled_range, _is_rest_done,
     _check_atoms_visible, _resolve_closed_form, _check_components,
-    _components_support, _adaptive_breaks, _panel_breaks, _panel_nodes,
+    _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
+    _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
+    _expectation_points, _decay_points, _family_points, _part_points,
+    _primal_ratio, _primal_tail,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_by_bracket
+    _quantile_search, _last_size, _extinction_root, _slope
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint — the
-# *location* at which to clamp an infinite integration limit
-# (`_finite_window` in `src/Convolved.jl`). It is a non-differentiable
-# hyperparameter of the quadrature (like the node count), so it is marked
-# `EnzymeRules.inactive`: Enzyme runs the primal unchanged and treats the
-# returned endpoint as a constant, contributing no tangent / no cotangent in
-# either mode. Crucially this stops Enzyme tracing into the function at all, so
-# it never reaches `quantile(::Gamma)` →
+# *location* at which to clamp an infinite integration limit. It is a
+# non-differentiable hyperparameter of the quadrature (like the node count), so
+# it is marked `EnzymeRules.inactive`: Enzyme runs the primal unchanged and
+# treats the returned endpoint as a constant, contributing no tangent / no
+# cotangent in either mode. Crucially this stops Enzyme tracing into the
+# function at all, so it never reaches `quantile(::Gamma)` →
 # `SpecialFunctions.gamma_inc_inv_qsmall`, which it cannot differentiate
 # (`IllegalTypeAnalysisException`). `inactive` covers every activity /
 # batch-width / mode permutation uniformly. Other backends get the same
-# treatment via the ChainRules `@non_differentiable` mark on
-# `_window_quantile` (this package) and on EpiAwareADTools' `primal`, plus
-# the Mooncake `@zero_derivative` rule in the Mooncake extension. The
-# gamma-CDF Enzyme rules ship in EpiAwareADTools' Enzyme extension.
+# treatment via the ChainRules `@non_differentiable` mark on `_window_quantile`
+# (this package) and on EpiAwareADTools' `primal`, plus the Mooncake
+# `@zero_derivative` rule in the Mooncake extension. The gamma-CDF Enzyme rules
+# ship in EpiAwareADTools' Enzyme extension.
 EnzymeRules.inactive(::typeof(_window_quantile), args...) = nothing
 
-# `_lattice_quantile` is the same kind of non-differentiable step
-# function: an `Int` lattice point from a summation scan.
-EnzymeRules.inactive(::typeof(_lattice_quantile), args...) = nothing
+# Where the sum over a law's counts ends.
+EnzymeRules.inactive(::typeof(_is_tail_done), args...) = nothing
+
+# The range of a mixed fold is a pair of `Int`s, found the same way.
+EnzymeRules.inactive(::typeof(_search_range), args...) = nothing
+EnzymeRules.inactive(::typeof(_settled_range), args...) = nothing
+EnzymeRules.inactive(::typeof(_is_rest_done), args...) = nothing
 
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
@@ -38,10 +46,15 @@ EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
 # returns `nothing`.
 EnzymeRules.inactive(::typeof(_check_parameter_support), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_law_methods), args...) = nothing
+EnzymeRules.inactive(::typeof(_check_count_law), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_component), args...) = nothing
 
 # The numeric quantile is found on primal values and carries no gradient.
-EnzymeRules.inactive(::typeof(_quantile_by_bracket), args...) = nothing
+EnzymeRules.inactive(::typeof(_quantile_search), args...) = nothing
+# Searches of a chain size.
+EnzymeRules.inactive(::typeof(_last_size), args...) = nothing
+EnzymeRules.inactive(::typeof(_extinction_root), args...) = nothing
+EnzymeRules.inactive(::typeof(_slope), args...) = nothing
 
 # Bookkeeping around `Convolved(...)`, built on every call inside a model, and
 # the `evaluation_path` query. None of these returns a differentiable value:
@@ -70,9 +83,20 @@ EnzymeRules.inactive(::typeof(_cf_tables), args...) = nothing
 # rule (like `_window_quantile`), with no tangent or cotangent.
 EnzymeRules.inactive(::typeof(_panel_breaks), args...) = nothing
 
-# `_panel_nodes` lays the shared panel grid's node locations from the primal
-# bounds: fixed `Float64`s of the rule, with no tangent or cotangent.
-EnzymeRules.inactive(::typeof(_panel_nodes), args...) = nothing
+# The quadrature mesh of a pair is laid out on primal values: fixed
+# hyperparameters of the rule, with no tangent or cotangent.
+EnzymeRules.inactive(::typeof(_mesh_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_end_powers), args...) = nothing
+EnzymeRules.inactive(::typeof(_pair_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_part_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_pair_mesh), args...) = nothing
+EnzymeRules.inactive(::typeof(_kinks), args...) = nothing
+EnzymeRules.inactive(::typeof(_expectation_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_decay_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_family_points), args...) = nothing
+EnzymeRules.inactive(::typeof(_primal_ratio), args...) = nothing
+EnzymeRules.inactive(::typeof(_primal_tail), args...) = nothing
+EnzymeRules.inactive(::typeof(_fixed), args...) = nothing
 
 # `_check_route` and `_check_strict` are the construction-time checks behind
 # the `convolved`, `difference`, `product`, `ratio` and `compound` verbs. They

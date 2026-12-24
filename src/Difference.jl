@@ -29,12 +29,9 @@ naming what to define. Verify a leaf up front with
 registered [`difference_pair`](@ref) closed form, so it routes through
 numeric quadrature rather than an analytic fast path; a discrete leaf
 must define `Base.eltype` as an `Integer` type to be typed `Discrete`
-and reach the exact lattice fold. A discrete duck next to a continuous
-`UnivariateDistribution` component is NOT routed through the mixed
-fold (that requires both components to be real
-`UnivariateDistribution`s) — it evaluates by quadrature, which
-cannot see a comb of point masses, so the density is silently ~0
-there; see [`is_exact`](@ref).
+and reach the exact lattice fold. Such a leaf next to a continuous
+component throws an `ArgumentError`, as quadrature cannot see its point
+masses.
 
 # Value support
 
@@ -42,7 +39,7 @@ Derived from the components, not hardcoded: a `Difference` of two
 integer-lattice discrete distributions is itself `Discrete`, with a
 two-sided integer support, and its density/CDF are computed by an exact
 fold over the integer lattice instead of quadrature (see
-[`is_exact`](@ref)). Otherwise it is `Continuous`, as before.
+[`is_exact`](@ref)). Otherwise it is `Continuous`.
 
 A `Difference` with exactly one integer-lattice discrete side (`x` or
 `y`, not both) also evaluates exactly, folding the other side's
@@ -124,31 +121,6 @@ end
 const _DiscreteDifference = Difference{
     <:Any, <:Any, <:AbstractSolverMethod, Discrete,
 }
-
-# Continuous-typed alias: matches every `Difference` with no
-# closed form, both the genuinely mixed pairs (one integer-lattice
-# discrete side) and the ordinary all-continuous pairs. `_mixed_slot`
-# (interface.jl) narrows further, by dispatch, on the component types
-# themselves; a both-continuous pair resolves to `nothing` there and
-# falls straight back to the existing quadrature path.
-const _MixedableDifference = Difference{
-    <:UnivariateDistribution, <:UnivariateDistribution,
-    <:AbstractSolverMethod, Continuous,
-}
-
-# `_has_mixed_fold` (interface.jl): true exactly when one of `x`/`y` is
-# integer-lattice discrete and the other is not, and both are genuine
-# `UnivariateDistribution`s (the `_MixedableDifference` alias's own
-# bound), so a duck-typed pair, which quadrature evaluates, never
-# reports the fold. `Difference` always has exactly two components
-# (unlike `Convolved`), so no arity guard is needed.
-function _has_mixed_fold(d::Difference)
-    _real_pair(d.x, d.y) || return false
-    return _mixed_slot(
-        _component_support(typeof(d.x)),
-        _component_support(typeof(d.y))
-    ) !== nothing
-end
 
 @doc "
 
@@ -301,251 +273,13 @@ end
 # the `Convolved` method in `src/Convolved.jl`). The minuend
 # quantile at `p` minus the subtrahend quantile at the opposing tail
 # bounds the difference quantile on either side by a union bound,
-# trimming at most `2 * _CONVOLVED_TAIL` of mass. Mirrors the starting
-# guess of the Nelder-Mead inversion (`quantile_initial_guess`).
+# trimming at most `2 * _CONVOLVED_TAIL` of mass.
 @noinline function _window_quantile(d::Difference, p::Real)
     return _window_quantile(d.x, p) - _window_quantile(d.y, 1 - p)
 end
 
-# Default `quantile_initial_guess`: a Normal-approximation guess from
-# `d`'s own total mean/variance, `mean(d) + std(d) * quantile(Normal(),
-# p)`. This tracks the root well for a heavy-tailed or very
-# differently-shaped/scaled pair, unlike a guess built from the
-# components' own quantiles at opposing tails, which can land far enough
-# off that Nelder-Mead's simplex barely moves from it -- most visibly
-# for a discrete `Difference` unbounded on both sides (so it falls
-# through the exact lattice quantile's boundary condition, see
-# `quantile(::_DiscreteDifference, p)`, to this guess-driven solve for
-# every interior `p`). A downstream package overrides this per type.
-function quantile_initial_guess(d::Difference, p::Real)
-    _validate_quantile_p(p)
-    return [_discrete_guess(d, mean(d) + std(d) * quantile(Normal(), p))]
-end
-
-# Integration window over Y. Both the density and CDF integrands carry the
-# factor f_Y(y), negligible outside Y's effective support, so an infinite
-# endpoint is clamped to an extreme quantile of Y on AD-stripped params
-# (`_window_quantile`, shared with Convolved) so the window stays a
-# non-differentiated constant across every AD backend. `float(...)` on
-# the finite branch matches `_window_quantile`'s own `float(...)` wrap:
-# `minimum`/`maximum` of a discrete `Y` is often `Int` while
-# `_window_quantile` always returns `Float64`, and without matching
-# types here the ternary would infer a `Union{Int, Float64}` result —
-# the same class of union `_min2`/`_max2` guard against, and one Enzyme
-# rejects outright on the exact discrete lattice fold.
-#
-# `T` is the window type: `Float32`/`Float16` for a numeric route whose point
-# and components all are, so the window is held in that type and the quantile
-# is never widened, and `Float64` otherwise (`_narrow` leaves a live `Dual`
-# bound alone).
-function _difference_window(d::Difference, ::Type{T} = Float64) where {T}
-    ymin = minimum(d.y)
-    ymax = maximum(d.y)
-    lo = isfinite(ymin) ? _narrow(T, float(ymin)) :
-        T(_window_quantile(d.y, _CONVOLVED_TAIL))
-    hi = isfinite(ymax) ? _narrow(T, float(ymax)) :
-        T(_window_quantile(d.y, 1 - _CONVOLVED_TAIL))
-    return lo, hi
-end
-
-# Numeric difference density:
-#   f_Z(z) = ∫ f_X(z + y) f_Y(y) dy   over y ∈ support(Y).
-# The quadrature is quantile-panelled on Y (`_panel_integrate`, shared
-# with Convolved) so a heavy-tailed Y cannot stretch the window away
-# from the integrand's mass.
-function _difference_numeric_pdf(d::Difference, z::Real)
-    return _narrow(_quad_eltype(d, z), _difference_numeric_pdf_impl(d, z))
-end
-
-function _difference_numeric_pdf_impl(d::Difference, z::Real)
-    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
-    (z <= minimum(d) || z >= maximum(d)) && return zero(_quad_float(typeof(z)))
-
-    lower, upper = _difference_window(d, _small_float(_quad_eltype(d, z)))
-    upper <= lower && return zero(_quad_float(typeof(z)))
-
-    result = _solver_integrate(
-        d,
-        y -> pdf_ad_safe(d.x, z + y) * pdf_ad_safe(d.y, y),
-        lower, upper, d.y
-    )
-    return max(result, zero(result))
-end
-
-# Numeric difference CDF:
-#   F_Z(z) = P(X - Y ≤ z) = ∫ F_X(z + y) f_Y(y) dy   over y ∈ support(Y),
-# quantile-panelled on Y like the density above.
-function _difference_numeric_cdf(d::Difference, z::Real)
-    return _narrow(_quad_eltype(d, z), _difference_numeric_cdf_impl(d, z))
-end
-
-function _difference_numeric_cdf_impl(d::Difference, z::Real)
-    isnan(z) && return convert(_quad_float(typeof(z)), NaN)
-    z <= minimum(d) && return zero(_quad_float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(_quad_float(typeof(z)), occurrence_probability(d))
-
-    lower, upper = _difference_window(d, _small_float(_quad_eltype(d, z)))
-    upper <= lower && return zero(_quad_float(typeof(z)))
-
-    result = _solver_integrate(
-        d,
-        y -> cdf_ad_safe(d.x, z + y) * pdf_ad_safe(d.y, y),
-        lower, upper, d.y
-    )
-    return clamp(result, zero(result), one(result))
-end
-
-# ---------------------------------------------------------------------------
-# Exact discrete lattice cross-correlation
-# ---------------------------------------------------------------------------
-#
-# Only reachable for a `_DiscreteDifference` (both `x` and `y`
-# integer-lattice discrete). Exact fold over the SAME `_difference_window`
-# the quadrature uses (Y's support, infinite ends clamped at the
-# `_CONVOLVED_TAIL` quantiles — exact when Y is bounded, tail-clamped at
-# ~1e-8 when Y is unbounded, e.g. `difference(Poisson, Poisson)`, which
-# does not affect `is_exact`; see its docstring).
-
-# f_Z(z) = Σ_{y ∈ lattice ∩ window} f_X(z + y) f_Y(y).
-function _difference_lattice_pdf(d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    insupport(d, z) || return zero(float(typeof(z)))
-
-    lo, hi = _difference_window(d)
-    t0, t1 = _lattice_range(lo, hi)
-    t1 < t0 && return zero(float(typeof(z)))
-
-    return _lattice_sum(
-        y -> pdf_ad_safe(d.x, z + y) * pdf_ad_safe(d.y, y), t0, t1
-    )
-end
-
-# F_Z(z) = Σ_{y ∈ lattice ∩ window} F_X(z + y) f_Y(y).
-function _difference_lattice_cdf(d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(float(typeof(z)), occurrence_probability(d))
-
-    lo, hi = _difference_window(d)
-    t0, t1 = _lattice_range(lo, hi)
-    t1 < t0 && return zero(float(typeof(z)))
-
-    result = _lattice_sum(
-        y -> cdf_ad_safe(d.x, z + y) * pdf_ad_safe(d.y, y), t0, t1
-    )
-    return clamp(result, zero(result), one(result))
-end
-
-# ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold
-# ---------------------------------------------------------------------------
-#
-# Only reachable for a `_MixedableDifference` whose `_mixed_slot`
-# resolves to `Val(1)`/`Val(2)` (exactly one of `x`/`y` is
-# integer-lattice discrete; see `_has_mixed_fold` above). Unlike
-# `Convolved`, subtraction is not commutative, so the two argument
-# orders reflect differently:
-#
-# - discrete MINUEND (`x = D`, slot 1): `Z = D - C`, so
-#   `P(Z <= z) = P(C >= D - z) = Σ_k P(D=k) P(C >= k - z)`, the
-#   complementary form `ccdf_C(k - z)`;
-# - discrete SUBTRAHEND (`y = D`, slot 2): `Z = C - D`, so
-#   `P(Z <= z) = P(C <= z + D) = Σ_k P(D=k) P(C <= z + k)`, the direct
-#   form `cdf_C(z + k)`.
-#
-# Both densities are `Σ_k P(D=k) f_C(k - z)` (slot 1) /
-# `Σ_k P(D=k) f_C(z + k)` (slot 2) -- the derivative of each cdf form
-# above. The sum runs over D's own effective window
-# (`_mixed_discrete_window`, shared with `Convolved`), so this is exact
-# in the same sense the all-discrete fold is (see `is_exact`).
-
-function _difference_mixed_pdf(::Val{1}, d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    _mixed_pdf_outside(d, z, d.y) && return zero(float(typeof(z)))
-    D = d.x
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    t0, t1 = _restrict_to_support(k -> _within_support(d.y, k - z), t0, t1)
-    t1 < t0 && return zero(float(typeof(z)))
-    return _lattice_sum(
-        k -> pdf_ad_safe(D, k) * pdf_ad_safe(d.y, k - z), t0, t1
-    )
-end
-function _difference_mixed_pdf(::Val{2}, d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    _mixed_pdf_outside(d, z, d.x) && return zero(float(typeof(z)))
-    D = d.y
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    t0, t1 = _restrict_to_support(k -> _within_support(d.x, z + k), t0, t1)
-    t1 < t0 && return zero(float(typeof(z)))
-    return _lattice_sum(
-        k -> pdf_ad_safe(D, k) * pdf_ad_safe(d.x, z + k), t0, t1
-    )
-end
-function _difference_mixed_pdf(::Nothing, d::Difference, z::Real)
-    return _difference_numeric_pdf(d, z)
-end
-
-function _difference_mixed_cdf(::Val{1}, d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(float(typeof(z)), occurrence_probability(d))
-    D = d.x
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    t1 < t0 && return zero(float(typeof(z)))
-    result = _lattice_sum(
-        k -> pdf_ad_safe(D, k) * ccdf_ad_safe(d.y, k - z), t0, t1
-    )
-    return clamp(result, zero(result), one(result))
-end
-function _difference_mixed_cdf(::Val{2}, d::Difference, z::Real)
-    isnan(z) && return convert(float(typeof(z)), NaN)
-    z < minimum(d) && return zero(float(typeof(z)))
-    z >= maximum(d) &&
-        return _occ_as(float(typeof(z)), occurrence_probability(d))
-    D = d.y
-    t0, t1 = _lattice_range(_mixed_discrete_window(D)...)
-    t1 < t0 && return zero(float(typeof(z)))
-    result = _lattice_sum(
-        k -> pdf_ad_safe(D, k) * cdf_ad_safe(d.x, z + k), t0, t1
-    )
-    return clamp(result, zero(result), one(result))
-end
-function _difference_mixed_cdf(::Nothing, d::Difference, z::Real)
-    return _difference_numeric_cdf(d, z)
-end
-
-# Dispatch on the `Discrete` type parameter selects the exact lattice
-# fold; `is_exact` (`src/interface.jl`) keys off the same
-# `_exact_discrete_route` predicate, so reported and executed exactness
-# cannot drift.
-_difference_pdf_route(d::Difference, z::Real) = _difference_numeric_pdf(d, z)
-_difference_pdf_route(d::_DiscreteDifference, z::Real) =
-    _difference_lattice_pdf(d, z)
-_difference_cdf_route(d::Difference, z::Real) = _difference_numeric_cdf(d, z)
-_difference_cdf_route(d::_DiscreteDifference, z::Real) =
-    _difference_lattice_cdf(d, z)
-
-# Mixed route: more specific than the bare `Difference` method
-# above, so it wins for any `Continuous`-typed pair.
-function _difference_pdf_route(d::_MixedableDifference, z::Real)
-    return _difference_mixed_pdf(
-        _mixed_slot(
-            _component_support(typeof(d.x)),
-            _component_support(typeof(d.y))
-        ), d, z
-    )
-end
-function _difference_cdf_route(d::_MixedableDifference, z::Real)
-    return _difference_mixed_cdf(
-        _mixed_slot(
-            _component_support(typeof(d.x)),
-            _component_support(typeof(d.y))
-        ), d, z
-    )
-end
+_pdf_route(d::Difference, z::Real) = _mixed_pdf(_mixed_slot(d), d, z)
+_cdf_route(d::Difference, z::Real) = _mixed_cdf(_mixed_slot(d), d, z)
 
 # ---------------------------------------------------------------------------
 # CDF / logcdf / pdf / logpdf
@@ -561,7 +295,7 @@ AD-safe numeric quadrature of ``\\int F_X(z + y) f_Y(y)\\,\\mathrm{d}y``.
 See also: [`logcdf`](@ref)
 "
 function cdf(d::Difference, z::Real)
-    return difference_cdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_cdf, d, z)
 end
 
 @doc "
@@ -571,7 +305,7 @@ Compute the log cumulative distribution function.
 See also: [`cdf`](@ref)
 "
 function logcdf(d::Difference, z::Real)
-    return difference_logcdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_logcdf, d, z)
 end
 
 @doc "
@@ -587,11 +321,11 @@ occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
 See also: [`cdf`](@ref)
 "
 function ccdf(d::Difference, z::Real)
-    return difference_ccdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_ccdf, d, z)
 end
 
 function logccdf(d::Difference, z::Real)
-    return difference_logccdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_logccdf, d, z)
 end
 
 @doc "
@@ -605,7 +339,7 @@ otherwise the AD-safe numeric cross-correlation
 See also: [`logpdf`](@ref)
 "
 function pdf(d::Difference, z::Real)
-    return difference_pdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_pdf, d, z)
 end
 
 @doc "
@@ -615,7 +349,7 @@ Compute the log probability density function.
 See also: [`pdf`](@ref), [`logcdf`](@ref)
 "
 function logpdf(d::Difference, z::Real)
-    return difference_logpdf(d, (d.x, d.y), z, d.method)
+    return _answer(difference_logpdf, d, z)
 end
 
 @doc "
@@ -630,22 +364,5 @@ core.
 See also: [`cdf`](@ref)
 "
 function quantile(d::Difference, p::Real)
-    _validate_quantile_p(p)
-    return difference_quantile(d, (d.x, d.y), p, d.method)
-end
-
-@doc "
-
-Compute the quantile (inverse CDF) of the difference.
-
-For a `Discrete`-typed difference, returns an exact integer lattice
-point, with `p == 0`/`p == 1` always returning the bounds exactly.
-Any other case falls through to the method above.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::_DiscreteDifference, p::Real)
-    boundary = p == 0 || p == 1
-    (boundary || isfinite(minimum(d))) && return _lattice_quantile(d, p)
-    return invoke(quantile, Tuple{Difference, Real}, d, p)
+    return _replayed(_direct_quantile, d, p, difference_quantile)
 end

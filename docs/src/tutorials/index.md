@@ -116,7 +116,7 @@ It takes a count `N` on the non-negative integers and i.i.d. non-negative summan
 One example is a Poisson number of clusters that each contribute a Poisson number of cases.
 Another is a random number of claims that each have a `Gamma` size.
 Nothing here is quadrature.
-A lattice summand is evaluated by the exact Panjer recursion, or a direct mixture for a count outside the `(a, b, 0)` class.
+A lattice summand is evaluated by an exact recursion or an exact mixture, depending on the count.
 A continuous summand must belong to a family with a `convolve_power` closed form (`Gamma`, `Exponential`), whose n-fold sums are mixed exactly.
 
 ```@example getting-started

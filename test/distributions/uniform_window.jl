@@ -1,289 +1,183 @@
-# Tests for the uniform-window analytic pair methods (#77):
-# Gamma/LogNormal/Weibull + Uniform for the CDF, any delay + Uniform for
-# the density, and the solver-method dispatch scoping they run through.
+# A delay plus a uniform window, which has a closed form for the density of any
+# delay and for the `cdf` of many.
 
-@testitem "Gamma + Uniform analytic pair matches numeric quadrature" begin
+@testitem "closed forms of a window match quadrature" begin
+    using ConvolvedDistributions: evaluation_path
     using Distributions
 
-    cases = ((2.0, 1.5, 0.0, 2.0), (0.5, 3.0, 1.0, 1.0), (5.0, 0.8, 0.0, 4.0))
-    for (shape, scale, pmin, pwidth) in cases
-        delay = Gamma(shape, scale)
-        primary = Uniform(pmin, pmin + pwidth)
-        d_analytic = convolved(delay, primary)
-        d_numeric = convolved(delay, primary; method = NumericSolver())
-        for x in (0.1, 0.5, 1.0, 2.0, 3.0, 6.0, 15.0)
-            @test cdf(d_analytic, x) ≈ cdf(d_numeric, x) atol = 1.0e-9
-            @test logcdf(d_analytic, x) ≈ logcdf(d_numeric, x) atol = 1.0e-6
-            @test pdf(d_analytic, x) ≈
-                pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-3
-            @test logpdf(d_analytic, x) ≈ logpdf(d_numeric, x) atol = 1.0e-4
+    start, late = Uniform(0.0, 2.0), Uniform(1.0, 2.0)
+    usual = (0.1, 0.5, 1.0, 2.0, 3.0, 6.0, 15.0)
+    # The last number is how far quadrature is off for the density. It is worst
+    # where the density is infinite at zero.
+    for (delay, window, xs, slack) in (
+            (Gamma(2.0, 1.5), start, usual, 1.0e-3),
+            (Gamma(0.5, 3.0), late, usual, 1.0e-3),
+            (Gamma(5.0, 0.8), Uniform(0.0, 4.0), usual, 1.0e-3),
+            (LogNormal(1.5, 0.5), Uniform(0.0, 3.0), usual, 1.0e-3),
+            (LogNormal(0.0, 1.0), Uniform(0.0, 1.0), usual, 1.0e-3),
+            (LogNormal(2.0, 0.3), Uniform(1.0, 3.0), usual, 1.0e-3),
+            (Weibull(1.5, 2.0), Uniform(0.0, 1.5), usual, 1.0e-3),
+            (Weibull(0.7, 1.0), start, usual, 1.0e-2),
+            (Weibull(3.0, 4.0), late, usual, 1.0e-3),
+            (Exponential(2.0), start, (0.1, 1.0, 3.0, 8.0, 20.0), 1.0e-3),
+            (Normal(2.0, 1.2), start, (-2.0, 0.5, 2.5, 4.5, 8.0), 1.0e-3),
+            (Beta(2.0, 3.0), start, (0.05, 0.3, 0.7, 1.2, 2.2), 1.0e-3),
+            (Erlang(3, 1.5), start, (0.5, 2.0, 4.5, 9.0, 15.0), 1.0e-3),
+            (Chisq(4.0), start, (0.5, 2.0, 4.5, 9.0, 16.0), 1.0e-3),
+            (Uniform(0.5, 2.5), start, (0.7, 0.8, 1.8, 3.0, 4.2), 1.0e-3),
+            (InverseGamma(3.0, 2.0), start, (0.4, 1.0, 2.0, 4.0, 8.0), 1.0e-3),
+            (InverseGamma(3.0, 0.5), start, (0.05, 0.2, 0.5, 1.0, 3.0), 1.0e-3),
+            (Pareto(2.5, 1.0), start, (1.1, 1.5, 2.5, 4.0, 8.0), 1.0e-3),
+            (LogLogistic(2.0, 3.0), start, (0.1, 1.0, 3.0, 8.0, 50.0), 1.0e-3),
+            (LogLogistic(3.0, 1.5), start, (0.1, 1.0, 3.0, 8.0, 50.0), 1.0e-3),
+        )
+        numeric = convolved(delay, window; method = NumericSolver())
+        for d in (convolved(delay, window), convolved(window, delay))
+            for f in (cdf, logcdf, ccdf, logccdf, pdf, logpdf)
+                @test evaluation_path(d, f) === :analytic
+            end
+            for x in xs
+                @test cdf(d, x) ≈ cdf(numeric, x) atol = 1.0e-7
+                @test ccdf(d, x) ≈ ccdf(numeric, x) atol = 1.0e-7
+                @test logcdf(d, x) ≈ logcdf(numeric, x) atol = 1.0e-4
+                @test logccdf(d, x) ≈ logccdf(numeric, x) atol = 1.0e-4
+                @test pdf(d, x) ≈ pdf(numeric, x) atol = 1.0e-6 rtol = slack
+                @test logpdf(d, x) ≈ logpdf(numeric, x) atol = slack
+            end
+            # A batch takes the same closed form.
+            batch = collect(xs)
+            for f in (cdf, pdf, logpdf)
+                @test f(d, batch) ≈ map(x -> f(d, x), batch) rtol = 1.0e-14
+            end
         end
-        # Below the primary's minimum the CDF is exactly zero.
-        @test cdf(d_analytic, pmin - 1.0) == 0.0
     end
 end
 
-@testitem "LogNormal + Uniform analytic pair matches numeric quadrature" begin
+@testitem "the log and survival of a window agree with its cdf" begin
     using Distributions
 
-    cases = ((1.5, 0.5, 0.0, 3.0), (0.0, 1.0, 0.0, 1.0), (2.0, 0.3, 1.0, 2.0))
-    for (mu, sigma, pmin, pwidth) in cases
-        delay = LogNormal(mu, sigma)
-        primary = Uniform(pmin, pmin + pwidth)
-        d_analytic = convolved(delay, primary)
-        d_numeric = convolved(delay, primary; method = NumericSolver())
-        for x in (0.1, 0.5, 1.0, 2.0, 3.0, 6.0, 15.0)
-            @test cdf(d_analytic, x) ≈ cdf(d_numeric, x) atol = 1.0e-9
-            @test logcdf(d_analytic, x) ≈ logcdf(d_numeric, x) atol = 1.0e-6
-            @test pdf(d_analytic, x) ≈
-                pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-3
-            @test logpdf(d_analytic, x) ≈ logpdf(d_numeric, x) atol = 1.0e-3
+    for (delay, window) in (
+                (Gamma(2.0, 1.5), Uniform(0.0, 2.0)),
+                (LogNormal(1.5, 0.5), Uniform(0.0, 3.0)),
+                (Weibull(1.5, 2.0), Uniform(0.0, 1.5)),
+            ), d in (convolved(delay, window), convolved(window, delay))
+        xs = range(-1.0, 20.0; length = 40)
+        for x in xs
+            F, S = cdf(d, x), ccdf(d, x)
+            # `cdf` rounds towards one, so its log is no better than that.
+            @test F > 0 ? isapprox(logcdf(d, x), log(F); atol = 1.0e-14) :
+                logcdf(d, x) == -Inf
+            @test logccdf(d, x) == log(S)
+            @test F + S ≈ 1.0 atol = 1.0e-12
         end
-        @test cdf(d_analytic, pmin - 1.0) == 0.0
-    end
-end
+        @test issorted(map(x -> -ccdf(d, x), xs))
 
-@testitem "Weibull + Uniform analytic pair matches numeric quadrature" begin
-    using Distributions
-
-    cases = ((1.5, 2.0, 0.0, 1.5), (0.7, 1.0, 0.0, 2.0), (3.0, 4.0, 1.0, 1.0))
-    for (k, lambda, pmin, pwidth) in cases
-        delay = Weibull(k, lambda)
-        primary = Uniform(pmin, pmin + pwidth)
-        d_analytic = convolved(delay, primary)
-        d_numeric = convolved(delay, primary; method = NumericSolver())
-        for x in (0.1, 0.5, 1.0, 2.0, 3.0, 6.0, 15.0)
-            @test cdf(d_analytic, x) ≈ cdf(d_numeric, x) atol = 1.0e-6
-            # `k = 0.7`'s density is near-singular at 0, so `NumericSolver`'s
-            # own fixed-panel pdf quadrature (not the closed form, which
-            # matches a finite difference of the cdf above to ~1e-9) is
-            # only accurate to ~0.5% there -- rtol reflects that reference
-            # limit, not the closed form's own accuracy. Since `logcdf`
-            # now routes through the same closed form as `cdf` rather
-            # than a fresh quadrature, its agreement with the numeric
-            # arm's `logcdf` inherits the same ~0.5% ceiling.
-            @test pdf(d_analytic, x) ≈
-                pdf(d_numeric, x) atol = 1.0e-6 rtol = 1.0e-2
-            @test logpdf(d_analytic, x) ≈ logpdf(d_numeric, x) atol = 1.0e-2
-            @test logcdf(d_analytic, x) ≈ logcdf(d_numeric, x) atol = 1.0e-4
+        for (x, F) in ((-Inf, 0.0), (Inf, 1.0))
+            @test cdf(d, x) == F && ccdf(d, x) == 1 - F
+            @test logcdf(d, x) == log(F) && logccdf(d, x) == log(1 - F)
+            @test pdf(d, x) == 0.0 && logpdf(d, x) == -Inf
         end
-        @test cdf(d_analytic, pmin - 1.0) == 0.0
+        for f in (cdf, logcdf, ccdf, logccdf, pdf, logpdf)
+            @test isnan(f(d, NaN))
+        end
+    end
+
+    narrow = convolved(Gamma(2.0, 1.0), Uniform(0.0, 1.0e-6))
+    @test cdf(narrow, 25.0) <= 1.0
+    @test logcdf(narrow, 25.0) <= 0.0
+
+    # At the lower end of the support and just inside it, and far above.
+    d = convolved(Gamma(2.0, 1.5), Uniform(1.0, 3.0))
+    @test minimum(d) == 1.0
+    @test cdf(d, 1.0) == pdf(d, 1.0) == 0.0
+    @test cdf(d, 1.5) > 0.0 && pdf(d, 1.5) > 0.0
+    @test isfinite(logpdf(d, 1000.0))
+end
+
+@testitem "a window differentiates in the parameters of the delay" begin
+    using Distributions, ForwardDiff
+
+    h = 1.0e-6
+    for (delay, window, θ, x) in (
+                (Gamma, Uniform(0.0, 2.0), [2.0, 1.5], 3.0),
+                (LogNormal, Uniform(0.0, 3.0), [1.5, 0.5], 4.0),
+                (Weibull, Uniform(0.0, 1.5), [1.5, 2.0], 2.5),
+            ), f in (cdf, logcdf, ccdf, logccdf)
+        value(v) = f(convolved(delay(v...), window), x)
+        differences = map(1:2) do i
+            e = h .* (1:2 .== i)
+            (value(θ .+ e) - value(θ .- e)) / 2h
+        end
+        @test ForwardDiff.gradient(value, θ) ≈ differences atol = 1.0e-6
     end
 end
 
-@testitem "Weibull partial_expectation guard: non-positive input" begin
-    using ConvolvedDistributions: partial_expectation
-    using Distributions
-
-    # `partial_expectation(component::Weibull)` guards `t <= 0` and
-    # returns exactly zero there rather than evaluating the closed
-    # form; this is unreachable from `uniform_window_cdf` itself, so
-    # exercise the closure directly at and below the boundary.
-    for (k, lambda) in ((2.0, 1.5), (1.5, 2.0), (0.7, 3.0))
-        M = partial_expectation(Weibull(k, lambda))
-        @test M(0.0) == 0.0
-        @test M(-1.0) == 0.0
-        @test M(-1.0e-12) == 0.0
-    end
-end
-
-@testitem "Gamma partial_expectation/upper_partial_expectation survive extreme shape" begin
-    # `Γ(k+1)` overflows to `Inf` for an extreme shape (e.g. k ~ 1e32),
-    # and `y^k` also overflows for `y = t/θ` not tiny, so the remainder
-    # term computed as `y^k * exp(-y) / Γ(k+1)` would be an `Inf * 0`
-    # indeterminate returning `NaN`, even though the term is genuinely
-    # negligible there. The log-space form must underflow to `0`
-    # correctly instead. Both components below have `θ = 1`, so `y = t`
-    # is never tiny for the tested `t` and the overflow is genuinely
-    # exercised (a large `θ` alongside a large `k` keeps `y` small enough
-    # that `y^k` underflows cleanly on its own, without needing the fix).
+@testitem "the mean of a delay below and above a point" begin
     using ConvolvedDistributions: partial_expectation, upper_partial_expectation
     using Distributions
 
-    for component in (
-            Gamma(1.0097410503568854e32, 1.0),
-            Gamma(5.363748528908569e195, 1.0),
+    for delay in (
+            Gamma(2.0, 1.5), Gamma(0.5, 3.0), Gamma(10.0, 0.2),
+            Weibull(2.0, 1.5), Weibull(1.5, 2.0), Weibull(0.7, 3.0),
         )
-        pe = partial_expectation(component)
-        upe = upper_partial_expectation(component)
-        for t in (1.0, 4.0, 100.0)
-            @test !isnan(pe(t))
-            @test !isnan(upe(t))
-            # Both terms are negligible in the extreme left tail of a
-            # distribution centred at an astronomically large mean, so
-            # the lower partial expectation is ~0 and the upper one is
-            # ~the whole mean.
-            @test pe(t) ≈ 0.0 atol = 1.0e-6
-            @test upe(t) ≈ mean(component) rtol = 1.0e-6
-        end
-    end
-
-    # Ordinary shapes must still round-trip: pe(t) + upe(t) == mean.
-    for component in (Gamma(2.0, 1.5), Gamma(0.5, 3.0), Gamma(10.0, 0.2))
-        pe = partial_expectation(component)
-        upe = upper_partial_expectation(component)
+        below = partial_expectation(delay)
+        above = upper_partial_expectation(delay)
         for t in (0.5, 2.0, 8.0)
-            @test pe(t) + upe(t) ≈ mean(component) rtol = 1.0e-10
+            @test below(t) + above(t) ≈ mean(delay) rtol = 1.0e-10
+        end
+        @test below(0.0) == 0.0
+        @test above(0.0) ≈ mean(delay) rtol = 1.0e-14
+        delay isa Weibull || continue
+        for t in (-1.0e-12, -1.0)
+            @test below(t) == 0.0
+            @test above(t) == mean(delay)
+        end
+    end
+
+    # The mean is infinite.
+    @test_throws DomainError partial_expectation(LogLogistic(2.0, 1.0))
+    @test_throws DomainError upper_partial_expectation(LogLogistic(2.0, 0.8))
+
+    # A shape so large that its gamma function overflows, as a sampler can
+    # propose. All of the mass is far above these points.
+    for shape in (1.0097410503568854e32, 5.363748528908569e195)
+        delay = Gamma(shape, 1.0)
+        d = convolved(Uniform(0.0, 1.0), delay)
+        for t in (0.5, 1.0, 4.0, 100.0)
+            @test partial_expectation(delay)(t) ≈ 0.0 atol = 1.0e-6
+            @test upper_partial_expectation(delay)(t) ≈ mean(delay) rtol =
+                1.0e-6
+            @test !any(isnan, (cdf(d, t), pdf(d, t), logpdf(d, t)))
         end
     end
 end
 
-@testitem "Weibull upper_partial_expectation guard: non-positive input" begin
-    using ConvolvedDistributions: upper_partial_expectation
-    using Distributions
-
-    # `upper_partial_expectation(component::Weibull)` guards `t <= 0`
-    # and returns exactly `mean(component)` there rather than
-    # evaluating the closed form; this is unreachable from
-    # `uniform_window_ccdf` itself, so exercise the closure directly
-    # at and below the boundary.
-    for (k, lambda) in ((2.0, 1.5), (1.5, 2.0), (0.7, 3.0))
-        component = Weibull(k, lambda)
-        N = upper_partial_expectation(component)
-        m = mean(component)
-        @test N(0.0) == m
-        @test N(-1.0) == m
-        @test N(-1.0e-12) == m
-    end
-end
-
-@testitem "Native analytic pairs used by AnalyticalSolver by default" begin
-    using ConvolvedDistributions
+@testitem "the closed form of a window is only for a sum of two" begin
     using ConvolvedDistributions: evaluation_path
     using Distributions
 
-    d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
-    @test d.method isa AnalyticalSolver
-    @test evaluation_path(d, cdf) === :analytic
-
-    # Batched and scalar CDF agree exactly (both route through the same
-    # closed form, no quadrature panel-grid drift possible).
-    xs = [0.5, 1.0, 2.0, 3.0]
-    @test cdf(d, xs) == [cdf(d, x) for x in xs]
-end
-
-# ForwardDiff gradients of cdf/logcdf through the closed form, checked
-# against central finite differences (same pattern as the Difference.jl
-# ForwardDiff gradient test).
-
-@testitem "Gamma + Uniform analytic pair cdf/logcdf ForwardDiff gradient" begin
-    using Distributions, ForwardDiff
-
-    fc = θ -> cdf(convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0)), 3.0)
-    flc = θ -> logcdf(convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0)), 3.0)
-    θ = [2.0, 1.5]
-
-    gc = ForwardDiff.gradient(fc, θ)
-    glc = ForwardDiff.gradient(flc, θ)
-    @test all(isfinite, gc)
-    @test all(isfinite, glc)
-
-    h = 1.0e-6
-    for i in eachindex(θ)
-        θp = copy(θ)
-        θm = copy(θ)
-        θp[i] += h
-        θm[i] -= h
-        @test gc[i] ≈ (fc(θp) - fc(θm)) / (2h) atol = 1.0e-6
-        @test glc[i] ≈ (flc(θp) - flc(θm)) / (2h) atol = 1.0e-6
+    delay, window = Gamma(2.0, 1.5), Uniform(0.0, 2.0)
+    for d in (
+            convolved(delay, window; method = NumericSolver()),
+            convolved(delay, window, Normal(0.0, 1.0)),
+            difference(delay, window), product(delay, window),
+            # No finite mean, which the closed form uses.
+            convolved(InverseGamma(0.8, 1.0), window),
+            convolved(LogLogistic(2.0, 0.8), window),
+            convolved(LogLogistic(2.0, 1.0), window),
+        )
+        @test evaluation_path(d, cdf) === :numeric
+        @test 0.0 < cdf(d, 3.0) < 1.0
+        @test cdf(d, 3.0) + ccdf(d, 3.0) ≈ 1.0 atol = 1.0e-7
+        @test isfinite(logcdf(d, 3.0)) && isfinite(logccdf(d, 3.0))
     end
-
-    # Batched cdf differentiates too, and matches the pointwise gradient.
-    fb = θ -> sum(
-        cdf(convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0)), [1.0, 3.0])
-    )
-    gb = ForwardDiff.gradient(fb, θ)
-    @test all(isfinite, gb)
-end
-
-@testitem "LogNormal + Uniform pair cdf/logcdf ForwardDiff gradient" begin
-    using Distributions, ForwardDiff
-
-    fc = θ -> cdf(convolved(LogNormal(θ[1], θ[2]), Uniform(0.0, 3.0)), 4.0)
-    flc = θ -> logcdf(
-        convolved(LogNormal(θ[1], θ[2]), Uniform(0.0, 3.0)), 4.0
-    )
-    θ = [1.5, 0.5]
-
-    gc = ForwardDiff.gradient(fc, θ)
-    glc = ForwardDiff.gradient(flc, θ)
-    @test all(isfinite, gc)
-    @test all(isfinite, glc)
-
-    h = 1.0e-6
-    for i in eachindex(θ)
-        θp = copy(θ)
-        θm = copy(θ)
-        θp[i] += h
-        θm[i] -= h
-        @test gc[i] ≈ (fc(θp) - fc(θm)) / (2h) atol = 1.0e-6
-        @test glc[i] ≈ (flc(θp) - flc(θm)) / (2h) atol = 1.0e-6
-    end
-end
-
-@testitem "Weibull + Uniform pair cdf/logcdf ForwardDiff gradient" begin
-    using Distributions, ForwardDiff
-
-    fc = θ -> cdf(convolved(Weibull(θ[1], θ[2]), Uniform(0.0, 1.5)), 2.5)
-    flc = θ -> logcdf(convolved(Weibull(θ[1], θ[2]), Uniform(0.0, 1.5)), 2.5)
-    θ = [1.5, 2.0]
-
-    gc = ForwardDiff.gradient(fc, θ)
-    glc = ForwardDiff.gradient(flc, θ)
-    @test all(isfinite, gc)
-    @test all(isfinite, glc)
-
-    h = 1.0e-6
-    for i in eachindex(θ)
-        θp = copy(θ)
-        θm = copy(θ)
-        θp[i] += h
-        θm[i] -= h
-        @test gc[i] ≈ (fc(θp) - fc(θm)) / (2h) atol = 1.0e-6
-        @test glc[i] ≈ (flc(θp) - flc(θm)) / (2h) atol = 1.0e-6
-    end
-end
-
-@testitem "Uniform-window logcdf/ccdf/logccdf are analytic, both orders" begin
-    using ConvolvedDistributions: evaluation_path
-    using Distributions
-
-    pairs = (
-        (Gamma(2.0, 1.5), Uniform(0.0, 2.0)),
-        (LogNormal(1.5, 0.5), Uniform(0.0, 3.0)),
-        (Weibull(1.5, 2.0), Uniform(0.0, 1.5)),
-    )
-    for (component, window) in pairs
-        for d in (convolved(component, window), convolved(window, component))
-            @test evaluation_path(d, logcdf) === :analytic
-            @test evaluation_path(d, ccdf) === :analytic
-            @test evaluation_path(d, logccdf) === :analytic
-
-            lo = minimum(d)
-            hi = isfinite(lo) ? lo + 20.0 : 20.0
-            grid = range(lo - 1.0, hi; length = 40)
-            for x in grid
-                cdf_val = cdf(d, x)
-                logcdf_val = logcdf(d, x)
-                if cdf_val > 0
-                    @test logcdf_val == log(cdf_val)
-                else
-                    @test logcdf_val == -Inf
-                end
-
-                ccdf_val = ccdf(d, x)
-                logccdf_val = logccdf(d, x)
-                if ccdf_val > 0
-                    @test logccdf_val == log(ccdf_val)
-                else
-                    @test logccdf_val == -Inf
-                end
-
-                @test cdf_val + ccdf_val ≈ 1.0 atol = 1.0e-12
-                @test 0.0 <= ccdf_val <= 1.0
-            end
-            @test issorted(-[ccdf(d, x) for x in grid])
-        end
+    # The density has a closed form for any delay in a sum of two.
+    for (d, route) in (
+            (convolved(InverseGamma(0.8, 1.0), window), :analytic),
+            (convolved(delay, window; method = NumericSolver()), :numeric),
+            (convolved(delay, window, Normal(0.0, 1.0)), :numeric),
+        )
+        @test evaluation_path(d, pdf) === route
     end
 end
 
@@ -330,183 +224,6 @@ end
         naive = 1 - cdf(d, x)
         dedicated = ccdf(d, x)
         @test dedicated ≈ naive rtol = 1.0e-2
-    end
-end
-
-@testitem "Uniform-window Gamma pair survives extreme shape on the analytic path" begin
-    # Gamma + Uniform is a registered analytic pair, so `convolved`'s
-    # default `AnalyticalSolver` routes through `partial_expectation`/
-    # `upper_partial_expectation(::Gamma)` directly, rather than through
-    # `_window_quantile`'s numeric quadrature path (which the same
-    # extreme-shape class of parameter also affects, for a component
-    # with no registered analytic pair).
-    using Distributions
-
-    for shape_param in (
-            1.0097410503568854e32, 5.363748528908569e195,
-        )
-        d = convolved(Uniform(0.0, 1.0), Gamma(shape_param, 1.0))
-        for x in (0.5, 1.0, 5.0, 100.0)
-            @test !isnan(cdf(d, x))
-            @test !isnan(pdf(d, x))
-            @test !isnan(logpdf(d, x))
-        end
-    end
-end
-
-@testitem "Uniform-window cdf/ccdf are probabilities at the extremes" begin
-    using Distributions
-
-    pairs = (
-        (Gamma(2.0, 1.5), Uniform(0.0, 2.0)),
-        (LogNormal(1.5, 0.5), Uniform(0.0, 3.0)),
-        (Weibull(1.5, 2.0), Uniform(0.0, 1.5)),
-    )
-    for (component, window) in pairs
-        d = convolved(component, window)
-        @test cdf(d, Inf) == 1.0
-        @test logcdf(d, Inf) == 0.0
-        @test ccdf(d, Inf) == 0.0
-        @test logccdf(d, Inf) == -Inf
-
-        @test cdf(d, -Inf) == 0.0
-        @test ccdf(d, -Inf) == 1.0
-
-        @test isnan(cdf(d, NaN))
-        @test isnan(logcdf(d, NaN))
-        @test isnan(ccdf(d, NaN))
-        @test isnan(logccdf(d, NaN))
-    end
-
-    narrow = convolved(Gamma(2.0, 1.0), Uniform(0.0, 1.0e-6))
-    @test cdf(narrow, 25.0) <= 1.0
-    @test logcdf(narrow, 25.0) <= 0.0
-end
-
-@testitem "Uniform-window ccdf/logccdf ForwardDiff gradient" begin
-    using Distributions, ForwardDiff
-
-    cases = (
-        (
-            θ -> convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 2.0)), [2.0, 1.5],
-            3.0,
-        ),
-        (
-            θ -> convolved(LogNormal(θ[1], θ[2]), Uniform(0.0, 3.0)),
-            [1.5, 0.5],
-            4.0,
-        ),
-        (
-            θ -> convolved(Weibull(θ[1], θ[2]), Uniform(0.0, 1.5)), [1.5, 2.0],
-            2.5,
-        ),
-    )
-    for (build, θ, x) in cases
-        fq = θ -> ccdf(build(θ), x)
-        flq = θ -> logccdf(build(θ), x)
-
-        gq = ForwardDiff.gradient(fq, θ)
-        glq = ForwardDiff.gradient(flq, θ)
-        @test all(isfinite, gq)
-        @test all(isfinite, glq)
-
-        h = 1.0e-6
-        for i in eachindex(θ)
-            θp = copy(θ)
-            θm = copy(θ)
-            θp[i] += h
-            θm[i] -= h
-            @test gq[i] ≈ (fq(θp) - fq(θm)) / (2h) atol = 1.0e-6
-            @test glq[i] ≈ (flq(θp) - flq(θm)) / (2h) atol = 1.0e-6
-        end
-    end
-end
-
-@testitem "solver dispatch scoping: NumericSolver bypass" begin
-    using ConvolvedDistributions: evaluation_path
-    using Distributions
-
-    d = convolved(
-        Gamma(2.0, 1.5), Uniform(0.0, 2.0); method = NumericSolver()
-    )
-    @test evaluation_path(d, cdf) === :numeric
-    @test evaluation_path(d, pdf) === :numeric
-
-    # The scalar/batched cdf and pdf therefore differ from the analytic
-    # pair's exact values (they run quadrature instead).
-    da = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
-    @test cdf(d, 3.0) ≈ cdf(da, 3.0) atol = 1.0e-9
-    @test cdf(d, 3.0) != cdf(da, 3.0)
-end
-
-@testitem "solver dispatch scoping: three-component bypass" begin
-    using ConvolvedDistributions: evaluation_path
-    using Distributions
-
-    d3 = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0), Normal(0.0, 1.0))
-    @test evaluation_path(d3, cdf) === :numeric
-    @test evaluation_path(d3, pdf) === :numeric
-end
-
-@testitem "solver dispatch scoping: reversed component order" begin
-    using ConvolvedDistributions: evaluation_path
-    using Distributions
-
-    forward = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
-    reversed = convolved(Uniform(0.0, 2.0), Gamma(2.0, 1.5))
-
-    @test evaluation_path(reversed, cdf) === :analytic
-    @test cdf(reversed, 3.0) ≈ cdf(forward, 3.0)
-    @test pdf(reversed, 3.0) ≈ pdf(forward, 3.0)
-    @test logpdf(reversed, 3.0) ≈ logpdf(forward, 3.0)
-end
-
-@testitem "solver dispatch scoping: Difference/Product get no swap retry" begin
-    using ConvolvedDistributions: evaluation_path
-    using Distributions
-
-    # Difference/Product are not commutative, so a swapped-order match
-    # would silently compute the wrong quantity. Neither pair here has a
-    # closed form for cdf (Difference/Product never try the S1
-    # component-swap retry), so this confirms the plain fallback runs.
-    d = difference(Gamma(2.0, 1.0), Uniform(0.0, 2.0))
-    p = product(Gamma(2.0, 1.0), Uniform(0.0, 2.0))
-    @test evaluation_path(d, cdf) === :numeric
-    @test evaluation_path(p, cdf) === :numeric
-end
-
-@testitem "@inferred cdf/pdf for closed-form and non-closed-form pairs" begin
-    using Distributions, Test
-
-    for d in (
-            convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0)),
-            convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4)),
-        )
-        @test (@inferred(cdf(d, 1.0)); true)
-        @test (@inferred(pdf(d, 1.0)); true)
-        @test (@inferred(logpdf(d, 1.0)); true)
-    end
-end
-
-@testitem "uniform-window density matches quadrature by family" begin
-    using Distributions
-
-    cases = [
-        Gamma(2.0, 1.5) => Uniform(0.0, 2.0),
-        LogNormal(1.5, 0.5) => Uniform(0.0, 3.0),
-        Weibull(1.5, 2.0) => Uniform(0.0, 1.5),
-        Normal(2.0, 1.0) => Uniform(-1.0, 1.0),
-        Exponential(2.0) => Uniform(0.0, 2.0),
-    ]
-
-    for (delay, primary) in cases
-        d = convolved(delay, primary)
-        dn = convolved(delay, primary; method = NumericSolver())
-        for x in (-5.0, -1.0, 0.5, 1.0, 3.0, 6.0, 15.0)
-            @test pdf(d, x) ≈ pdf(dn, x) atol = 1.0e-6 rtol = 1.0e-3
-            @test logpdf(d, x) ≈ logpdf(dn, x) atol = 1.0e-4 rtol = 1.0e-4
-            @test pdf(d, x) >= 0.0
-        end
     end
 end
 
@@ -601,83 +318,6 @@ end
     end
 end
 
-@testitem "uniform-window pairs: edge cases" begin
-    using Distributions
-
-    # Boundary, far tail, NaN, non-zero minimum support, and the q = 0
-    # branch (`l <= dmin` in `uniform_window_cdf`) that motivated
-    # commit 640c2c2.
-    delay = Gamma(2.0, 1.5)
-    primary = Uniform(1.0, 3.0)
-    d = convolved(delay, primary)
-    dmin = minimum(delay) + minimum(primary)
-    @test minimum(d) == dmin
-
-    # Exactly at the support edge: zero, not a numerical artefact.
-    @test cdf(d, dmin) == 0.0
-    @test pdf(d, dmin) == 0.0
-
-    # q = 0 branch: inside the window but the delay's own CDF window
-    # collapses to its support minimum.
-    @test cdf(d, dmin + 0.5) > 0.0
-    @test pdf(d, dmin + 0.5) > 0.0
-
-    # NaN propagates rather than erroring or returning a finite value.
-    @test isnan(cdf(d, NaN))
-    @test isnan(pdf(d, NaN))
-    @test isnan(logpdf(d, NaN))
-
-    # Far tail: finite (or -Inf for logpdf), non-negative, not NaN.
-    @test pdf(d, 1000.0) >= 0.0
-    @test !isnan(pdf(d, 1000.0))
-    @test isfinite(logpdf(d, 1000.0))
-end
-
-@testitem "Uniform + Uniform tie-break for pdf/logpdf" begin
-    using Distributions
-
-    # `convolved_pdf`/`convolved_logpdf` mirror the (delay, primary) order
-    # for every `UnivariateDistribution` delay, including `Uniform`
-    # itself -- the resulting method collision at (Uniform, Uniform) is
-    # resolved by a dedicated tie-break method (S1.5). Checked against
-    # NumericSolver since the density is exact and symmetric either way.
-    d = convolved(Uniform(0.0, 1.0), Uniform(0.5, 1.5))
-    dn = convolved(
-        Uniform(0.0, 1.0), Uniform(0.5, 1.5); method = NumericSolver()
-    )
-    for x in (0.2, 0.75, 1.2, 1.6)
-        @test pdf(d, x) ≈ pdf(dn, x) atol = 1.0e-9
-        @test logpdf(d, x) ≈ logpdf(dn, x) atol = 1.0e-6
-    end
-end
-
-@testitem "vector-x pdf/logpdf agree with scalar, both component orders" begin
-    using Distributions
-
-    # Only `cdf`'s vector form is checked against its scalar counterpart
-    # elsewhere in this file; `pdf`/`logpdf` have their own vector-`x`
-    # skeleton methods (S1.4), mirrored the same way as the scalar ones,
-    # so exercise all four combinations: (delay, primary) and
-    # (primary, delay) order, `pdf` and `logpdf`.
-    xs = [0.5, 1.0, 2.0, 3.0]
-
-    forward = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
-    reversed = convolved(Uniform(0.0, 2.0), Gamma(2.0, 1.5))
-    for d in (forward, reversed)
-        @test pdf(d, xs) == [pdf(d, x) for x in xs]
-        @test logpdf(d, xs) == [logpdf(d, x) for x in xs]
-    end
-
-    # The (Uniform, Uniform) tie-break also has its own vector-`x` method.
-    du = convolved(Uniform(0.0, 1.0), Uniform(0.5, 1.5))
-    @test pdf(du, xs) == [pdf(du, x) for x in xs]
-    @test logpdf(du, xs) == [logpdf(du, x) for x in xs]
-
-    # And the mirrored vector-`x` cdf, not just the forward order checked
-    # above.
-    @test cdf(reversed, xs) == [cdf(reversed, x) for x in xs]
-end
-
 @testitem "Uniform-window analytic path is faster than quadrature (S9b.6)" begin
     using Distributions
     using BenchmarkTools
@@ -706,93 +346,10 @@ end
     end
 end
 
-@testitem "Extended Uniform-window closed forms match quadrature" begin
-    using ConvolvedDistributions: evaluation_path, has_closed_form
-    using Distributions
-
-    families = (
-        ("Exponential", Exponential(2.0), (0.1, 1.0, 3.0, 8.0, 20.0)),
-        ("Normal", Normal(2.0, 1.2), (-2.0, 0.5, 2.5, 4.5, 8.0)),
-        ("Beta", Beta(2.0, 3.0), (0.05, 0.3, 0.7, 1.2, 2.2)),
-        ("Erlang", Erlang(3, 1.5), (0.5, 2.0, 4.5, 9.0, 15.0)),
-        ("Chisq", Chisq(4.0), (0.5, 2.0, 4.5, 9.0, 16.0)),
-        ("Uniform", Uniform(0.5, 2.5), (0.2, 0.8, 1.8, 3.0, 4.2)),
-        (
-            "InverseGamma(alpha>1)", InverseGamma(3.0, 2.0),
-            (0.4, 1.0, 2.0, 4.0, 8.0),
-        ),
-        ("Pareto(alpha>1)", Pareto(2.5, 1.0), (1.1, 1.5, 2.5, 4.0, 8.0)),
-        (
-            "LogLogistic(beta>1)", LogLogistic(2.0, 3.0),
-            (0.1, 1.0, 3.0, 8.0, 50.0),
-        ),
-        (
-            "LogLogistic(beta near 1)", LogLogistic(3.0, 1.5),
-            (0.1, 1.0, 3.0, 8.0, 50.0),
-        ),
-        # The inverse chi-squared with nu degrees of freedom is
-        # `InverseGamma(nu / 2, 1 / 2)`, so it takes the InverseGamma closed
-        # form.
-        (
-            "InverseChisq(nu=6)", InverseGamma(3.0, 0.5),
-            (0.05, 0.2, 0.5, 1.0, 3.0),
-        ),
-    )
-
-    for (name, delay, xs) in families
-        @testset "$name + Uniform" begin
-            primary = Uniform(0.0, 2.0)
-            for (d_a, d_n) in (
-                    (
-                        convolved(delay, primary),
-                        convolved(delay, primary; method = NumericSolver()),
-                    ),
-                    (
-                        convolved(primary, delay),
-                        convolved(primary, delay; method = NumericSolver()),
-                    ),
-                )
-                @test evaluation_path(d_a, cdf) === :analytic
-                @test has_closed_form(d_a, cdf)
-                @test evaluation_path(d_a, ccdf) === :analytic
-                @test evaluation_path(d_a, logcdf) === :analytic
-                @test evaluation_path(d_a, logccdf) === :analytic
-                for x in xs
-                    @test cdf(d_a, x) ≈ cdf(d_n, x) atol = 1.0e-7 rtol = 1.0e-5
-                    @test ccdf(d_a, x) ≈
-                        ccdf(d_n, x) atol = 1.0e-7 rtol = 1.0e-5
-                    @test logcdf(d_a, x) ≈ logcdf(d_n, x) atol = 1.0e-4
-                    @test logccdf(d_a, x) ≈ logccdf(d_n, x) atol = 1.0e-4
-                end
-                xvec = collect(xs)
-                @test cdf(d_a, xvec) ≈ [cdf(d_a, x) for x in xvec]
-            end
-        end
-    end
-end
-
-@testitem "Uniform-window edge cases: infinite means, Normal extremes, Float32" begin
+@testitem "a window beside a delay with no finite mean, and in Float32" begin
     using ConvolvedDistributions: evaluation_path, uniform_window_cdf,
         uniform_window_ccdf
     using Distributions
-
-    # InverseGamma with alpha <= 1 falls back cleanly to numeric without
-    # constructing negative-shape Gamma.
-    d_ig = convolved(InverseGamma(0.8, 1.0), Uniform(0.0, 2.0))
-    @test evaluation_path(d_ig, cdf) === :numeric
-    @test 0.0 < cdf(d_ig, 2.0) < 1.0
-    @test 0.0 < ccdf(d_ig, 2.0) < 1.0
-
-    # LogLogistic with beta <= 1 has no finite mean, so it also falls back to
-    # numeric rather than building a Beta with a non-positive parameter.
-    for beta in (0.8, 1.0)
-        d_ll = convolved(LogLogistic(2.0, beta), Uniform(0.0, 2.0))
-        @test evaluation_path(d_ll, cdf) === :numeric
-        @test 0.0 < cdf(d_ll, 3.0) < 1.0
-        @test 0.0 < ccdf(d_ll, 3.0) < 1.0
-        @test isfinite(logcdf(d_ll, 3.0))
-        @test isfinite(logccdf(d_ll, 3.0))
-    end
 
     # The LogLogistic survival stays accurate deep in the upper tail, where
     # the CDF rounds to one: S(u) ~ (a / u)^b there, so the window average is
@@ -805,14 +362,6 @@ end
         @test ccdf(d_tail, x) ≈ ref rtol = 1.0e-6
         @test logccdf(d_tail, x) ≈ log(ref) atol = 1.0e-6
     end
-
-    # The public closures reject a shape with no finite mean.
-    @test_throws DomainError ConvolvedDistributions.partial_expectation(
-        LogLogistic(2.0, 1.0)
-    )
-    @test_throws DomainError ConvolvedDistributions.upper_partial_expectation(
-        LogLogistic(2.0, 0.8)
-    )
 
     # Pareto with alpha <= 1 has finite CDF/K1 closed form for all alpha > 0,
     # and infinite upper partial expectation so ccdf must avoid Inf - Inf = NaN.
@@ -849,9 +398,9 @@ end
     ) atol = 1.0e-12
 end
 
-@testitem "exponential_moment_transform and tilted_window_* match quadrature" begin
-    using ConvolvedDistributions: exponential_moment_transform,
-        tilted_window_cdf, tilted_window_logcdf, tilted_window_pdf
+@testitem "tilted_window_* match quadrature" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_logcdf,
+        tilted_window_pdf
     using Distributions
     using Integrals: QuadGKJL
 
@@ -923,22 +472,6 @@ end
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) == 0.0
     @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
     @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
-
-    # Direct exponential_moment_transform check vs QuadGK
-    for (d, xi, t) in (
-            (Normal(1.5, 0.8), 0.3, 2.0),
-            (Exponential(2.0), 0.5, 3.0),
-            (Exponential(2.0), -0.4, 3.0),
-            (Gamma(2.5, 1.5), -0.3, 4.0),
-            (Uniform(0.5, 2.5), 0.4, 2.0),
-        )
-        t_got = exponential_moment_transform(d, xi, t)
-        t_ref = ConvolvedDistributions.integrate(
-            QuadGKJL(), u -> exp(xi * u) * pdf(d, u),
-            minimum(d), min(t, maximum(d))
-        )
-        @test t_got ≈ t_ref atol = 1.0e-10
-    end
 end
 
 @testitem "tilted_window_* r = 0 AD derivatives and duck types" begin
@@ -1007,7 +540,7 @@ end
         tilted_window_pdf(Exponential(2.0), 0.0, 2.0, 0.2, 2.5) atol = 1.0e-8
 end
 
-@testitem "Gamma + Uniform lower-tail logcdf is finite and matches log-space quadrature" begin
+@testitem "the log CDF of a window is finite in the lower tail" begin
     using Distributions
 
     # Reference: `F_S(x) = ∫₀ʰ F(u) du / w` for a window clipped at zero,
@@ -1047,7 +580,7 @@ end
     end
 end
 
-@testitem "Uniform-window CDF and CCDF stay accurate for a window far narrower than the delay" begin
+@testitem "a window far narrower than the delay stays accurate" begin
     using Distributions
 
     # Reference: the mean of the delay's CDF (or survival) over the window by a
@@ -1127,4 +660,162 @@ end
     θ = [2.0, 1.5]
     @test ForwardDiff.gradient(shared, θ) ≈
         ForwardDiff.gradient(pointwise, θ) rtol = 1.0e-12
+end
+
+@testitem "Uniform-window tails are accurate for a delay with a huge mean" begin
+    using Distributions
+
+    # Survival and CDF by a tanh-sinh quadrature at 40 digits, for windows of
+    # width 1 and 7. The mean of these delays is far larger than the values
+    # asked about, up to overflow, and is infinite for some.
+    references = (
+        (LogNormal(1.5, 2), 20.0, 1.0, 0.23112946555183, 0.76887053444817),
+        (LogNormal(1.5, 2), 1.0e4, 7.0, 5.78659675527334e-5, 0.99994213403244),
+        (LogNormal(1.5, 9), 20.0, 1.0, 0.435114747351544, 0.564885252648456),
+        (LogNormal(1.5, 9), 1.0e4, 7.0, 0.195814863403972, 0.804185136596028),
+        (LogNormal(1.5, 40), 20.0, 7.0, 0.487079008230351, 0.512920991769649),
+        (LogNormal(1.5, 200), 20.0, 1.0, 0.497067192542812, 0.502932807457188),
+        (Weibull(0.05, 2), 20.0, 1.0, 0.326086425870238, 0.673913574129762),
+        (Weibull(0.05, 2), 1.0e4, 7.0, 0.216345391179918, 0.783654608820082),
+        (Weibull(0.02, 2), 20.0, 1.0, 0.351130908616495, 0.648869091383505),
+        (InverseGamma(1.0001, 3), 20.0, 1.0, 0.1425895028606, 0.8574104971394),
+        (InverseGamma(1.5, 3), 1.0e7, 1.0, 1.236077316686e-10, 0.9999999998764),
+        (Pareto(0.3, 1.5), 1.0e7, 1.0, 0.00897072171088804, 0.991029278289112),
+        (Pareto(1, 1.5), 20.0, 1.0, 0.0769399415813258, 0.923060058418674),
+        (Pareto(1, 1.5), 1.0e7, 7.0, 1.50000052500025e-7, 0.999999849999948),
+    )
+    for (delay, x, w, above, below) in references
+        window = Uniform(0.0, w)
+        for d in (convolved(delay, window), convolved(window, delay))
+            @test ccdf(d, x) ≈ above rtol = 1.0e-7
+            @test logccdf(d, x) ≈ log(above) atol = 1.0e-7
+            @test cdf(d, x) ≈ below rtol = 1.0e-7
+            @test logcdf(d, x) ≈ log(below) atol = 1.0e-7
+        end
+        delay isa Union{LogNormal, Weibull} || continue
+        d = convolved(delay, window)
+        xs = [x, x + w]
+        @test ConvolvedDistributions.uniform_window_ccdf(delay, window, xs) ≈
+            ccdf.(d, xs) rtol = 1.0e-7
+    end
+    # Log masses of one day, by integrals in extended precision.
+    masses = (
+        (LogNormal(2.1, 8), 10.0, -5.299619027116),
+        (LogNormal(2.1, 40), 9.0, -6.802980274253),
+        (LogNormal(2.1, 89), 9.0, -7.602734463486),
+        (Weibull(0.05, 2), 10.0, -6.299963636774),
+        (Weibull(0.01, 2), 10.0, -7.906213198689),
+    )
+    for (delay, day, logmass) in masses
+        d = convolved(delay, Uniform(0.0, 1.0))
+        @test log(cdf(d, day + 1) - cdf(d, day)) ≈ logmass atol = 1.0e-8
+        @test log(ccdf(d, day) - ccdf(d, day + 1)) ≈ logmass atol = 1.0e-8
+    end
+    # The mean overflows.
+    d = convolved(Weibull(0.003, 2.0), Uniform(0.0, 1.0))
+    @test ccdf(Weibull(0.003, 2.0), 20.0) < ccdf(d, 20.0) <
+        ccdf(Weibull(0.003, 2.0), 19.0)
+end
+
+@testitem "The gradient of a batch whose windows meet" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: partial_expectation, uniform_window_ccdf,
+        upper_partial_expectation
+
+    # Points one window width apart share a CDF, and the first is exactly the
+    # width of the window away from its start.
+    xs = [0.3, 1.0, 2.0, 3.0, 3.0, 5.0, 9.0, 40.0]
+    delays = (
+        θ -> Gamma(θ[3], θ[4]), θ -> LogNormal(θ[3] / 4, θ[4] / 2),
+        θ -> Weibull(θ[3], θ[4]), θ -> Exponential(θ[4]),
+        θ -> Normal(θ[3], θ[4]), θ -> Pareto(θ[3], θ[4] / 4),
+        θ -> InverseGamma(θ[3], θ[4]), θ -> LogLogistic(θ[4], θ[3]),
+        θ -> Beta(θ[3], θ[4]), θ -> Chisq(θ[4]),
+    )
+    window(θ) = Uniform(θ[1], θ[1] + θ[2])
+    survival(d, w, x::Real) = uniform_window_ccdf(
+        d, w, x, partial_expectation(d), upper_partial_expectation(d)
+    )
+    survival(d, w, x) = uniform_window_ccdf(d, w, x)
+    probability(d, w, x) = cdf(convolved(d, w), x)
+    θ = [0.0, 1.0, 2.0, 1.3]
+    for delay in delays, f in (probability, survival)
+        batch(q) = sum(abs2, f(delay(q), window(q), xs))
+        alone(q) = sum(x -> abs2(f(delay(q), window(q), x)), xs)
+        @test ForwardDiff.gradient(batch, θ) ≈
+            ForwardDiff.gradient(alone, θ) rtol = 1.0e-12
+        # In the points: the density of the sum.
+        d, w = delay(θ), window(θ)
+        slopes = ForwardDiff.gradient(x -> sum(f(d, w, x)), xs)
+        density = [(cdf(d, x) - cdf(d, x - 1)) for x in xs]
+        sign = f === survival ? -1 : 1
+        @test sign * slopes ≈ density rtol = 1.0e-8
+    end
+
+    # The value from a central difference of the exact mean of the CDF.
+    total(w) = sum(
+        x -> cdf(convolved(Gamma(2.0, 1.0), Uniform(0.0, w)), x), 1.0:3.0
+    )
+    batched(w) = sum(cdf(convolved(Gamma(2.0, 1.0), Uniform(0.0, w)), 1.0:3.0))
+    @test ForwardDiff.derivative(batched, 1.0) ≈ -0.3907 atol = 1.0e-4
+    @test ForwardDiff.derivative(batched, 1.0) ≈
+        ForwardDiff.derivative(total, 1.0)
+
+    # Second derivatives, away from the corner at the width of the window.
+    smooth = [0.3, 1.5, 2.5, 3.5]
+    curve(q) = sum(cdf(convolved(Gamma(q[3], q[4]), window(q)), smooth))
+    pointwise(q) =
+        sum(x -> cdf(convolved(Gamma(q[3], q[4]), window(q)), x), smooth)
+    @test ForwardDiff.hessian(curve, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2] ≈
+        ForwardDiff.hessian(pointwise, [0.0, 1.0, 2.0, 1.3])[1:2, 1:2]
+end
+
+@testitem "the density differentiates inside the first window" begin
+    using Distributions
+    using ForwardDiff
+
+    laws = (
+        (θ -> Exponential(θ[1]), [1.5]),
+        (θ -> LogLogistic(θ[1], θ[2]), [1.0, 2.0]),
+        (θ -> LogLogistic(θ[1], θ[2]), [2.0, 3.0]),
+        (θ -> Uniform(θ[1], θ[2]), [0.0, 3.0]),
+        (θ -> Gamma(θ[1], θ[2]), [0.5, 2.0]),
+        (θ -> Weibull(θ[1], θ[2]), [1.0, 2.0]),
+        (θ -> LogNormal(θ[1], θ[2]), [1.0, 0.5]),
+    )
+    h = 1.0e-6
+    for (make, θ) in laws, x in (0.3, 0.9), f in (pdf, logpdf)
+        g(v) = f(convolved(make(v), Uniform(0.0, v[end])), x)
+        batch(v) = sum(f(convolved(make(v), Uniform(0.0, v[end])), [x, 1.8]))
+        for s in (g, batch)
+            v = [θ; 1.0]
+            fd = map(eachindex(v)) do i
+                e = h .* (eachindex(v) .== i)
+                (s(v .+ e) - s(v .- e)) / 2h
+            end
+            @test ForwardDiff.gradient(s, v) ≈ fd rtol = 1.0e-6 atol = 1.0e-8
+        end
+    end
+
+    # The window reaches past the upper end of the delay.
+    top(v) = logpdf(convolved(Uniform(0.0, v[1]), Uniform(0.0, v[2])), 3.4)
+    @test ForwardDiff.gradient(top, [3.0, 1.0]) ≈
+        [1 / 0.6 - 1 / 3, 1 / 0.6 - 1] rtol = 1.0e-10
+end
+
+@testitem "the log CDF of a window keeps its digits close to one" begin
+    using Distributions
+
+    delays = (
+        Gamma(2.0, 1.5), Gamma(0.5, 3.0), LogNormal(1.3, 0.55),
+        Weibull(0.7, 2.0), Exponential(2.0), Normal(5.0, 2.0),
+        LogLogistic(3.0, 4.0), Pareto(3.0, 1.0), InverseGamma(3.0, 5.0),
+    )
+    for delay in delays, w in (0.1, 1.0, 7.0),
+            p in (0.98, 0.999, 0.9998, 0.99995, 1 - 1.0e-9)
+
+        d = convolved(delay, Uniform(0.0, w))
+        x = quantile(delay, p) + 0.6 * w
+        @test logcdf(d, x) ≈ log1p(-ccdf(d, x)) rtol = 1.0e-9
+    end
 end

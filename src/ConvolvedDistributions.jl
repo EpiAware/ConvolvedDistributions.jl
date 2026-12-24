@@ -1,23 +1,18 @@
 @doc """
     ConvolvedDistributions
 
-Raw-distribution convolution and the shared numeric quadrature machinery for
-the EpiAware distribution-operations stack. Provides [`Convolved`](@ref) (the
-sum of independent components), [`Difference`](@ref) (the `X - Y` dual),
-[`Product`](@ref) (the `X * Y` Mellin convolution for non-negative
-components), [`Ratio`](@ref) (the `X / Y` quotient), [`Compound`](@ref)
-(the random-length sum `X_1 + ... + X_N`), the pluggable Gauss-Legendre
-`integrate`/`gl_integrate` layer, the solver-method types
-`AnalyticalSolver`/`NumericSolver` selecting the analytic-vs-numeric
-backend, and, for discrete distributions, the probability generating
-function primitive `pgf`. Operates on any
-`Distributions.UnivariateDistribution`; no censoring. A combination whose
-components are all integer-lattice discrete distributions is itself
-discrete and evaluates exactly (an integer-lattice fold replaces
-quadrature; see [`is_exact`](@ref)), and a finite-support
-`DiscreteNonParametric` component (a discretised delay on any grid)
-combines exactly in closed form with another such component or with a
-continuous one.
+The distribution of a sum, difference, product or ratio of independent
+quantities, such as the total of an incubation period and a reporting delay.
+
+- [`convolved`](@ref): the sum of two or more independent quantities.
+- [`difference`](@ref): `X - Y`, such as the gap between two events.
+- [`product`](@ref) and [`ratio`](@ref): `X * Y` and `X / Y`.
+- [`compound`](@ref): the sum of a random number of values.
+- [`mixed`](@ref): a distribution with a random parameter.
+
+Each takes any univariate distribution from Distributions.jl and returns one.
+An exact formula is used where one exists, a sum over whole numbers for counts,
+and numerical integration otherwise; see [`is_exact`](@ref).
 
 # Examples
 ```jldoctest
@@ -61,18 +56,18 @@ import Base: minimum, maximum
 using Distributions: Distributions, UnivariateDistribution,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
     DiscreteNonParametric, UnivariateMixture,
-    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chisq,
+    Continuous, Discrete, Beta, BetaPrime, Cauchy, Chi, Chisq,
     Dirac, Erlang, Exponential, FDist, Gamma, InverseGamma, Laplace, Levy,
     LogLogistic, LogNormal,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
-    TDist, Uniform, Weibull, dof, location, succprob, scale, shape, meanlogx,
-    stdlogx, quantile, support, probs, partype, Distribution, Univariate,
-    ValueSupport
+    TDist, Uniform, Weibull, dof, location, ntrials, succprob, scale, shape,
+    meanlogx, stdlogx, quantile, support, probs, partype, Distribution,
+    Univariate, ValueSupport
 
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf
 
-using LogExpFunctions: log1mexp, logsubexp
+using LogExpFunctions: log1mexp
 
 # The shared EpiAware AD-safety layer: the tape-strip pair keeps quadrature
 # hyperparameters (window endpoints, panel breaks) off the AD path, and the
@@ -83,11 +78,10 @@ using LogExpFunctions: log1mexp, logsubexp
 import EpiAwareADTools
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
-    logccdf_ad_safe, safe_partype
+    logccdf_ad_safe, logpdf_ad_safe, safe_partype,
+    forward_differentiated, map_params
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
-# `Statistics.quantile`, the generic fallback `_has_own_quantile` excludes
-import Statistics
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms
 
 # DocStringExtensions symbols for the @template conventions registered by
@@ -120,7 +114,6 @@ include("interface.jl")
 # the Product divisor fold. Type-agnostic, so it sits before the members
 # that use it.
 include("lattice.jl")
-include("cdf_bracket_quantile.jl")
 include("Convolved.jl")
 # Difference (Z = X - Y), the dual of Convolved. After Convolved.jl since it
 # reuses `_window_quantile` / `_CONVOLVED_TAIL` for the quadrature window
@@ -138,6 +131,11 @@ include("Product.jl")
 # `_panel_integrate`, and before solver_dispatch.jl since the `ratio_*`
 # generics there dispatch on the `Ratio` type itself.
 include("Ratio.jl")
+# The quadrature shared by the four pair operations above.
+include("quadrature.jl")
+# The exact fold of one integer-lattice component with one other component,
+# shared by the sum, the difference and the product.
+include("mixed_fold.jl")
 # Compound (Z = X_1 + ... + X_N), the random-length sum. After
 # Convolved.jl for `_window_quantile` / `_CONVOLVED_TAIL`, after Ratio.jl
 # for the `_ratio_bound` support guard, and before solver_dispatch.jl
@@ -160,6 +158,8 @@ include("solver_dispatch.jl")
 include("fourier.jl")
 include("tilted_window.jl")
 include("uniform_window.jl")
+include("windowed_sum.jl")
+include("point_masses.jl")
 # Exact closed forms for finite-support discrete components
 # (`DiscreteNonParametric`): two atom sets collapse to one, and an atom
 # set next to a continuous component is a finite mixture of shifted or
@@ -172,15 +172,14 @@ include("discrete_nonparametric.jl")
 # and the structural `Compound` composition. After Convolved.jl and
 # Compound.jl since the structural methods dispatch on those types.
 include("pgf.jl")
+include("top_share.jl")
 include("mgf.jl")
 include("mixed.jl")
 
-# The numeric quantile. The bracketing inversion of a continuous fold lives
-# in core and needs no solver. `quantile_by_optimisation`, the Nelder-Mead
-# inversion, is a public stub: its method lives in the
-# ConvolvedDistributionsOptimizationExt extension, loaded when both
-# Optimization.jl and OptimizationOptimJL.jl are present.
+# Quantiles by inverting a `cdf`.
 include("quantile.jl")
+include("tape.jl")
+include("chain_size.jl")
 
 # Interface-contract verifiers, shipped so downstream family members can
 # self-verify (mirrors CensoredDistributions.TestUtils).

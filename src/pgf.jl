@@ -239,7 +239,7 @@ function pgf(d::Convolved, s::Real)
                 "$(nameof.(typeof.(bad)))"
         )
     )
-    return prod(c -> pgf(c, s), d.components)
+    return _over_parts(*, c -> pgf(c, s), d.components)
 end
 
 # ---------------------------------------------------------------------------
@@ -282,4 +282,56 @@ function pgf(d::Compound, s::Real)
         )
     )
     return pgf(d.count, pgf(d.summand, s))
+end
+
+# ---------------------------------------------------------------------------
+# Extinction of a branching process
+# ---------------------------------------------------------------------------
+
+@doc raw"""
+    extinction_probability(law; generations)
+
+The probability that a branching process has died out by generation
+`generations`, starting from one unit, where the number of offspring of each
+unit is a draw from the count `law`.
+
+With ``G`` the probability generating function of `law`,
+
+```math
+q_g = G(q_{g - 1}), \qquad q_0 = 0.
+```
+
+As `generations` grows this tends to the probability that the process ever
+dies out, which is 1 where the mean of `law` is below 1.
+
+# Arguments
+- `law`: a distribution of non-negative counts with a [`pgf`](@ref), a
+  `minimum` and an integer `eltype`.
+
+# Keyword arguments
+- `generations`: the number of generations, 0 or more.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+law = NegativeBinomial(0.5, 0.2)
+q = ConvolvedDistributions.extinction_probability(law; generations = 50)
+round(q; digits = 3)
+
+# output
+
+0.64
+```
+"""
+function extinction_probability(law; generations::Integer)
+    _check_count_law(law, "extinction_probability", (), (pgf,))
+    generations >= 0 || throw(
+        ArgumentError("`generations` must be 0 or more, got $generations")
+    )
+    q = zero(float(pgf(law, 0.0)))
+    for _ in 1:generations
+        q = pgf(law, q)
+    end
+    return q
 end

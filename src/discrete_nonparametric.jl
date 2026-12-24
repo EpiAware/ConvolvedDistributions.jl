@@ -23,7 +23,7 @@
 # with weights `p_i` (and `s_i - Y`, `Y - s_i`, `s_i * Y`, `Y / s_i` for
 # the other members), which `_AtomMixture` below evaluates exactly. A finite
 # atom set next to an INTEGER-LATTICE
-# discrete component stays on the mixed fold (`_convolved_mixed_pdf` and
+# discrete component stays on the mixed fold (`_mixed_pdf` and
 # its `Difference`/`Product` twins), which evaluates the atom set's pmf
 # pointwise and is exact for it; a `MixtureModel` of discrete laws has
 # no `quantile`, so a closed form there would take a route away.
@@ -35,27 +35,76 @@
 # therefore a `Continuous`-typed combination whose every quantity is
 # exact: `is_exact` is the predicate to consult, not `value_support`.
 
-# Merge coincident atoms. Two atoms whose values agree to within a tolerance
-# scaled to the largest magnitude present are one atom: the values arrive from
-# floating-point arithmetic on the component grids (`0.1 + 0.5` and `0.2 + 0.4`
-# differ by one ulp), and a lookup on the result is an exact-equality test, so
-# leaving them apart would split the mass of a single point over two keys
-# neither of which the caller's value hits. The grouping runs on primal values
-# (no index reaches the AD tape), the weights are summed per group without
-# mutating any array (avoiding ReverseDiff's `TrackedArray` `setindex!` mutation
-# trap), and the first value of each group is kept so the result's support
-# carries the component supports' own element type.
-function _merge_atoms(values::AbstractVector, weights::AbstractVector)
-    pv = map(v -> Float64(primal(v)), values)
-    perm = sortperm(pv)
-    tol = sqrt(eps(Float64)) * max(1.0, maximum(abs, pv))
+# ---------------------------------------------------------------------------
+# Atoms and rounding
+# ---------------------------------------------------------------------------
+#
+# Atoms are found by arithmetic, so `0.1 + 0.2` is not quite `0.3`, and
+# `1.1 - 1` not quite `0.1`. Two points are the same atom when rounding can
+# explain the difference, given the `largest` number that went into them.
+function _rounding(largest)
+    x = float(primal(largest))
+    return isfinite(x) ? 64 * eps(x) : zero(x)
+end
+
+# The atom of `C` that `c` is up to rounding, or `c` if there is none.
+_nearby_atom(C, c, largest) = c
+_nearby_atom(C::Distributions.Truncated, c, largest) =
+    _nearby_atom(C.untruncated, c, largest)
+_nearby_atom(C::Dirac, c, largest) = _snap((C.value,), 1, c, largest)
+function _nearby_atom(C::DiscreteNonParametric, c, largest)
+    i = searchsortedfirst(support(C), c - _rounding(largest))
+    return _snap(support(C), i, c, largest)
+end
+function _snap(atoms, i, c, largest)
+    i > length(atoms) && return float(c)
+    atom = oftype(float(primal(c)), primal(atoms[i]))
+    near = abs(atom - primal(c)) <= _rounding(largest)
+    return near ? oftype(float(c), atom) : float(c)
+end
+
+# Evaluate `f` at `z` for the closed-form `law` of `d`. Rounding can put `z`
+# beside an atom of the law, so it is moved onto it first.
+_evaluate(f::F, d, law, z) where {F} = f(law, z)
+_evaluate(::typeof(quantile), d, law::DiscreteNonParametric, p::Real) =
+    quantile(law, p)
+_evaluate(f::F, d, law::DiscreteNonParametric, z::Real) where {F} =
+    f(law, _nearby_atom(law, z, _largest_operand(d, z)))
+_evaluate(f::F, d, law::DiscreteNonParametric, z::AbstractVector) where {F} =
+    f(law, map(v -> _nearby_atom(law, v, _largest_operand(d, v)), z))
+
+# The largest number that can have gone into the value `z` of `d`.
+_largest_operand(d, z) = abs(z)
+_largest_operand(d::Difference, z) =
+    abs(z) + min(_largest_value(d.x), _largest_value(d.y))
+function _largest_operand(d::Convolved, z)
+    # Non-negative terms are no larger than their sum.
+    all(c -> minimum(c) >= 0, d.components) && return abs(z)
+    return maximum(_largest_value, d.components; init = abs(z))
+end
+_largest_value(c) = max(abs(minimum(c)), abs(maximum(c)))
+
+# Merge the values that are one atom up to rounding. `sizes` holds the largest
+# number that went into each. The groups are found on primal values, and
+# the first value of each is kept, so the support has the element type of the
+# parts. Summing the weights by group mutates no array, which ReverseDiff cannot
+# follow.
+function _merge_atoms(
+        values::AbstractVector, weights::AbstractVector,
+        sizes::AbstractVector = map(abs, values)
+    )
+    pv = map(v -> float(primal(v)), values)
     groups = Vector{Vector{Int}}()
-    for i in perm
-        if !isempty(groups) && pv[i] - pv[first(last(groups))] <= tol
-            push!(last(groups), i)
-        else
-            push!(groups, [i])
+    for i in sortperm(pv)
+        if !isempty(groups)
+            j = first(last(groups))
+            largest = max(primal(sizes[i]), primal(sizes[j]))
+            if pv[i] - pv[j] <= _rounding(largest)
+                push!(last(groups), i)
+                continue
+            end
         end
+        push!(groups, [i])
     end
     xs = map(g -> values[first(g)], groups)
     ps = map(g -> sum(i -> weights[i], g), groups)
@@ -73,7 +122,10 @@ function _atom_combination(
     sb, pb = support(b), probs(b)
     values = vec([op(x, y) for x in sa, y in sb])
     weights = vec([px * py for px in pa, py in pb])
-    return _merge_atoms(values, weights)
+    # Adding and subtracting lose digits relative to the parts.
+    op === (+) || op === (-) || return _merge_atoms(values, weights)
+    sizes = vec([max(abs(x), abs(y)) for x in sa, y in sb])
+    return _merge_atoms(values, weights, sizes)
 end
 
 # ---------------------------------------------------------------------------
@@ -106,7 +158,7 @@ function _atom_mixture(
 end
 
 # The mixture with every AD tracer stripped, for the quantile search.
-function _primal_atom_mixture(d::_AtomMixture)
+function EpiAwareADTools.primal_distribution(d::_AtomMixture)
     return _AtomMixture(
         map(v -> Float64(primal(v)), d.mu),
         map(v -> Float64(primal(v)), d.sigma),
@@ -167,32 +219,30 @@ function pdf(d::_AtomMixture, z::Real)
 end
 logpdf(d::_AtomMixture, z::Real) = log(pdf(d, z))
 
-# `P(Z_i <= z)` for one copy: the base CDF at the mapped point when the
-# scale is positive, its complement when the scale reflects, and the
-# saturated value when the point lies beyond the base's support.
-function _atom_cdf(d::_AtomMixture, i, z)
+# The mass of one copy below or above `z`: a tail of the base at the mapped
+# point, the other one when the scale reflects, and the saturated value when the
+# point lies beyond the base's support.
+function _atom_mass(q::_Quantity, d::_AtomMixture, i, z)
     y = _atom_point(d, i, z)
     lo = Float64(primal(minimum(d.base)))
     hi = Float64(primal(maximum(d.base)))
     yp = Float64(primal(y))
     T = float(promote_type(typeof(z), eltype(d)))
-    positive = d.sigma[i] > 0
-    if yp < lo
-        return positive ? zero(T) : one(T)
-    elseif yp > hi
-        return positive ? one(T) : zero(T)
-    end
-    return positive ? cdf_ad_safe(d.base, y) : ccdf_ad_safe(d.base, y)
+    lower = (q isa _Below) == (d.sigma[i] > 0)
+    yp < lo && return lower ? zero(T) : one(T)
+    yp > hi && return lower ? one(T) : zero(T)
+    return lower ? cdf_ad_safe(d.base, y) : ccdf_ad_safe(d.base, y)
 end
 
-function cdf(d::_AtomMixture, z::Real)
+function _atom_mass(q::_Quantity, d::_AtomMixture, z)
     acc = zero(float(promote_type(typeof(z), eltype(d))))
     for i in eachindex(d.mu)
-        acc += d.probs[i] * _atom_cdf(d, i, z)
+        acc += d.probs[i] * _atom_mass(q, d, i, z)
     end
     return clamp(acc, zero(acc), one(acc))
 end
-ccdf(d::_AtomMixture, z::Real) = one(cdf(d, z)) - cdf(d, z)
+cdf(d::_AtomMixture, z::Real) = _atom_mass(_Below(), d, z)
+ccdf(d::_AtomMixture, z::Real) = _atom_mass(_Above(), d, z)
 logcdf(d::_AtomMixture, z::Real) = log(cdf(d, z))
 logccdf(d::_AtomMixture, z::Real) = log(ccdf(d, z))
 
@@ -227,34 +277,17 @@ function Base.rand(rng::AbstractRNG, d::_AtomMixture)
 end
 sampler(d::_AtomMixture) = d
 
-# Bracketed bisection on the primal CDF. The bracket is the hull of the
-# copies' own quantiles: at its lower end every copy's CDF is at most
-# `p`, so the mixture's is too, and at its upper end at least `p`. A
-# quantile is a step-free monotone inversion here, so bisecting to
-# adjacent floats is exact to working precision; like the package's
-# lattice and window quantiles it carries no gradient.
+# A copy per atom, each with kinks at its own support ends.
+function _kinks(d::_AtomMixture)
+    return Float64[
+        primal(d.mu[i]) + primal(d.sigma[i]) * e
+            for i in eachindex(d.mu) for e in _edge_points(d.base)
+    ]
+end
+
 function quantile(d::_AtomMixture, p::Real)
     _validate_quantile_p(p)
-    base = primal_distribution(d.base)
-    ends = map(eachindex(d.mu)) do i
-        mu = Float64(primal(d.mu[i]))
-        sigma = Float64(primal(d.sigma[i]))
-        q = sigma > 0 ? quantile(base, p) : quantile(base, 1 - p)
-        mu + sigma * q
-    end
-    lo, hi = extrema(ends)
-    lo == hi && return lo
-    dp = _primal_atom_mixture(d)
-    for _ in 1:200
-        mid = (lo + hi) / 2
-        (mid <= lo || mid >= hi) && break
-        if cdf(dp, mid) < p
-            lo = mid
-        else
-            hi = mid
-        end
-    end
-    return hi
+    return _numeric_quantile(d, p)
 end
 
 # --- two finite atom sets ---------------------------------------------------

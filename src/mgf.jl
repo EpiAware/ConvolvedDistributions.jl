@@ -33,8 +33,17 @@ function _mgf_fallback(c, t::Real)
             )
         )
     end
-    lo, hi = _fourier_leaf_bounds(c)
-    return _panel_integrate(x -> exp(t * x) * pdf_ad_safe(c, x), lo, hi, c)
+    return _expectation(x -> exp(t * x), c, _decay_points(c, t))
+end
+# `exp(t x)` falls from the bounded end of the law like the survival of an
+# `Exponential` with mean `1 / |t|`.
+@noinline function _decay_points(c, t)
+    rate = abs(Float64(primal(t)))
+    s = Float64(primal(t < 0 ? minimum(c) : maximum(c)))
+    rate > 0 && isfinite(s) || return _NO_POINTS
+    distances = map(p -> -log1p(-p) / rate, _MESH_LEVELS)
+    return t < 0 ? map(u -> s + u, distances) :
+        map(u -> s - u, reverse(distances))
 end
 
 @doc raw"""
@@ -62,7 +71,7 @@ mgf(d, -0.1) ≈ mgf(Gamma(5.0, 1.0), -0.1)
 true
 ```
 """
-mgf(d::Convolved, t::Real) = prod(c -> _mgf(c, t), d.components)
+mgf(d::Convolved, t::Real) = _over_parts(*, c -> _mgf(c, t), d.components)
 
 @doc raw"""
     mgf(d::Difference, t)

@@ -1,0 +1,147 @@
+# A compiled tape replayed on the other side of a mass, a count or an end of the
+# support from where it was recorded, for each kind of sum the package makes.
+@testitem "A compiled tape of a law replays past a jump or a count" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    import ForwardDiff, ReverseDiff
+
+    masses = DiscreteNonParametric([0.0, 1.0, 7.5], [0.2, 0.5, 0.3])
+    normal(x) = LogNormal(x[1], x[2])
+    gamma(x) = Gamma(1 + x[1], x[2])
+    count = NegativeBinomial(2.0, 0.4)
+    laws = (
+        x -> convolved(masses, normal(x)),
+        x -> convolved(Poisson(2.0), normal(x)),
+        x -> convolved(Poisson(2.0), gamma(x), normal(x)),
+        x -> difference(Poisson(3.0), gamma(x)),
+        x -> compound(Poisson(2.0), gamma(x)),
+        x -> compound(count, Exponential(x[2])),
+        x -> convolved(mixed(Poisson, gamma(x)), Exponential(x[2])),
+        x -> convolved(
+            Uniform(0.0, x[2]), truncated(LogNormal(x[1], 1.0), 0.5, 6.0)
+        ),
+        x -> product(Uniform(0.5, 1.0 + x[2]), gamma(x)),
+        x -> ratio(gamma(x), normal(x)),
+    )
+    points = ([0.3, 0.8, 3.0], [0.4, 0.6, 12.0], [0.5, 1.4, 0.6])
+    function check(f, recorded, replayed)
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        gradient = similar(replayed)
+        ReverseDiff.gradient!(gradient, tape, replayed)
+        fresh = ForwardDiff.gradient(f, replayed)
+        @test gradient ≈ fresh rtol = 1.0e-8 atol = 1.0e-12
+        value = ReverseDiff.value(tape.tape.output)
+        @test isapprox(value, f(replayed); rtol = 1.0e-10)
+        return nothing
+    end
+    for law in laws
+        for f in (cdf, ccdf, logpdf), recorded in points, replayed in points
+            recorded === replayed && continue
+            check(x -> f(law(x), x[3]), recorded, replayed)
+        end
+        # The search for a quantile is run again.
+        check(x -> quantile(law(x), x[3]), [0.3, 0.8, 0.2], [0.4, 0.6, 0.7])
+    end
+    # A mixed law on its own, where the rates that matter move a long way.
+    spread(x) = mixed(m -> Normal(m, 1.0), gamma(x))
+    check(x -> quantile(spread(x), x[3]), [0.3, 0.8, 0.2], [0.4, 0.6, 0.7])
+    for f in (cdf, pdf, logpdf)
+        check(x -> f(spread(x), x[3]), [0.3, 0.8, 1.0], [2.0, 3.0, 14.0])
+        check(x -> f(mixed(Poisson, normal(x)), 6), [0.3, 0.8], [2.5, 0.2])
+    end
+    # Laws of counts, whose quantile is a whole number with no derivative.
+    counts = (
+        x -> convolved(Geometric(x[1]), Bernoulli(x[2])),
+        x -> compound(Geometric(x[1]), Bernoulli(x[2])),
+        x -> compound(Bernoulli(x[1]), Geometric(x[2])),
+        x -> mixed(Poisson, normal(x)),
+    )
+    for law in counts
+        for f in (cdf, ccdf, logpdf), n in (0, 1, 6)
+            check(x -> f(law(x), n), [0.3, 0.8], [0.7, 0.2])
+        end
+        check(x -> quantile(law(x), 0.9), [0.3, 0.8], [0.7, 0.2])
+    end
+    # A batch, with a point on each side of every jump.
+    batch(x) = sum(logpdf(convolved(masses, normal(x)), [0.4, 1.3, 8.0]))
+    check(batch, [0.3, 0.8], [0.6, 0.5])
+end
+
+# A package that holds a sum inside its own law puts all of it on the tape.
+@testitem "A sum inside another call replays on a tape" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using EpiAwareADTools: forward_differentiated
+    import ForwardDiff, ReverseDiff
+
+    day_mass(d, x) = log(cdf(d, x + 1) - cdf(d, x))
+    laws = (
+        x -> convolved(Gamma(x[1], 1.0), LogNormal(x[2], 0.5)),
+        x -> difference(Gamma(x[1], 1.0), LogNormal(x[2], 0.5)),
+        x -> product(Gamma(x[1], 1.0), LogNormal(x[2], 0.5)),
+        x -> ratio(Gamma(x[1], 1.0), LogNormal(x[2], 0.5)),
+        x -> convolved(mixed(Poisson, Gamma(x[1], x[2])), Exponential(1.0)),
+    )
+    for law in laws
+        f(x) = forward_differentiated(day_mass, law(x), x[3])
+        tape = ReverseDiff.compile(
+            ReverseDiff.GradientTape(f, [2.0, 0.7, 1.5])
+        )
+        gradient = zeros(3)
+        for x in ([2.0, 0.7, 1.5], [3.1, 0.2, 0.4])
+            ReverseDiff.gradient!(gradient, tape, x)
+            @test gradient ≈ ForwardDiff.gradient(f, x) rtol = 1.0e-8
+        end
+    end
+end
+
+# A law of another type is rebuilt from its `params`, and one whose `params` do
+# not build it is refused.
+@testitem "A tape rebuilds a law of another type or says it cannot" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ADFixtures: _GatedExponential
+    using ConvolvedDistributions, Distributions
+    import ForwardDiff, ReverseDiff
+
+    f(x) = cdf(
+        convolved(_GatedExponential(x[1], x[2], x[3]), Gamma(2.0, 0.7)), x[4]
+    )
+    tape = ReverseDiff.compile(
+        ReverseDiff.GradientTape(f, [2.0, 1.0, 3.0, 3.4])
+    )
+    gradient = zeros(4)
+    # The gate opens after the point, and closes before it.
+    for x in ([2.0, 1.0, 3.0, 0.6], [1.4, 0.5, 2.0, 6.0])
+        ReverseDiff.gradient!(gradient, tape, x)
+        @test gradient ≈ ForwardDiff.gradient(f, x) rtol = 1.0e-8
+    end
+
+    struct Shifted{T} <: ContinuousUnivariateDistribution
+        law::Gamma{T}
+        shift::T
+    end
+    Distributions.params(d::Shifted) = (params(d.law)..., d.shift)
+    Distributions.minimum(d::Shifted) = d.shift
+    Distributions.maximum(::Shifted) = Inf
+    Distributions.pdf(d::Shifted, x::Real) = pdf(d.law, x - d.shift)
+    Distributions.cdf(d::Shifted, x::Real) = cdf(d.law, x - d.shift)
+    Distributions.quantile(d::Shifted, p::Real) = quantile(d.law, p) + d.shift
+    law(x) = Shifted(Gamma(x[1], x[2]), x[3])
+    g(x) = cdf(convolved(law(x), Exponential(1.0)), 3.0)
+    @test_throws "map_params" ReverseDiff.gradient(g, [2.0, 1.0, 0.5])
+
+    # A parameter captured by the family of a mixed law cannot be reached, so
+    # its tape gives the gradient it was recorded for and refuses a replay.
+    spread(x) = mixed(m -> Normal(m, x[3]), Gamma(x[1], x[2]))
+    h(x) = cdf(convolved(spread(x), Exponential(1.0)), 3.4)
+    recorded = [2.0, 1.0, 3.0]
+    @test ReverseDiff.gradient(h, recorded) ≈
+        ForwardDiff.gradient(h, recorded)
+    tape = ReverseDiff.compile(ReverseDiff.GradientTape(h, recorded))
+    @test_throws ArgumentError ReverseDiff.gradient!(
+        zeros(3), tape, [1.5, 1.2, 2.0]
+    )
+end

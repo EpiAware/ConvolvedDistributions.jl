@@ -82,6 +82,10 @@ A discrete component that no exact route can take is refused at construction.
 Examples are a shifted count such as `Poisson(3.0) + 0.5` next to a `Gamma`, or a `ratio` of two counts.
 Quadrature integrates densities and cannot see point masses, so the alternative would be a density of zero returned silently.
 
+A delay clamped with `Distributions.censored` has point masses too, at its bounds, and so has a mixture with such a part.
+Each of these is added as a term of its own beside the integral.
+A sum of two such delays works on its own and with more delays added, but is refused inside a `difference`, `product` or `ratio`.
+
 ## Why is the package called ConvolvedDistributions when it also has `difference` and `product`?
 
 Every member is a convolution in the generalised sense.
@@ -102,10 +106,10 @@ If you only ever combine an analytic pair and want the closed-form type back dir
 
 There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level.
 It needs no extra package, and `rand` on a `truncated` wrapper routes through it.
-A `Discrete`-typed `Compound` has an exact lattice `quantile`.
+A `Discrete`-typed combination has an integer `quantile`.
 Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly.
-The optional Optimization extension adds a Nelder-Mead solver, `quantile_by_optimisation`, for integer-lattice folds the exact scan cannot reach and for your own distributions.
-See the [Optimization extension](@ref extension-optimization) page.
+To invert the `cdf` of your own distribution the same way, call [`ConvolvedDistributions.cdf_bracket_quantile`](@ref).
+The optional [Optimization extension](@ref extension-optimization) adds a Nelder-Mead solver for the same job, `quantile_by_optimisation`.
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 
@@ -128,10 +132,8 @@ The same holds for [`difference`](@ref), [`product`](@ref), and [`ratio`](@ref),
 ## Do batched and scalar log densities agree?
 
 Yes, to machine precision.
-Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates every point over the same window the scalar path picks.
-The composite quadrature grid shares its panel nodes and integration-component density across the batch, with small per-point end corrections.
-That sharing is what makes the batched path cheap.
-The widest measured batched-vs-scalar `logpdf` gap is below `4e-15`, for batches spanning 16-fold up to a thousand-fold point ranges and including heavy-tailed integration components.
+Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates each point as the scalar method does.
+The batch is cheaper because the components' quantiles, which place the quadrature panels, are found once.
 
 ## [How do I convolve a numeric timeseries?](@id faq-timeseries)
 
@@ -141,12 +143,13 @@ For timeseries convolution and time-varying delays, use [`ComposableRecurrences.
 ## [Can I use this with automatic differentiation?](@id faq-ad)
 
 Yes.
-The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction.
+The `cdf`, `pdf`, `logpdf` and `quantile` paths are AD-safe by construction.
 The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules.
 Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend.
 Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run.
 The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status.
-Note that `quantile` is a numeric root-find on primal values, so it carries no gradient.
+A `quantile` with no closed form is found by a search, and its gradient comes from the `cdf` and density at the answer.
+The quantile of a sum of counts is an integer, so its gradient is zero.
 
 ## How does this relate to CensoredDistributions.jl and ComposedDistributions.jl?
 

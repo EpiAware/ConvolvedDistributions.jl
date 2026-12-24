@@ -5,14 +5,6 @@
 # its partial expectation, `partial_expectation` below; the shared
 # arithmetic is `uniform_window_cdf`.
 
-# Survival function for the tail arithmetic. `ccdf_ad_safe(::Gamma)` has a 1e-16
-# absolute floor that zeroes the far upper tail, so a `Gamma` reads it from the
-# accurate `logccdf_ad_safe`; every other family's `ccdf_ad_safe` is accurate in
-# the tail and is kept (the generic `logccdf` of some, such as `LogLogistic`,
-# is `log(1 - cdf)` and would lose it).
-_survival(component, t) = ccdf_ad_safe(component, t)
-_survival(component::Gamma, t) = exp(logccdf_ad_safe(component, t))
-
 @doc "
 
     uniform_window_cdf(component, window, x, partial_expectation)
@@ -65,20 +57,11 @@ function uniform_window_cdf(
     T = promote_type(float(typeof(x)), partype(component), partype(window))
     h <= dmin && return zero(T)
     isinf(h) && return one(T)
-    l = max(h - w, dmin)
-    F_h = cdf_ad_safe(component, h)
-    val = if l > dmin && _narrow_window(h, w)
-        _window_mean(u -> cdf_ad_safe(component, u), l, h)
-    elseif l > dmin
-        F_l = cdf_ad_safe(component, l)
-        _uniform_window_ibp(
-            h, l, F_h, F_l,
-            _partial_expectation_at(partial_expectation, h, F_h),
-            _partial_expectation_at(partial_expectation, l, F_l), w
-        )
-    else
-        _uw_clipped_mass(partial_expectation, h, F_h, w)
-    end
+    F_h = cdf_ad_safe(component, _held(h))
+    # No earlier point to share with.
+    val = _uw_cdf_shared(
+        component, partial_expectation, h, w, dmin, F_h, NaN, F_h
+    )
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -153,7 +136,7 @@ function uniform_window_cdf(
     # later point needs the CDF at the same place.
     x0 = xs[firstindex(xs) + i0 - 1]
     h_prev = primal(x0 - a)
-    F_prev = cdf_ad_safe(component, x0 - a)
+    F_prev = cdf_ad_safe(component, _held(x0 - a))
     for (j, x) in enumerate(xs)
         h = x - a
         if h <= dmin
@@ -163,7 +146,8 @@ function uniform_window_cdf(
             out[j] = one(T)
             continue
         end
-        F_h = primal(h) == h_prev ? F_prev : cdf_ad_safe(component, h)
+        F_h = _shares(h) && h == h_prev ? F_prev :
+            cdf_ad_safe(component, _held(h))
         val = _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
         out[j] = convert(T, clamp(val, zero(val), one(val)))::T
         h_prev = primal(h)
@@ -172,23 +156,56 @@ function uniform_window_cdf(
     return out
 end
 
+# Two windows of a batch share the CDF at an end where they meet. The value
+# there belongs to both windows, but its derivative in the end would be that of
+# the first. When an end `h` moves, the density terms of `h F(h)` and of
+# `∫ u f(u) du` cancel and leave `F(h)`, so both are taken at a held `h`, which
+# has no derivative to share. An end that carries its derivative in its type
+# is neither held nor shared, which keeps second derivatives right.
+_shares(h) = h isa AbstractFloat
+_held(h) = h
+_held(h::AbstractFloat) = _fixed(h)
+
 # The unclamped `uniform_window_cdf` value at `h = x - a` given `F_h`, taking
-# the CDF at the lower end `l` from `F_prev` when `l` is `h_prev`. The same
-# branches, in the same order, as the scalar method.
+# the CDF at the lower end `l` from `F_prev` when `l` is `h_prev`.
 @inline function _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
-    l = max(h - w, dmin)
-    if l > dmin && _narrow_window(h, w)
+    l = h - w
+    # Compared as plain numbers: a window that ends exactly at the edge of the
+    # support has no lower term, whatever the derivative of its end.
+    clipped = primal(l) <= primal(dmin)
+    if !clipped && _narrow_window(h, w)
         return _window_mean(u -> cdf_ad_safe(component, u), l, h)
-    elseif l > dmin
-        F_l = primal(l) == h_prev ? F_prev : cdf_ad_safe(component, l)
+    elseif !clipped
+        F_l = _shares(l) && l == h_prev ? F_prev :
+            cdf_ad_safe(component, _held(l))
         return _uniform_window_ibp(
             h, l, F_h, F_l,
-            _partial_expectation_at(pe, h, F_h),
-            _partial_expectation_at(pe, l, F_l), w
+            _partial_expectation_at(pe, _held(h), F_h),
+            _partial_expectation_at(pe, _held(l), F_l), w
         )
     end
     return _uw_clipped_mass(pe, h, F_h, w)
 end
+
+# `∫ₗʰ u f(u) du` as a difference of partial expectations. For a heavy tail the
+# upper ones are about the size of the mean, which can be many orders of
+# magnitude more than `h`, and their difference is lost to rounding. The lower
+# ones are at most `h`, but lose the far tail of a light-tailed law. Each
+# difference is weighted by the square of the other's terms, so the error is
+# that of the smaller. A mean that overflows is held at a finite size.
+function _expectation_between(
+        component, pe::F, upe::G, l, h, F_l, F_h
+    ) where {F, G}
+    M_l = _partial_expectation_at(pe, l, F_l)
+    M_h = _partial_expectation_at(pe, h, F_h)
+    N_l, N_h = _held_finite(upe(l)), _held_finite(upe(h))
+    lower, upper = M_h^2, N_l^2
+    weight = upper / (lower + upper)
+    return weight * (M_h - M_l) + (1 - weight) * (N_l - N_h)
+end
+# The incomplete beta behind the lower one loses more than that by a shape of 1.
+_expectation_between(::LogLogistic, pe, upe, l, h, F_l, F_h) = upe(l) - upe(h)
+_held_finite(x) = min(x, floatmax(typeof(primal(x)))^(1 // 4))
 
 # A window much narrower than the delay it sits on: the integration by parts
 # subtracts two terms of size `h F(h)` to leave `w F`, so the rounding error
@@ -209,7 +226,7 @@ end
 # `(h F(h) - M(h)) / w` for a window clipped at the support edge, where `M`
 # is the partial expectation: the mass the window puts below `h`.
 @inline function _uw_clipped_mass(pe, h, F_h, w)
-    return (h * F_h - _partial_expectation_at(pe, h, F_h)) / w
+    return (h * F_h - _partial_expectation_at(pe, _held(h), F_h)) / w
 end
 
 @doc "
@@ -310,27 +327,46 @@ end
     if primal(h) / primal(scale(g.component)) <= 1
         return exp(_gamma_lower_logmass(g, h, w))
     end
-    return (h * F_h - g(h, F_h)) / w
+    return (h * F_h - g(_held(h), F_h)) / w
 end
 
 # The partial expectation is the mean times the CDF of the
 # parameter-shifted LogNormal(μ + σ², σ).
-function partial_expectation(component::LogNormal)
+partial_expectation(component::LogNormal) =
+    _lognormal_expectation(component, cdf_ad_safe, logcdf_ad_safe)
+
+function _lognormal_expectation(
+        component::LogNormal, prob::F, logprob::G
+    ) where {F, G}
     μ, σ = meanlogx(component), stdlogx(component)
     shifted = LogNormal(μ + σ^2, σ)
-    m = exp(μ + σ^2 / 2)
-    return t -> m * cdf_ad_safe(shifted, t)
+    return _mean_times(μ + σ^2 / 2, shifted, prob, logprob)
+end
+
+# A probability of `law` times a mean given by its log. A heavy tail has a mean
+# that overflows (a `LogNormal` from σ of about 38), where the probability
+# underflows. From well before that the product is taken in logs, a form that is
+# always right but takes twice as long. A product that itself overflows stays
+# just finite, as a reverse pass would multiply its infinity by zero.
+function _mean_times(log_m, law, prob::F, logprob::G) where {F, G}
+    largest = log(floatmax(float(typeof(primal(log_m))))) - 1
+    in_logs = primal(log_m) > 0.7 * largest
+    m = in_logs ? one(log_m) : exp(log_m)
+    return t -> in_logs ? exp(min(log_m + logprob(law, t), largest)) :
+        m * prob(law, t)
 end
 
 # g(t) = γ(1 + 1/k, (t/λ)^k), the lower incomplete gamma function via
 # its regularised form γ(a, z) = Γ(a) P(a, z), read off a unit-scale Gamma.
 function partial_expectation(component::Weibull)
     k, λ = shape(component), scale(component)
+    below = _weibull_expectation(k, λ, cdf_ad_safe, logcdf_ad_safe)
+    return t -> t <= 0 ? zero(float(t)) : below((t / λ)^k)
+end
+function _weibull_expectation(k, λ, prob::F, logprob::G) where {F, G}
     s = 1 + inv(k)
-    Γs = SpecialFunctions.gamma(s)
-    unit_gamma = Gamma(s, one(s))
-    return t -> t <= 0 ? zero(float(t)) :
-        λ * Γs * cdf_ad_safe(unit_gamma, (t / λ)^k)
+    log_m = log(λ) + SpecialFunctions.loggamma(s)
+    return _mean_times(log_m, Gamma(s, one(s)), prob, logprob)
 end
 
 function partial_expectation(component::Exponential)
@@ -359,14 +395,16 @@ function partial_expectation(component::Normal)
     end
 end
 
+# An end of the support is found on primal values, as the CDF has no derivative
+# at one and a `Dual` that ties would be placed by its partials.
 function partial_expectation(component::Beta)
     α, β = component.α, component.β
     m = α / (α + β)
     shifted = Beta(α + 1, β; check_args = false)
     return function (t)
         T = promote_type(float(typeof(t)), typeof(m))
-        t <= 0 && return zero(T)
-        t >= 1 && return convert(T, m)
+        primal(t) <= 0 && return zero(T)
+        primal(t) >= 1 && return convert(T, m)
         return convert(T, m * cdf_ad_safe(shifted, t))
     end
 end
@@ -392,8 +430,8 @@ function partial_expectation(component::Uniform)
     m = (c + hi) / 2
     return function (t)
         T = promote_type(float(typeof(t)), typeof(c), typeof(hi))
-        t <= c && return zero(T)
-        t >= hi && return convert(T, m)
+        primal(t) <= primal(c) && return zero(T)
+        primal(t) >= primal(hi) && return convert(T, m)
         return convert(T, (t - c) * (t + c) / (2 * w))
     end
 end
@@ -490,20 +528,14 @@ function upper_partial_expectation(component::Gamma)
     end
 end
 
-function upper_partial_expectation(component::LogNormal)
-    μ, σ = meanlogx(component), stdlogx(component)
-    shifted = LogNormal(μ + σ^2, σ)
-    m = exp(μ + σ^2 / 2)
-    return t -> m * ccdf_ad_safe(shifted, t)
-end
+upper_partial_expectation(component::LogNormal) =
+    _lognormal_expectation(component, ccdf_ad_safe, logccdf_ad_safe)
 
 function upper_partial_expectation(component::Weibull)
     k, λ = shape(component), scale(component)
-    s = 1 + inv(k)
-    Γs = SpecialFunctions.gamma(s)
-    unit_gamma = Gamma(s, one(s))
-    return t -> t <= 0 ? λ * Γs :
-        λ * Γs * _survival(unit_gamma, (t / λ)^k)
+    above = _weibull_expectation(k, λ, ccdf_ad_safe, logccdf_ad_safe)
+    return t -> t <= 0 ? λ * SpecialFunctions.gamma(1 + inv(k)) :
+        above((t / λ)^k)
 end
 
 function upper_partial_expectation(component::Exponential)
@@ -532,8 +564,8 @@ function upper_partial_expectation(component::Beta)
     shifted = Beta(α + 1, β; check_args = false)
     return function (t)
         T = promote_type(float(typeof(t)), typeof(m))
-        t <= 0 && return convert(T, m)
-        t >= 1 && return zero(T)
+        primal(t) <= 0 && return convert(T, m)
+        primal(t) >= 1 && return zero(T)
         return convert(T, m * ccdf_ad_safe(shifted, t))
     end
 end
@@ -559,8 +591,8 @@ function upper_partial_expectation(component::Uniform)
     m = (c + hi) / 2
     return function (t)
         T = promote_type(float(typeof(t)), typeof(c), typeof(hi))
-        t <= c && return convert(T, m)
-        t >= hi && return zero(T)
+        primal(t) <= primal(c) && return convert(T, m)
+        primal(t) >= primal(hi) && return zero(T)
         return convert(T, (hi - t) * (hi + t) / (2 * w))
     end
 end
@@ -632,14 +664,6 @@ function _pareto_k1(xm::Real, α::Real, t::Real)
     return convert(T, xm * (expm1(ℓ) - ℓ * _exp_rel_expm1(-(α - 1) * ℓ)))
 end
 
-# Integrated survival S_1(t) = ∫_t^∞ (1 - F(u)) du for Pareto (alpha > 1).
-function _pareto_s1(xm::Real, α::Real, t::Real)
-    T = promote_type(float(typeof(t)), typeof(xm), typeof(α))
-    tail = xm / (α - 1)
-    t <= xm && return convert(T, (xm - t) + tail)
-    return convert(T, tail * exp(-(α - 1) * log(t / xm)))
-end
-
 function _pareto_uniform_cdf(comp::Pareto, window::Uniform, x::Real)
     a = minimum(window)
     w = maximum(window) - a
@@ -649,11 +673,19 @@ function _pareto_uniform_cdf(comp::Pareto, window::Uniform, x::Real)
     T = promote_type(float(typeof(x)), partype(comp), partype(window))
     h <= xm && return zero(T)
     isinf(h) && return one(T)
+    # Far out the two integrals below are of size `h`, and lose the difference.
+    if h - w > xm && cdf(comp, h) > oftype(float(h), 0.5)
+        p = _pareto_uniform_ccdf(comp, window, x)
+        return convert(T, one(p) - p)::T
+    end
     l = max(h - w, xm)
     val = (_pareto_k1(xm, α, h) - _pareto_k1(xm, α, l)) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
+# The integral of the survival over the window, as `h S(h) log(h / l)` times
+# `expm1(v) / v` at `v = (α - 1) log(h / l)`. It is exact for all `α > 0`, where
+# the difference of two integrated survivals is of size `1 / (α - 1)`.
 function _pareto_uniform_ccdf(comp::Pareto, window::Uniform, x::Real)
     a = minimum(window)
     w = maximum(window) - a
@@ -663,16 +695,15 @@ function _pareto_uniform_ccdf(comp::Pareto, window::Uniform, x::Real)
     T = promote_type(float(typeof(x)), partype(comp), partype(window))
     h <= xm && return one(T)
     isinf(h) && return zero(T)
-    if primal(α) <= 1
-        p = _pareto_uniform_cdf(comp, window, x)
-        return convert(T, one(p) - p)::T
-    end
     l = h - w
-    if l <= xm || cdf(comp, h) < oftype(float(h), 0.5)
+    if primal(l) <= primal(xm)
         p = _pareto_uniform_cdf(comp, window, x)
         return convert(T, one(p) - p)::T
     end
-    val = (_pareto_s1(xm, α, l) - _pareto_s1(xm, α, h)) / w
+    # `log1p`, as a narrow window has `h / l` close to one.
+    ratio = log1p(w / l)
+    S_h = exp(-α * log(h / xm))
+    val = h * S_h * ratio * _exp_rel_expm1((α - 1) * ratio) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -688,10 +719,14 @@ function _invgamma_uniform_cdf(comp::InverseGamma, window::Uniform, x::Real)
     inv_g = Gamma(α, inv(θ); check_args = false)
     m = θ / (α - 1)
     inv_gm1 = Gamma(α - 1, inv(θ); check_args = false)
+    if _narrow_window(h, w)
+        val = _window_mean(u -> ccdf_ad_safe(inv_g, inv(u)), l, h)
+        return convert(T, clamp(val, zero(val), one(val)))::T
+    end
     F_h = ccdf_ad_safe(inv_g, inv(h))
     M_h = m * ccdf_ad_safe(inv_gm1, inv(h))
-    F_l = l > 0 ? ccdf_ad_safe(inv_g, inv(l)) : zero(F_h)
-    M_l = l > 0 ? m * ccdf_ad_safe(inv_gm1, inv(l)) : zero(M_h)
+    F_l = primal(l) > 0 ? ccdf_ad_safe(inv_g, inv(l)) : zero(F_h)
+    M_l = primal(l) > 0 ? m * ccdf_ad_safe(inv_gm1, inv(l)) : zero(M_h)
     val = _uniform_window_ibp(h, l, F_h, F_l, M_h, M_l, w)
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
@@ -707,17 +742,23 @@ function _invgamma_uniform_ccdf(comp::InverseGamma, window::Uniform, x::Real)
     inv_g = Gamma(α, inv(θ); check_args = false)
     F_h = ccdf_ad_safe(inv_g, inv(h))
     l = h - w
-    if l <= 0 || F_h < oftype(F_h, 0.5)
+    if primal(l) <= 0 || F_h < oftype(F_h, 0.5)
         p = _invgamma_uniform_cdf(comp, window, x)
         return convert(T, one(p) - p)::T
+    end
+    if _narrow_window(h, w)
+        val = _window_mean(u -> cdf_ad_safe(inv_g, inv(u)), l, h)
+        return convert(T, clamp(val, zero(val), one(val)))::T
     end
     m = θ / (α - 1)
     inv_gm1 = Gamma(α - 1, inv(θ); check_args = false)
     S_h = cdf_ad_safe(inv_g, inv(h))
     S_l = cdf_ad_safe(inv_g, inv(l))
-    N_h = m * cdf_ad_safe(inv_gm1, inv(h))
-    N_l = m * cdf_ad_safe(inv_gm1, inv(l))
-    val = (h * S_h - l * S_l + (N_l - N_h)) / w
+    between = _expectation_between(
+        comp, t -> m * ccdf_ad_safe(inv_gm1, inv(t)),
+        t -> m * cdf_ad_safe(inv_gm1, inv(t)), l, h, nothing, nothing
+    )
+    val = (h * S_h - l * S_l + between) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -966,20 +1007,21 @@ function uniform_window_ccdf(
     isinf(h) && return zero(T)
     l = h - w
     F_h = cdf_ad_safe(component, h)
-    if l <= dmin || F_h < oftype(F_h, 0.5)
+    if primal(l) <= primal(dmin) || F_h < oftype(F_h, 0.5)
         p = uniform_window_cdf(component, window, x, partial_expectation)
         return convert(T, one(p) - p)::T
     end
     if _narrow_window(h, w)
-        val = _window_mean(u -> _survival(component, u), l, h)
+        val = _window_mean(u -> ccdf_ad_safe(component, u), l, h)
         return convert(T, clamp(val, zero(val), one(val)))::T
     end
-    S_h = _survival(component, h)
-    S_l = _survival(component, l)
-    val = (
-        h * S_h - l * S_l +
-            (upper_partial_expectation(l) - upper_partial_expectation(h))
-    ) / w
+    S_h = ccdf_ad_safe(component, h)
+    S_l = ccdf_ad_safe(component, l)
+    between = _expectation_between(
+        component, partial_expectation, upper_partial_expectation, l, h,
+        cdf_ad_safe(component, l), F_h
+    )
+    val = (h * S_h - l * S_l + between) / w
     return convert(T, clamp(val, zero(val), one(val)))::T
 end
 
@@ -1060,7 +1102,7 @@ function uniform_window_ccdf(
     # evaluated it.
     x0 = xs[firstindex(xs) + i0 - 1]
     h_prev = primal(x0 - a)
-    F_prev = cdf_ad_safe(component, x0 - a)
+    F_prev = cdf_ad_safe(component, _held(x0 - a))
     S_prev = zero(F_prev)
     S_held = false
     for (j, x) in enumerate(xs)
@@ -1075,22 +1117,26 @@ function uniform_window_ccdf(
             continue
         end
         l = h - w
-        same = primal(h) == h_prev
-        F_h = same ? F_prev : cdf_ad_safe(component, h)
-        if l <= dmin || F_h < oftype(F_h, 0.5)
+        same = _shares(h) && h == h_prev
+        F_h = same ? F_prev : cdf_ad_safe(component, _held(h))
+        if primal(l) <= primal(dmin) || F_h < oftype(F_h, 0.5)
             val = _uw_cdf_shared(component, pe, h, w, dmin, F_h, h_prev, F_prev)
             p = convert(T, clamp(val, zero(val), one(val)))::T
             out[j] = convert(T, one(p) - p)::T
             S_held = same && S_held
         elseif _narrow_window(h, w)
-            val = _window_mean(u -> _survival(component, u), l, h)
+            val = _window_mean(u -> ccdf_ad_safe(component, u), l, h)
             out[j] = convert(T, clamp(val, zero(val), one(val)))::T
             S_held = same && S_held
         else
-            S_h = same && S_held ? S_prev : _survival(component, h)
-            S_l = S_held && primal(l) == h_prev ? S_prev :
-                _survival(component, l)
-            val = (h * S_h - l * S_l + (upe(l) - upe(h))) / w
+            meets = _shares(l) && l == h_prev
+            S_h = same && S_held ? S_prev : ccdf_ad_safe(component, _held(h))
+            S_l = meets && S_held ? S_prev : ccdf_ad_safe(component, _held(l))
+            F_l = meets ? F_prev : cdf_ad_safe(component, _held(l))
+            between = _expectation_between(
+                component, pe, upe, _held(l), _held(h), F_l, F_h
+            )
+            val = (h * S_h - l * S_l + between) / w
             out[j] = convert(T, clamp(val, zero(val), one(val)))::T
             S_prev = S_h
             S_held = true
@@ -1101,9 +1147,8 @@ function uniform_window_ccdf(
     return out
 end
 
-# Log CDF: the log of the same closed form `convolved_cdf` returns, so
-# `logcdf` and `log(cdf)` are the same number rather than two
-# algorithms' answers. Without this method the generic
+# Log CDF: the log of the same closed form `convolved_cdf` returns, or of the
+# survival's close to one. Without this method the generic
 # `AnalyticalSolver` arm falls through to `log` of the numeric
 # quadrature (solver_dispatch.jl), which is accurate only to the
 # quadrature's own error and diverges from the closed-form `cdf` the
@@ -1142,14 +1187,24 @@ function _uw_logcdf(
     return convert(T, min(out, zero(out)))::T
 end
 
+# Close to one, the log CDF is read from the survival, whose digits rounding
+# towards one would lose. A closed form is right to a few `eps`, so further out
+# the log keeps about ten digits without a second evaluation.
+const _LOG_FROM_SURVIVAL = -1.0e-4
+function _log_near_one(l, d, components, x, m)
+    primal(l) > _LOG_FROM_SURVIVAL || return l
+    return log1p(-convolved_ccdf(d, components, x, m))
+end
+
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{_WINDOW_FAMILIES, Uniform}, x::Real,
-        ::AnalyticalSolver
+        m::AnalyticalSolver
     )
     component, window = components
     base = _uniform_window_base(component)
-    return _uw_logcdf(base, window, x, partial_expectation(base))
+    l = _uw_logcdf(base, window, x, partial_expectation(base))
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(
@@ -1163,12 +1218,13 @@ end
 function convolved_logcdf(
         d::Convolved,
         components::Tuple{Uniform, Uniform}, x::Real,
-        ::AnalyticalSolver
+        m::AnalyticalSolver
     )
     component, window = components
-    return _uw_log_prob(
+    l = _uw_log_prob(
         uniform_window_cdf(component, window, x, partial_expectation(component))
     )
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(
@@ -1180,7 +1236,8 @@ function convolved_logcdf(
     if _window_needs_numeric(comp)
         return convolved_logcdf(d, components, x, NumericSolver(m.solver))
     end
-    return _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
+    l = _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
+    return _log_near_one(l, d, components, x, m)
 end
 
 function convolved_logcdf(
@@ -1294,31 +1351,45 @@ function convolved_logccdf(
     return convolved_logccdf(d, reverse(components), x, m)
 end
 
-# f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. Computed
-# from `ccdf` in the upper tail so the subtraction does not cancel. Once
-# the linear-space difference itself is at the noise floor, rescue it
-# with the same `logsubexp` construction `convolved_logpdf` uses. Some
-# families' AD-safe `logcdf`/`logccdf` themselves saturate this deep in
-# a tail (traded away for shape differentiability); when that leaves
-# the rescue at zero too, fall back to a two-point average of the raw
-# density, which stays accurate there since nothing cancels or
-# saturates in a direct `pdf` evaluation.
-function _uniform_window_pdf(component, window::Uniform, x::Real)
+_none_below(d, x) = primal(x) <= primal(minimum(d))
+
+# The mass of `d` on `[lo, hi]` and its log, from whichever tail keeps its
+# digits. An end at or past the support has none beyond it, and is not
+# evaluated: the derivative of a CDF there can be `NaN`.
+function _segment_mass(d, lo, hi)
+    below = _none_below(d, lo)
+    above = primal(hi) >= primal(maximum(d))
+    below && above && return one(_quad_eltype(d, lo))
+    above && return ccdf_ad_safe(d, lo)
+    F = cdf_ad_safe(d, hi)
+    below && return F
+    primal(F) > 0.5 || return F - cdf_ad_safe(d, lo)
+    return ccdf_ad_safe(d, lo) - ccdf_ad_safe(d, hi)
+end
+function _log_mass(d, lo, hi)
+    below = _none_below(d, lo)
+    above = primal(hi) >= primal(maximum(d))
+    below && above && return zero(_quad_eltype(d, lo))
+    above && return logccdf_ad_safe(d, lo)
+    l = logcdf_ad_safe(d, hi)
+    below && return l
+    primal(l) > -log(2) || return l + log1mexp(logcdf_ad_safe(d, lo) - l)
+    s = logccdf_ad_safe(d, lo)
+    return s + log1mexp(logccdf_ad_safe(d, hi) - s)
+end
+
+# f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. A mass at the noise
+# floor is found on the log scale instead. Some families' AD-safe log
+# probabilities are `-Inf` that deep in a tail (traded away for shape
+# differentiability), and a two-point average of the density is used there,
+# where nothing cancels.
+function _uniform_window_pdf(component, x::Real, window::Uniform)
     a, b = minimum(window), maximum(window)
     w = b - a
     hi, lo = x - a, x - b
-    F_hi = cdf_ad_safe(component, hi)
-    mass = F_hi > oftype(F_hi, 0.5) ?
-        ccdf_ad_safe(component, lo) - ccdf_ad_safe(component, hi) :
-        F_hi - cdf_ad_safe(component, lo)
+    mass = _segment_mass(component, lo, hi)
     if lo > minimum(component) && mass < sqrt(eps(typeof(mass)))
-        lg = F_hi > oftype(F_hi, 0.5) ?
-            logsubexp(
-                logccdf_ad_safe(component, lo), logccdf_ad_safe(component, hi)
-            ) :
-            logsubexp(
-                logcdf_ad_safe(component, hi), logcdf_ad_safe(component, lo)
-            )
+        lg = _log_mass(component, lo, hi)
         isfinite(lg) && return exp(lg) / w
         m = x - (a + b) / 2
         δ = w / (2 * sqrt(oftype(w, 3)))
@@ -1334,7 +1405,7 @@ function convolved_pdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_pdf(component, window, x)
+    return _uniform_window_pdf(component, x, window)
 end
 
 # Mirrored component order. `component` ranges over every
@@ -1354,7 +1425,7 @@ function convolved_pdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_pdf(component, window, x)
+    return _uniform_window_pdf(component, x, window)
 end
 
 # Vector-`x` forms, mirrored and tie-broken as the scalar methods
@@ -1365,7 +1436,7 @@ function convolved_pdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    return map(xi -> _uniform_window_pdf(component, window, xi), x)
+    return _at_each(_uniform_window_pdf, component, x, window)
 end
 
 function convolved_pdf(
@@ -1381,29 +1452,20 @@ function convolved_pdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    return map(xi -> _uniform_window_pdf(component, window, xi), x)
+    return _at_each(_uniform_window_pdf, component, x, window)
 end
 
-# Tail-stable log form: `logsubexp` on the same two branches the density
-# above uses, rather than `log` of the (possibly cancelled) linear-space
-# density. A component's `logccdf_ad_safe` can itself saturate to `-Inf`
-# deep in a right tail (its Gamma method trades tail precision for shape
-# differentiability), which would misreport a tiny-but-nonzero density
-# as exactly zero; recover that case from the already-guarded linear
-# density instead.
-function _uniform_window_logpdf(component, window::Uniform, x::Real)
+# Where the log mass is `-Inf` deep in a tail the density itself has the
+# fallback.
+function _uniform_window_logpdf(component, x::Real, window::Uniform)
     a, b = minimum(window), maximum(window)
     hi, lo = x - a, x - b
-    l_hi = logcdf_ad_safe(component, hi)
-    l_hi == -Inf && return oftype(float(l_hi), -Inf)
-    lg = l_hi > log(oftype(l_hi, 0.5)) ?
-        logsubexp(
-            logccdf_ad_safe(component, hi), logccdf_ad_safe(component, lo)
-        ) :
-        logsubexp(logcdf_ad_safe(component, lo), l_hi)
-    result = lg - log(b - a)
+    S = _quad_eltype(component, float(hi))
+    minimum(component) < hi && lo < maximum(component) ||
+        return convert(S, isnan(x) ? NaN : -Inf)
+    result = _log_mass(component, lo, hi) - log(b - a)
     isfinite(result) && return result
-    p = _uniform_window_pdf(component, window, x)
+    p = _uniform_window_pdf(component, x, window)
     return p <= 0 ? oftype(float(p), -Inf) : log(p)
 end
 
@@ -1413,7 +1475,7 @@ function convolved_logpdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_logpdf(component, window, x)
+    return _uniform_window_logpdf(component, x, window)
 end
 
 # Mirrored component order, with the same `(Uniform, Uniform)`
@@ -1431,7 +1493,7 @@ function convolved_logpdf(
         x::Real, ::AnalyticalSolver
     )
     component, window = components
-    return _uniform_window_logpdf(component, window, x)
+    return _uniform_window_logpdf(component, x, window)
 end
 
 # Vector-`x` forms, mirrored and tie-broken as the scalar methods
@@ -1442,7 +1504,7 @@ function convolved_logpdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    return map(xi -> _uniform_window_logpdf(component, window, xi), x)
+    return _at_each(_uniform_window_logpdf, component, x, window)
 end
 
 function convolved_logpdf(
@@ -1458,59 +1520,5 @@ function convolved_logpdf(
         x::AbstractVector{<:Real}, ::AnalyticalSolver
     )
     component, window = components
-    return map(xi -> _uniform_window_logpdf(component, window, xi), x)
-end
-
-# ---------------------------------------------------------------------------
-# A uniform window plus two delays
-# ---------------------------------------------------------------------------
-#
-# `U + X + Y` with `U` uniform and `X` a family with a closed window form is
-# `(X + U) + Y`: one integral over `Y` of the closed form, instead of a double
-# integral or a Fourier inversion. This is the sum a day-censored record needs
-# when the event between two delays was not recorded.
-
-const _ClosedWindowPair = Convolved{
-    <:Tuple{_WINDOW_FAMILIES, Uniform}, <:AnalyticalSolver,
-}
-_convolution_cdf(d::_ClosedWindowPair, x::Real) = cdf(d, x)
-_convolution_pdf(d::_ClosedWindowPair, x::Real) = pdf(d, x)
-
-# The closed form is not smooth where a window end meets the lower end of a
-# family whose density does not vanish smoothly there, so the integral over `Y`
-# is split at those points.
-_singular_points(d::_ClosedWindowPair) = _window_kinks(d.components...)
-_window_kinks(::Any, ::Uniform) = nothing
-function _window_kinks(x::Union{Gamma, Weibull, Exponential}, u::Uniform)
-    return (Float64(primal(minimum(u))), Float64(primal(maximum(u))))
-end
-
-# The components regrouped as `((X, U), Y)`, or `nothing` when they are not a
-# uniform and two delays.
-function _windowed_sum(components::Tuple, method::AnalyticalSolver)
-    return _group_window(_sum_leaves(components...), method)
-end
-
-# The leaves of a sum, reading through nested sums under the same solver type.
-_sum_leaves() = ()
-_sum_leaves(c, rest...) = (c, _sum_leaves(rest...)...)
-function _sum_leaves(c::Convolved{<:Tuple, <:AnalyticalSolver}, rest...)
-    return (_sum_leaves(c.components...)..., _sum_leaves(rest...)...)
-end
-
-_group_window(::Tuple, method) = nothing
-function _group_window((a, b, c)::Tuple{Any, Any, Any}, method)
-    a isa Uniform && return _group_window(a, b, c, method)
-    b isa Uniform && return _group_window(b, a, c, method)
-    c isa Uniform && return _group_window(c, a, b, method)
-    return nothing
-end
-# A `Gamma` goes in the closed form first, because its density can diverge at
-# zero, which quadrature nodes resolve poorly.
-function _group_window(u::Uniform, x, y, method)
-    _is_reflectable(typeof(x)) && _is_reflectable(typeof(y)) || return nothing
-    x isa Gamma || !(y isa Gamma) || return _group_window(u, y, x, method)
-    x isa _WINDOW_FAMILIES && return Convolved((Convolved((x, u)), y), method)
-    y isa _WINDOW_FAMILIES && return Convolved((Convolved((y, u)), x), method)
-    return nothing
+    return _at_each(_uniform_window_logpdf, component, x, window)
 end

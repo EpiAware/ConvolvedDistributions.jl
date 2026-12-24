@@ -64,13 +64,14 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
   or `p -> Binomial(10, p)`.
+  If it captures a fitted parameter, such as `σ` in `m -> Normal(m, σ)`, a
+  compiled ReverseDiff tape gives an error when it is replayed.
 - `law`: A continuous law of the parameter, with support inside the
   parameters `family` accepts. It need not subtype `Distribution`: it needs
   `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the
-  moments and `rand` for sampling. Under AD it also needs a
-  `EpiAwareADTools.primal_distribution` method that returns the same law on
-  primal parameters, so the quadrature window carries no gradient, and a
-  differentiable `pdf`.
+  moments and `rand` for sampling. Under AD it also needs a differentiable
+  `pdf` and an `EpiAwareADTools.map_params` method, which rebuilds the law
+  with a function applied to each parameter.
   A duck-typed law must be continuous; a discrete one gives a mass function
   that is zero everywhere.
 
@@ -171,17 +172,84 @@ end
 # a tangent through the median.
 _median_parameter(law) = _window_quantile(law, 0.5)
 
-# `E[g(family(p))]` over the parameter law, on the quantile panels of the law
-# between its 1e-12 and 1 - 1e-12 quantiles (its support where bounded).
-function _mix(g, d::Mixed)
-    lo, hi = _fourier_leaf_bounds(d.law)
-    integrand(p) = g(d.family(p)) * pdf_ad_safe(d.law, p)
-    return _panel_integrate(integrand, lo, hi, d.law)
+const _MixedPoisson = Mixed{Type{Poisson}}
+
+# `E[g(family(p))]` over the parameter law. For the mass or CDF at `x`, `g`
+# changes where the CDF at `x` does.
+_mix(g, d::Mixed) = _expectation(p -> g(d.family(p)), d.law, _NO_POINTS)
+_mix(g, d::Mixed, x) =
+    _expectation(p -> g(d.family(p)), d.law, _family_points(d, x))
+
+struct _FamilyCDF{F, X}
+    family::F
+    x::X
 end
+(f::_FamilyCDF)(p) = Float64(primal(cdf(f.family(p), f.x)))
+
+# The parameters at which the CDF of the family at `x` passes each mesh level,
+# in increasing order. For a `Poisson` they are the quantiles of a `Gamma`.
+@noinline function _family_points(d::_MixedPoisson, x)
+    k = floor(Float64(primal(x)))
+    k >= 0 || return _NO_POINTS
+    return _mesh_points(Gamma(k + 1, 1.0), Float64)
+end
+@noinline function _family_points(d::Mixed, x)
+    at = primal(x)
+    lo, hi = _fourier_leaf_bounds(d.law)
+    applicable(cdf, d.family(lo), at) || return _NO_POINTS
+    # At the largest count the CDF is one whatever the parameter, and its mass
+    # changes where the CDF one below does.
+    cdf(d.family(lo), at) == cdf(d.family(hi), at) && (at -= 1)
+    below = _FamilyCDF(d.family, at)
+    isinf(maximum(d.law)) && (hi = _past_family(below, lo, hi))
+    return _family_levels(below, lo, hi)
+end
+
+# A count in the far tail comes from parameters past the quantiles of the law.
+function _past_family(below, lo, hi)
+    for _ in 1:_FAMILY_STEPS
+        abs(below(lo) - below(hi)) > 1 - _CONVOLVED_TAIL && break
+        hi += hi - lo
+    end
+    return hi
+end
+
+function _family_levels(below, lo, hi)
+    least, most = minmax(below(lo), below(hi))
+    falls = below(lo) == most
+    # A law that spans many orders of magnitude is searched on the log scale.
+    to, from = lo >= 0 && hi > 100 * lo ?
+        (p -> log(max(p, floatmin())), exp) : (identity, identity)
+    # A point right by an end away from zero would send a panel in there, where
+    # the distance from the end has few digits.
+    apart = _FAMILY_APART * (hi - lo)
+    low, high = to === identity ? lo + apart : lo, hi - apart
+    points = map(_MESH_LEVELS) do level
+        least < level < most || return NaN
+        a, b = to(lo), to(hi)
+        close = _FAMILY_CLOSE * min(level, 1 - level)
+        for _ in 1:_FAMILY_STEPS
+            m = (a + b) / 2
+            p = below(from(m))
+            abs(p - level) <= close && break
+            (p > level) == falls ? (a = m) : (b = m)
+        end
+        point = from((a + b) / 2)
+        return low < point < high ? point : NaN
+    end
+    return falls ? reverse(points) : points
+end
+
+# A point only has to place a panel, so its probability may be off by this much
+# of the level. The steps have to reach a family far narrower than the law.
+const _FAMILY_CLOSE = 0.1
+const _FAMILY_STEPS = 60
+const _FAMILY_APART = 1.0e-5
 
 _representative(d::Mixed) = d.family(_median_parameter(d.law))
 
 Distributions.params(d::Mixed) = (d.law,)
+EpiAwareADTools.safe_partype(d::Mixed) = safe_partype(d.law)
 Base.minimum(d::Mixed) = minimum(_representative(d))
 Base.maximum(d::Mixed) = maximum(_representative(d))
 Distributions.insupport(d::Mixed, x::Real) = insupport(_representative(d), x)
@@ -193,27 +261,68 @@ function Distributions.var(d::Mixed)
     second_moment = _mix(m -> var(m) + mean(m)^2, d)
     return second_moment - mean(d)^2
 end
-const _MixedPoisson = Mixed{Type{Poisson}}
 Distributions.mean(d::_MixedPoisson) = mean(d.law)
 Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
 
-function Distributions.pdf(d::Mixed, x::Real)
+Distributions.pdf(d::Mixed, x::Real) = _replayed(_mix_pdf, d, x)
+function _mix_pdf(d, x)
     insupport(d, x) || return zero(float(safe_partype(d.law)))
-    return max(_mix(m -> pdf(m, x), d), zero(float(safe_partype(d.law))))
+    return max(_mix(m -> pdf(m, x), d, x), zero(float(safe_partype(d.law))))
 end
-function Distributions.logpdf(d::Mixed, x::Real)
+Distributions.logpdf(d::Mixed, x::Real) = _replayed(_mix_logpdf, d, x)
+function _mix_logpdf(d, x)
     insupport(d, x) || return float(safe_partype(d.law))(-Inf)
-    return log(pdf(d, x))
+    return log(_mix_pdf(d, x))
 end
-function Distributions.cdf(d::Mixed, x::Real)
+# A `Poisson` with a `Gamma` rate is a `NegativeBinomial`.
+const _GammaPoisson = Mixed{Type{Poisson}, <:Gamma}
+function _count_law(d::_GammaPoisson)
+    r, θ = params(d.law)
+    return NegativeBinomial(r, inv(1 + θ); check_args = false)
+end
+convolve_power(d::_GammaPoisson, k::Integer) =
+    convolve_power(_count_law(d), k)
+Distributions.pdf(d::_GammaPoisson, x::Real) = exp(logpdf(d, x))
+Distributions.logpdf(d::_GammaPoisson, x::Real) =
+    logpdf_ad_safe(_count_law(d), x)
+Distributions.cdf(d::Mixed, x::Real) = _replayed(_mix_cdf, d, x)
+function _mix_cdf(d, x)
     one_ = one(float(safe_partype(d.law)))
-    return clamp(_mix(m -> cdf(m, x), d), zero(one_), one_)
+    return clamp(_mix(m -> cdf(m, x), d, x), zero(one_), one_)
+end
+
+@doc raw"
+The quantile of a mixed law, found by a search on its `cdf`.
+
+It is an integer where the laws of the family are counts.
+
+See also: [`Mixed`](@ref), [`cdf_bracket_quantile`](@ref)
+"
+Distributions.quantile(d::Mixed, p::Real) = _replayed(_mixed_quantile, d, p)
+function _mixed_quantile(d, p)
+    _validate_quantile_p(p)
+    p == 0 && return minimum(d)
+    p == 1 && return maximum(d)
+    return _numeric_quantile(d, p)
+end
+
+# The family is a function, whose own parameters cannot be reached.
+function EpiAwareADTools.map_params(
+        g::G, d::Mixed{F, D, S}
+    ) where {G, F, D, S}
+    law = map_params(g, d.law)
+    return Mixed{F, typeof(law), S}(d.family, law)
+end
+function EpiAwareADTools.primal_distribution(d::Mixed{F, D, S}) where {F, D, S}
+    law = primal_distribution(d.law)
+    return Mixed{F, typeof(law), S}(d.family, law)
 end
 
 # `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
 # the rate law at `s - 1`.
-pgf(d::Mixed, s::Real) = _mix(m -> pgf(m, s), d)
-pgf(d::_MixedPoisson, s::Real) = _mgf(d.law, s - 1)
+pgf(d::Mixed, s::Real) = _replayed(_mixed_pgf, d, s)
+_mixed_pgf(d, s) = _mix(m -> pgf(m, s), d)
+_mixed_pgf(d::_MixedPoisson, s) = _mgf(d.law, s - 1)
 
 function Base.rand(rng::AbstractRNG, d::Mixed)
     return rand(rng, d.family(rand(rng, d.law)))
