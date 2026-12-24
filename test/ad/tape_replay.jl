@@ -144,6 +144,12 @@ end
         scale::Int
     end
     (f::Spread)(m) = Normal(m, f.scale * f.half + sum(f.widths))
+    # No field can hold a number that is differentiated.
+    struct Fixed
+        width::Float64
+        unit::Symbol
+    end
+    (f::Fixed)(m) = Normal(m, f.width)
 
     extinct(d) = extinction_probability(d; generations = 20)
     count = NegativeBinomial(0.5, 0.1)
@@ -161,6 +167,11 @@ end
             convolved(
                 mixed(Spread(x[3], (x[1], 0.2), 2), Gamma(x[1], x[2])),
                 Exponential(1.0)
+            ), 3.4
+        ),
+        x -> cdf(
+            convolved(
+                mixed(Fixed(1.5, :day), Gamma(x[1], x[2])), Exponential(x[3])
             ), 3.4
         ),
     )

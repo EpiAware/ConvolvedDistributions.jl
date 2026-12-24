@@ -313,14 +313,16 @@ function _rebuild(f::F, g::G, d::Mixed{<:Any, <:Any, S}) where {F, G, S}
 end
 
 # The parameters a function captures cannot be reached. Those a callable struct
-# holds, as numbers or in laws, are in its fields.
+# holds, as numbers or in laws, are in its fields, unless its type fixes theirs.
 _rebuild_family(f, g, family::Union{Function, Type}) = family
 function _rebuild_family(f::F, g::G, family::T) where {F, G, T}
-    fieldcount(T) == 0 && return family
+    T.name.wrapper === T && all(isconcretetype, fieldtypes(T)) && return family
     fields = ntuple(i -> getfield(family, i), Val(fieldcount(T)))
     return T.name.wrapper(map(x -> _rebuild_field(f, g, x), fields)...)
 end
-_rebuild_field(f, g, x::Union{Function, Type, Integer, Nothing}) = x
+_rebuild_field(
+    f, g, x::Union{Function, Type, Integer, Nothing, Symbol, AbstractString}
+) = x
 _rebuild_field(f, g::G, x::Real) where {G} = g(x)
 _rebuild_field(f, g::G, x::Union{Tuple, AbstractArray}) where {G} =
     map(v -> _rebuild_field(f, g, v), x)
