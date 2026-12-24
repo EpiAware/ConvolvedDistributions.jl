@@ -51,7 +51,7 @@
 end
 
 @testitem "moments, quantiles and small survivals of chain sizes" begin
-    using ConvolvedDistributions: chain_size, occurrence_probability
+    using ConvolvedDistributions: chain_size, occurrence_probability, pgf
     using Distributions
 
     for law in (Poisson(0.7), NegativeBinomial(0.5, 0.5)), seeds in (1, 4)
@@ -81,6 +81,10 @@ end
         @test mean(d) == var(d) == Inf
         @test quantile(d, 1.0) == Inf
     end
+    # The mean of a law with a long tail is not reached in a sensible time.
+    spread = mixed(Poisson, LogNormal(0.7, 1.5))
+    q = occurrence_probability(chain_size(spread))
+    @test q ≈ pgf(spread, q) rtol = 1.0e-12
     @test iszero(occurrence_probability(chain_size(Bernoulli(1.0))))
     @test occurrence_probability(chain_size(Poisson(1.0))) == 1
     d = chain_size(Poisson(1.5))
