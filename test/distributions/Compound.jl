@@ -46,7 +46,7 @@ end
     # The summand must have non-negative support.
     err2 = @test_throws ArgumentError compound(Poisson(3.0), Normal(0.0, 1.0))
     @test occursin("Normal", err2.value.msg)
-    @test occursin("future work", err2.value.msg)
+    @test occursin("below zero", err2.value.msg)
     @test_throws ArgumentError compound(Poisson(3.0), DiscreteUniform(-2, 2))
 
     # A continuous summand needs a registered `convolve_power` closed form.
