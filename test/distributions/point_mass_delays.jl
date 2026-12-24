@@ -198,3 +198,31 @@ end
         @test ForwardDiff.gradient(s, v) ≈ fd rtol = 1.0e-6 atol = 1.0e-8
     end
 end
+
+@testitem "a delay with no spread is refused where a density is needed" begin
+    using Distributions
+
+    delay, window = Gamma(2.0, 1.0), Uniform(0.0, 1.0)
+    for (none, value) in (
+            (LogNormal(0.8, 0.0), exp(0.8)), (Normal(2.0, 0.0), 2.0),
+        )
+        fixed = DiscreteNonParametric([value], [1.0])
+        for law in (
+                part -> convolved(part, delay),
+                part -> convolved(delay, part, window),
+                part -> convolved(part, window),
+                part -> difference(delay, part),
+                part -> ratio(delay, part),
+            )
+            @test_throws "use `DiscreteNonParametric([" law(none)
+            @test cdf(law(fixed), 2.6) ≈
+                cdf(law(typeof(none)(none.μ, 1.0e-8)), 2.6) atol = 1.0e-7
+        end
+        @test_throws "σ = 0" convolved(truncated(none; upper = 9.0), delay)
+        @test_throws "use `family(" mixed(Poisson, none)
+    end
+    @test_throws "σ = 0" product(LogNormal(0.8, 0.0), delay)
+    # A sum of `Normal`s needs no density.
+    @test cdf(convolved(Normal(2.0, 0.0), Normal(1.0, 1.0)), 3.4) ≈
+        cdf(Normal(3.0, 1.0), 3.4)
+end
