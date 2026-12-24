@@ -237,7 +237,8 @@ end
     m = Float64(mean(dp))
     q == 1 && return m
     k, seen, slope = 0, 0.0, 0.0
-    while !_is_tail_done(dp, m, k, m - seen, m)
+    # The terms past `k` add at most `m q^k`.
+    while m * q^k > eps(slope) && !_is_tail_done(dp, m, k, m - seen, m)
         k += 1
         part = k * Float64(pdf(dp, k))
         seen += part
