@@ -11,7 +11,7 @@ _on_numbers(f::F, args::A, x) where {F, A} =
     _forward_rule(_OnNumbers{F, A}(), x, _taken_apart(args)...)
 
 # With more numbers a reverse pass is quicker.
-const _MOST_NUMBERS = 14
+const _MOST_NUMBERS = 12
 
 # How many numbers a type holds, or -1 if it holds anything else or `map_params`
 # may not visit them in the order of the fields.
