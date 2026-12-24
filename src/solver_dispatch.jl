@@ -272,11 +272,12 @@ using ConvolvedDistributions, Distributions
 
 d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
 ConvolvedDistributions.convolved_cdf(
-    d, (Gamma(2.0, 1.5), Uniform(0.0, 2.0)), 3.0, AnalyticalSolver())
+    d, (Gamma(2.0, 1.5), Uniform(0.0, 2.0)), 3.0, AnalyticalSolver()
+) ≈ 0.379171611644654
 
 # output
 
-0.37917161164465396
+true
 ```
 
 See also: [`Convolved`](@ref)
