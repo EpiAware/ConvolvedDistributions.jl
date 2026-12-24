@@ -151,6 +151,18 @@ The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDist
 A `quantile` with no closed form is found by a search, and its gradient comes from the `cdf` and density at the answer.
 The quantile of a sum of counts is an integer, so its gradient is zero.
 
+## [Can I shorten precompilation with Enzyme or Mooncake?](@id faq-precompile)
+
+Yes.
+With Enzyme or Mooncake installed, precompilation compiles a gradient so that the first one in each session is quicker.
+Continuous integration, which installs the package afresh and may take few gradients, can do without.
+Put this in a `LocalPreferences.toml` file beside the `Project.toml` of your environment:
+
+```toml
+[ConvolvedDistributions]
+precompile_workload = false
+```
+
 ## How does this relate to CensoredDistributions.jl and ComposedDistributions.jl?
 
 ConvolvedDistributions.jl is the raw-distribution convolution layer of the EpiAware distribution-operations stack, ported from the corresponding machinery in [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl).

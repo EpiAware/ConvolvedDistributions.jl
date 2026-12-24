@@ -67,6 +67,7 @@ using Distributions: Distributions, UnivariateDistribution,
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf
 
+using PrecompileTools: PrecompileTools
 using ForwardDiff: ForwardDiff, Dual, Partials, partials
 using IrrationalConstants: invsqrt2, logtwo
 using LogExpFunctions: log1mexp
@@ -184,6 +185,7 @@ include("mixed.jl")
 
 # Quantiles by inverting a `cdf`.
 include("quantile.jl")
+include("on_numbers.jl")
 include("tape.jl")
 include("chain_size.jl")
 

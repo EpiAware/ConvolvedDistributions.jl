@@ -10,7 +10,8 @@ using ConvolvedDistributions: _window_quantile, _search_range,
     _quantile_search, _mesh_points, _end_powers,
     _pair_points, _part_points, _pair_mesh,
     _kinks, _fixed, _expectation_points, _decay_points, _family_points,
-    _primal_ratio, _primal_tail
+    _primal_ratio, _primal_tail, ConvolvedDistributions,
+    PrecompileTools, _first_gradient
 using Mooncake: Mooncake
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint: an
@@ -169,5 +170,12 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any}
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_fixed), Any, Any}
 
 include("mooncake_forward_rule.jl")
+
+if PrecompileTools.workload_enabled(ConvolvedDistributions)
+    PrecompileTools.@compile_workload let x = [2.0, 3.0, 0.5]
+        cache = Mooncake.prepare_gradient_cache(_first_gradient, x)
+        Mooncake.value_and_gradient!!(cache, _first_gradient, x)
+    end
+end
 
 end
