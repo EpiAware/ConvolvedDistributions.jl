@@ -80,6 +80,19 @@ struct _Thinned{D}
 end
 (f::_Thinned)(p) = compound(f.count, Bernoulli(p))
 
+# An event that happens by `last`, or with the chance `1 - happens` never does.
+struct _Ending{T <: Real} <: ContinuousUnivariateDistribution
+    last::T
+    happens::T
+end
+Distributions.params(d::_Ending) = (d.last, d.happens)
+Distributions.minimum(::_Ending) = 0.0
+Distributions.maximum(d::_Ending) = d.last
+Distributions.cdf(d::_Ending, x::Real) =
+    d.happens * clamp(x / d.last, zero(d.last), one(d.last))^2
+Distributions.ccdf(d::_Ending, x::Real) = 1 - cdf(d, x)
+ConvolvedDistributions.occurrence_probability(d::_Ending) = d.happens
+
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
 struct _GatedExponential{T <: Real} <: ContinuousUnivariateDistribution
@@ -324,6 +337,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [2.0, 1.0, 3.0, 0.7], [0.8, 1.5, 2.6]
     )
+    # Intervals to before and past the fitted end of a law that may not happen.
+    _push!(
+        "Masses and log masses up to the fitted end of a law",
+        (θ, xs) -> sum(xs) do x
+            law = _Ending(θ[1], θ[2])
+            return mass(law, x, 2.0) + logmass(law, x, 2.0) +
+                mass(law, x, 4.0) + logmass(law, x, 4.0)
+        end,
+        [3.0, 0.7], [-1.0, 0.5, 1.5]
+    )
     # The times of the gate move the pieces the integral is taken over.
     _push!(
         "Convolved gated delay+Gamma pdf and cdf",
@@ -421,6 +444,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(abs2, cdf(convolved(Gamma(θ[1], θ[2]), window), xs))
         end,
         [2.0, 1.3, 0.0, 1.0], [0.4, 1.0, 2.0, 3.0, 5.0]
+    )
+    _push!(
+        "Convolved Gamma+Uniform logccdf at a shape below one",
+        summed(logccdf, θ -> convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 1.0))),
+        [0.7, 3.0], [1.5, 4.6, 40.0]
     )
     _push!(
         "Convolved Gamma+Uniform batched cdf at a view and a range",

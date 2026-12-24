@@ -45,6 +45,10 @@ SUITE["Convolved"]["uniform window"]["cdf scalar"] =
     @benchmarkable cdf($CONVOLVED_WINDOW, 1.5)
 SUITE["Convolved"]["uniform window"]["logcdf in the upper tail"] =
     @benchmarkable logcdf($CONVOLVED_WINDOW, 12.0)
+SUITE["Convolved"]["uniform window"]["cdf, delay of shape below one"] =
+    @benchmarkable cdf(
+    $(convolved(Gamma(0.7, 3.0), Uniform(0.0, 1.0))), 8.0
+)
 SUITE["Convolved"]["uniform window"]["logpdf scalar"] =
     @benchmarkable logpdf($CONVOLVED_WINDOW, 1.5)
 SUITE["Convolved"]["uniform window"]["cdf of 30 days"] =

@@ -72,6 +72,7 @@ end
 @testitem "A compiled tape of an interval's mass replays anywhere" tags = [
     :ad, :reversediff_compiled,
 ] begin
+    using ADFixtures: _Ending
     using ConvolvedDistributions, Distributions
     using ConvolvedDistributions: mass, logmass
     import ForwardDiff, ReverseDiff
@@ -87,6 +88,12 @@ end
         (
             x -> logmass(seen(x), x[3], x[4]), [2.0, 1.0, -1.0, 0.5],
             [2.0, 0.7, 2.0, 5.0],
+        ),
+        # The end of the law passes the end of the interval.
+        (
+            x -> mass(_Ending(x[1], x[2]), 0.5, 2.0) +
+                logmass(_Ending(x[1], x[2]), 0.5, 2.0),
+            [3.0, 0.7], [1.2, 0.4],
         ),
     )
     for (f, a, b) in cases, (recorded, replayed) in ((a, b), (b, a))
