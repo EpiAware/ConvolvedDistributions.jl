@@ -445,6 +445,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         summed(logcdf, θ -> convolved(Normal(θ[1], θ[2]), Uniform(0.0, 2.0))),
         [1.0, 0.5], cdf_obs
     )
+    # Far above a law of mean zero, and further than its survival can be held.
+    _push!(
+        "Convolved Normal+Uniform logccdf in its far tail",
+        summed(logccdf, θ -> convolved(Normal(θ[1], θ[2]), Uniform(0.0, 1.0))),
+        [0.0, 1.0], [2.0, 15.0, 45.0]
+    )
     _push!(
         "Convolved Exponential+Uniform closed-form logcdf",
         summed(logcdf, θ -> convolved(Exponential(θ[1]), Uniform(0.0, 2.0))),

@@ -192,16 +192,17 @@ end
 # magnitude more than `h`, and their difference is lost to rounding. The lower
 # ones are at most `h`, but lose the far tail of a light-tailed law. Each
 # difference is weighted by the square of the other's terms, so the error is
-# that of the smaller. A mean that overflows is held at a finite size.
+# that of the smaller. The terms include the probabilities, which set the
+# rounding of a derivative: a law of mean zero has far smaller partial means. A
+# mean that overflows is held at a finite size.
 function _expectation_between(
         component, pe::F, upe::G, l, h, F_l, F_h
     ) where {F, G}
     M_l = pe(l)
     M_h = pe(h)
     N_l, N_h = _held_finite(upe(l)), _held_finite(upe(h))
-    lower, upper = M_h^2, N_l^2
-    # Both squares can underflow, far above a law whose mean is zero.
-    weight = upper / (lower + upper + floatmin(typeof(primal(upper))))
+    lower, upper = M_h^2 + (h * F_h)^2, N_l^2 + (l * (1 - F_l))^2
+    weight = upper / (lower + upper)
     return weight * (M_h - M_l) + (1 - weight) * (N_l - N_h)
 end
 # The incomplete beta behind the lower one loses more than that by a shape of 1.
@@ -611,7 +612,7 @@ function _invgamma_uniform_ccdf(comp::InverseGamma, window::Uniform, x::Real)
     S_l = cdf_ad_safe(inv_g, inv(l))
     between = _expectation_between(
         comp, t -> m * ccdf_ad_safe(inv_gm1, inv(t)),
-        t -> m * cdf_ad_safe(inv_gm1, inv(t)), l, h, nothing, nothing
+        t -> m * cdf_ad_safe(inv_gm1, inv(t)), l, h, one(S_l) - S_l, F_h
     )
     val = (h * S_h - l * S_l + between) / w
     return convert(T, clamp(val, zero(val), one(val)))::T

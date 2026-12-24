@@ -184,9 +184,8 @@ end
 # The log of the integral of `exp(g)` from `near` to `near + across`, over `w`.
 # Only the part near the larger end counts, where `g` falls at the rate `fall`.
 function _log_mean_exp(g::G, fall, near, across, w) where {G}
-    counts = 14 / fall
-    reach = abs(primal(across)) > counts ? oftype(across, copysign(counts, primal(across))) :
-        across
+    counts = copysign(14 / fall, primal(across))
+    reach = abs(primal(across)) > abs(counts) ? oftype(across, counts) : across
     top = g(near)
     mean_ = gl_integrate(zero(fall), one(fall), _PANEL_GL) do u
         exp(g(near + reach * u) - top)
