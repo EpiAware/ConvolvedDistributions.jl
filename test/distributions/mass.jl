@@ -86,6 +86,10 @@ end
         d = convolved(make(p), window)
         @test isnan(mass(d, NaN, 2.0)) && isnan(logmass(d, 2.0, NaN))
         @test mass(d, 3.0, 3.0) == mass(d, -3.0, -1.0) == 0.0
+        for x in (-Inf, 3.0, Inf)
+            @test mass(d, x, x) == 0.0
+            @test logmass(d, x, x) == -Inf
+        end
         for (from, to) in ((-1.0, 0.8), (1.0, 2.0), (2.0, 9.0), (3.0, Inf))
             F(p) = logmass(convolved(make(p), window), from, to)
             @test mass(d, from, to) ≈ cdf(d, to) - cdf(d, from) atol = 1.0e-12

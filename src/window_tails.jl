@@ -143,21 +143,9 @@ end
 _setup(::Type{Weibull}, k, λ) =
     (λ * gamma(1 + inv(k)), loggamma(1 + inv(k)))
 _slope(::Type{Weibull}, t, (k, λ)) = primal(k / t * (1 + (t / λ)^k))
-@inline _tails(::Type{Weibull}, sides, t, (k, λ), (mean, log_g)) =
-    _exponential_tails(sides, t, k * log(t / λ), inv(k), mean, log_g)
-_logtail(::Type{Weibull}, upper, t, (k, λ)) =
-    _log_exponential(upper, k * log(t / λ))
-
-_setup(::Type{Exponential}, θ) = (θ, zero(θ))
-_slope(::Type{Exponential}, t, (θ,)) = primal(1 / t + 1 / θ)
-@inline _tails(::Type{Exponential}, sides, t, (θ,), (mean, log_g)) =
-    _exponential_tails(sides, t, log(t / θ), one(θ), mean, log_g)
-_logtail(::Type{Exponential}, upper, t, (θ,)) =
-    _log_exponential(upper, log(t / θ))
-
-# The tails at `x = e^v`, which is kept finite and above zero.
-@inline function _exponential_tails(sides, t, v, a, mean, log_g)
-    x = exp(clamp(v, -700, 300))
+_power(t, k, λ) = exp(clamp(k * log(t / λ), -700, 300))
+@inline function _tails(::Type{Weibull}, sides, t, (k, λ), (mean, log_g))
+    x, a = _power(t, k, λ), inv(k)
     small = (primal(x) > logtwo, primal(x) > primal(a))
     S = exp(-x)
     _, _, above_a = _gamma_tails(small[2], x, a, log_g)
@@ -165,10 +153,25 @@ _logtail(::Type{Exponential}, upper, t, (θ,)) =
     sides === nothing && return small, small[1] ? S : -expm1(-x), M
     return sides, sides[1] ? S : -expm1(-x), sides[2] == small[2] ? M : mean - M
 end
-function _log_exponential(upper, v)
-    x = exp(clamp(v, -700, 300))
-    return upper ? -x : v + log(_exp_rel_expm1(-x))
+function _logtail(::Type{Weibull}, upper, t, (k, λ))
+    x = _power(t, k, λ)
+    return upper ? -x : k * log(t / λ) + log(_exp_rel_expm1(-x))
 end
+
+_setup(::Type{Exponential}, θ) = (θ,)
+_slope(::Type{Exponential}, t, (θ,)) = primal(1 / t + 1 / θ)
+@inline function _tails(::Type{Exponential}, sides, t, (θ,), _)
+    y = t / θ
+    upper = sides === nothing ? primal(y) > logtwo : first(sides)
+    S = exp(-y)
+    upper && return (true, true), S, (t + θ) * S
+    F = -expm1(-y)
+    # The first form cancels near zero.
+    M = primal(y) > 1.0e-4 ? F - y * S : y^2 * (0.5 - y / 3 + y^2 / 8)
+    return (false, false), F, θ * M
+end
+_logtail(::Type{Exponential}, upper, t, (θ,)) =
+    upper ? -t / θ : log(-expm1(-t / θ))
 
 # Its inverse is a gamma of shape `α`, and its partial mean is the mean times a
 # tail of one of shape `α - 1`.
@@ -386,7 +389,7 @@ function (::_WindowMass{Q, L})(
     zero_ = zero(float(+(from, to, a, b, p...)))
     T, w = typeof(zero_), b - a
     l, h = float(from - a), float(to - a)
-    isnan(primal(h - l)) && return T(NaN)
+    (isnan(primal(l)) || isnan(primal(h))) && return T(NaN)
     lo = first(_ends(L, p...))
     primal(h) > lo && primal(h) > primal(l) ||
         return T(Q === :logmass ? -Inf : 0)
