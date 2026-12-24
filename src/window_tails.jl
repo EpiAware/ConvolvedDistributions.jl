@@ -39,8 +39,10 @@ function _logtail(::Type{LogNormal}, upper, t, (μ, σ))
     return logerfc((upper ? invsqrt2 : -invsqrt2) * z) - logtwo
 end
 
-# The partial mean is the mean times a tail of a gamma of shape `k + 1`. One
-# incomplete gamma gives both, as `P(k, y) = P(k + 1, y) + y^k e^-y / Γ(k + 1)`.
+# The partial mean is the mean times a tail of a gamma of shape `k + 1`, and
+# `P(k, y) = P(k + 1, y) + y^k e^-y / Γ(k + 1)`. Away from the mean both are
+# that last term times a short continued fraction, which has every derivative
+# and costs less than an incomplete gamma.
 _setup(::Type{Gamma}, k, θ) = (k * θ, loggamma(k + 1))
 _slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
 @inline function _tails(::Type{Gamma}, sides, t, (k, θ), (mean, log_g))
@@ -48,33 +50,42 @@ _slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
     upper = sides === nothing ? primal(y) > primal(k) : first(sides)
     term = exp(k * log(y) - y - log_g)
     if upper
-        S = _gamma_tail(true, promote(y, k, term * k / y)...)
+        S = primal(y) > max(1.5 * primal(k), 2) ? term * _upper_ratio(y, k) :
+            _gamma_tail(true, promote(y, k, term * k / y)...)
         return (true, true), S, mean * (S + term)
     end
-    # Taking the term off loses digits near zero.
-    if primal(y) > 0.1 * primal(k + 1)
-        F = _gamma_tail(false, promote(y, k, term * k / y)...)
-        return (false, false), F, mean * (F - term)
-    end
-    G = _gamma_tail(false, promote(y, k + 1, term)...)
+    G = primal(y) < 0.6 * primal(k + 1) ? term * _lower_ratio(y, k) :
+        _gamma_tail(false, promote(y, k, term * k / y)...) - term
     return (false, false), G + term, mean * G
 end
-# A few terms of the continued fraction of each tail, enough far from the mean.
 function _logtail(::Type{Gamma}, upper, t, (k, θ))
     y = t / θ
     log_term = k * log(y) - y - loggamma(k + 1)
-    if upper
-        f = y - k + 9
-        for i in 4:-1:1
-            f = y - k + 2i - 1 + i * (k - i) / f
-        end
-        return log_term + log(k / f)
+    return log_term +
+        (upper ? log(_upper_ratio(y, k)) : log1p(_lower_ratio(y, k)))
+end
+
+# `Q(k, y)` and `P(k + 1, y)` over `y^k e^-y / Γ(k + 1)`, to 1e-8 where they
+# are used above, as a window multiplies an error between its ends. Each
+# fraction is a recurrence, in units of `y` or `k + 1` that keep it in range.
+function _upper_ratio(y, k)
+    u = inv(y)
+    c = 1 - k * u
+    p, q = c + 33 * u, one(c)
+    for i in 16:-1:1
+        p, q = (c + (2i - 1) * u) * p + i * (k - i) * u^2 * q, p
     end
-    f = k + 9
-    for i in 4:-1:1
-        f = k + 2i - 1 + i * y / (k + 2i - (k + i) * y / f)
+    return k * u * q / p
+end
+function _lower_ratio(y, k)
+    u = inv(k + 1)
+    x, c = y * u, k * u
+    p, q = c + 13 * u, one(c)
+    for i in 6:-1:1
+        g = (c + 2i * u) * p - (c + i * u) * x * q
+        p, q = (c + (2i - 1) * u) * g + i * u * x * p, g
     end
-    return log_term - log1p(-y / f)
+    return x * q / (p - x * q)
 end
 
 # A tail of a gamma of shape `k`, with its density if that is known.
