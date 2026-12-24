@@ -2,23 +2,18 @@
 
     ConvolvedDistributions
 
-Raw-distribution convolution and the shared numeric quadrature machinery for
-the EpiAware distribution-operations stack. Provides [`Convolved`](@ref) (the
-sum of independent components), [`Difference`](@ref) (the `X - Y` dual),
-[`Product`](@ref) (the `X * Y` Mellin convolution for non-negative
-components), [`Ratio`](@ref) (the `X / Y` quotient), [`Compound`](@ref)
-(the random-length sum `X_1 + ... + X_N`), the pluggable Gauss-Legendre
-`integrate`/`gl_integrate` layer, the solver-method types
-`AnalyticalSolver`/`NumericSolver` selecting the analytic-vs-numeric
-backend, and, for discrete distributions, the probability generating
-function primitive `pgf`. Operates on any
-`Distributions.UnivariateDistribution`; no censoring. A combination whose
-components are all integer-lattice discrete distributions is itself
-discrete and evaluates exactly (an integer-lattice fold replaces
-quadrature; see [`is_exact`](@ref)), and a finite-support
-`DiscreteNonParametric` component (a discretised delay on any grid)
-combines exactly in closed form with another such component or with a
-continuous one.
+The distribution of a sum, difference, product or ratio of independent
+quantities, such as the total of an incubation period and a reporting delay.
+
+- [`convolved`](@ref): the sum of two or more independent quantities.
+- [`difference`](@ref): `X - Y`, such as the gap between two events.
+- [`product`](@ref) and [`ratio`](@ref): `X * Y` and `X / Y`.
+- [`compound`](@ref): the sum of a random number of values.
+- [`mixed`](@ref): a distribution with a random parameter.
+
+Each takes any univariate distribution from Distributions.jl and returns one.
+An exact formula is used where one exists, a sum over whole numbers for counts,
+and numerical integration otherwise; see [`is_exact`](@ref).
 
 # Examples
 ```jldoctest
@@ -118,6 +113,30 @@ routes the integration window through `IntegralProblem`/`solve`.
 - [`NumericSolver`](@ref): force the quadrature path.
 - [`GaussLegendre`](@ref): the default fallback quadrature solver.
 
+## `ChainSize`
+
+The distribution of the total number of cases in chains of transmission, made by
+[`chain_size`](@ref).
+
+# Arguments
+- `law`: the distribution of the number of cases that each case causes.
+- `seeds`: the number of starting cases.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+sizes = ConvolvedDistributions.chain_size(Bernoulli(0.5))
+# Each case passes the infection on to one other with probability a half.
+round(pdf(sizes, 3); digits = 3)
+
+# output
+
+0.125
+```
+
+See also: [`chain_size`](@ref)
+
 ## `Compound`
 
 
@@ -137,7 +156,7 @@ cases is formed from independently sized pieces.
 `N` must be an integer-lattice discrete distribution with
 `minimum(count) >= 0`, and the summand must have non-negative support:
 the constructor throws an `ArgumentError` naming the offending family
-otherwise (negative summands are future work). A continuous summand
+otherwise. A continuous summand
 must also belong to a family closed under convolution, one with a
 registered [`convolve_power`](@ref) closed form (`Gamma` and
 `Exponential` among the built-ins; `Normal` is already excluded by the
@@ -171,26 +190,27 @@ and every route in this member evaluates that mixture exactly. There is
 no quadrature route: a summand that would need one is rejected at
 construction.
 
-For a `Discrete`-typed compound the pmf comes from a recursion on the
-lattice. When the count is in the `(a, b, 0)` class (`Poisson`,
-`Binomial`, `NegativeBinomial`, `Geometric`) the Panjer recursion
+For a `Discrete`-typed compound the masses ``g_0, \dots, g_z`` come from one
+``O(z^2)`` pass over the lattice, which a batch of points shares. For a
+`Poisson`, `NegativeBinomial` or `Geometric` count it is the Panjer recursion
 
 ```math
 g_0 = \mathrm{pgf}_N(f_0) ,
 \qquad
 g_z = \frac{1}{1 - a f_0} \sum_{j = 1}^{z} \left(a + \frac{b j}{z}\right)
-      f_j\, g_{z - j}
+      f_j\, g_{z - j} ,
 ```
 
-gives ``g_0, \dots, g_z`` in one ``O(z^2)`` pass, exact for any summand
-supported in ``\{0, 1, 2, \dots\}``. Any other count (a
+exact for any summand supported in ``\{0, 1, 2, \dots\}``. A `Binomial`
+count of `n` trials raises the law of one trial to the power `n` by repeated
+squaring, in ``O(z^2 \log n)``. Any other count (a
 `DiscreteNonParametric` on integers, a nested `Compound`) sums the
 mixture directly over `n`, with the `n`-fold pmfs built by iterated
 discrete convolution; that sum is finite and exact when
 `minimum(summand) >= 1` (only ``n \le z`` contribute), and is
 otherwise truncated at the count's ``1 - 10^{-8}`` quantile, the same
 tail clamp the quadrature windows apply and [`is_exact`](@ref) already
-tolerates. Both routes return zero mass beyond the lattice point past
+tolerates. Every route returns zero mass beyond the lattice point past
 which the CDF is one to within that clamp, so an evaluation far out in
 the tail stays cheap.
 
@@ -282,7 +302,7 @@ every component is an integer-lattice discrete distribution (discrete
 with `eltype <: Integer`), `Convolved` is itself `Discrete` and its
 density/CDF are computed by an exact fold over the integer lattice
 instead of quadrature (see [`is_exact`](@ref)). Otherwise it is
-`Continuous`, as before. The lattice fold costs `O(window)` lattice
+`Continuous`. The lattice fold costs `O(window)` lattice
 points per evaluation (and multiplies across nested components), so
 evaluating at a very large point is correspondingly expensive; no cap is
 imposed.
@@ -292,17 +312,12 @@ support is read from `Base.eltype` alone. Base's fallback returns `Any`,
 which reads as continuous. A discrete duck-typed leaf must therefore
 define `Base.eltype` as an `Integer` type to reach the exact fold.
 Without it the leaf is integrated by quadrature over a comb of point
-masses and the answer is silently wrong.
+masses and the answer is wrong with no error.
 
-A two-component `Convolved` with exactly one integer-lattice discrete
-side and one non-integer-lattice side also evaluates exactly, by summing
-the other side's density/CDF over the discrete component's own lattice
-window rather than falling back to quadrature, which cannot
-integrate a component whose density is a comb of point masses. Three or
-more components with a mixed discrete/continuous split do not get this
-treatment yet and fall back to ordinary quadrature over the discrete
-side's near-zero-everywhere density -- tracked separately, not attempted
-here.
+Counts beside other components are summed over: the density or CDF is
+that of the sum of the other components, averaged over the values of the
+sum of the counts. A duck-typed count beside a continuous component throws
+an `ArgumentError`.
 
 # CDF computation
 
@@ -338,6 +353,12 @@ for validation and debugging. For a `Continuous`-typed `Convolved` the
 numeric path is quadrature; for a `Discrete`-typed one it is the exact
 integer-lattice fold, never quadrature — `NumericSolver` means "skip the
 closed form", not "run Gauss-Legendre".
+
+A closed form that needs two parameters to be equal has the right value and
+gradient when they are separate and happen to agree, but not the right second
+derivatives. A Laplace approximation meets this if the best fit has the two
+exactly equal. Pass `method = NumericSolver()` and differentiate with
+ForwardDiff there, or move one parameter by a small amount such as `1e-5`.
 
 [`evaluation_path`](@ref)'s per-quantity answer is resolved when it is asked
 for, from the component and method types, and cached per type
@@ -379,12 +400,9 @@ naming what to define. Verify a leaf up front with
 registered [`difference_pair`](@ref) closed form, so it routes through
 numeric quadrature rather than an analytic fast path; a discrete leaf
 must define `Base.eltype` as an `Integer` type to be typed `Discrete`
-and reach the exact lattice fold. A discrete duck next to a continuous
-`UnivariateDistribution` component is NOT routed through the mixed
-fold (that requires both components to be real
-`UnivariateDistribution`s) — it evaluates by quadrature, which
-cannot see a comb of point masses, so the density is silently ~0
-there; see [`is_exact`](@ref).
+and reach the exact lattice fold. Such a leaf next to a continuous
+component throws an `ArgumentError`, as quadrature cannot see its point
+masses.
 
 # Value support
 
@@ -392,7 +410,7 @@ Derived from the components, not hardcoded: a `Difference` of two
 integer-lattice discrete distributions is itself `Discrete`, with a
 two-sided integer support, and its density/CDF are computed by an exact
 fold over the integer lattice instead of quadrature (see
-[`is_exact`](@ref)). Otherwise it is `Continuous`, as before.
+[`is_exact`](@ref)). Otherwise it is `Continuous`.
 
 A `Difference` with exactly one integer-lattice discrete side (`x` or
 `y`, not both) also evaluates exactly, folding the other side's
@@ -454,8 +472,9 @@ via a 1D characteristic-function Fourier cosine (COS) expansion.
 Uses `n` cosine modes on a fixed primal support window, computing real and
 imaginary characteristic-function components purely in real arithmetic so
 automatic differentiation preserves parameter derivatives across backends.
-Auto-selected by [`AnalyticalSolver`](@ref) when an irreducible continuous
-sum or difference tree still has three or more leaves.
+[`AnalyticalSolver`](@ref) selects it for a continuous sum or difference tree of
+three or more leaves with no closed form, where the densities are smooth and
+the value is not far in a tail.
 
 # See also
 - [`AnalyticalSolver`](@ref): the default, preferring closed forms then
@@ -590,8 +609,7 @@ gap between two events, a product scales one variable by another, as
 when a delay is stretched by an independent multiplicative factor.
 
 Both components must satisfy `minimum(d) >= 0`; the constructor throws
-an `ArgumentError` otherwise. Sign-crossing supports are future work
-(they split the Mellin quadrature into positive and negative branches).
+an `ArgumentError` otherwise.
 The support of `Z` runs from ``\min(X)\min(Y)`` to
 ``\max(X)\max(Y)``, taking the value ``\infty`` where a component is
 unbounded.
@@ -608,12 +626,8 @@ naming what to define. Verify a leaf up front with
 registered [`product_pair`](@ref) closed form, so it routes through
 numeric quadrature rather than an analytic fast path; a discrete duck-
 typed component must define `Base.eltype` as an `Integer` type to reach
-the exact divisor fold. A discrete duck next to a continuous
-`UnivariateDistribution` component is NOT routed through the mixed
-fold (that requires both components to be real
-`UnivariateDistribution`s) — it evaluates by quadrature, which
-cannot see a comb of point masses, so the density is silently ~0
-there; see [`is_exact`](@ref).
+the exact divisor fold. Such a component next to a continuous one throws
+an `ArgumentError`, as quadrature cannot see its point masses.
 
 # Value support
 
@@ -621,7 +635,7 @@ Derived from the components, not hardcoded: a `Product` of two
 integer-lattice discrete distributions is itself `Discrete`, with its
 density computed by exact divisor enumeration and its CDF by an exact
 conditioning sum, both replacing quadrature (see [`is_exact`](@ref)).
-Otherwise it is `Continuous`, as before.
+Otherwise it is `Continuous`.
 
 A `Product` with exactly one integer-lattice discrete side (`x` or `y`,
 not both) also evaluates exactly, folding the other side's density/CDF
@@ -656,10 +670,7 @@ and the CDF integrates `X`'s CDF against `Y`'s density:
 F_Z(z) = \int F_X(z / y)\, f_Y(y)\, \mathrm{d}y ,
 ```
 
-evaluated numerically in the equivalent survival form
-``F_Y(u) - \int \bar{F}_X(z / y) f_Y(y)\,\mathrm{d}y`` so the
-integrand stays bounded when `Y`'s density diverges at zero
-(Gamma or Weibull shape below one).
+evaluated over ``\log y``.
 
 For a `LogNormal`-`LogNormal` pair the closed form
 ``\mathrm{LogNormal}(\mu_X + \mu_Y, \sqrt{\sigma_X^2 + \sigma_Y^2})``
@@ -732,20 +743,8 @@ F_Z(z) = \int_{y > 0} F_X(z y)\, f_Y(y)\, \mathrm{d}y +
          \int_{y < 0} \bar{F}_X(z y)\, f_Y(y)\, \mathrm{d}y .
 ```
 
-Unlike [`Product`](@ref)'s Mellin form, there is no `1/y` factor: the
-`|y|` weight suppresses mass near `y = 0` instead of amplifying it, so
-the density stays bounded even when `Y`'s own density diverges there
-(`Gamma`/`Weibull` shape below one). The `y`-integration splits at zero
-because `|y|` has a kink there and the map `y \mapsto z y` flips
-orientation across it. The density window is intersected with the
-*effective* (quantile-clamped) support of `X`, since the integrand's
-mass sits near `y \approx (\text{mass of } X) / z` and shrinks like
-`1/z` as `z` grows — a window tied only to `Y`'s own mass would miss it
-in the tails. The CDF uses a saturated constant plus a transition
-integral (as [`Convolved`](@ref) does), with a control variate anchored
-at the window endpoint nearest zero; this is exact algebra, applied
-unconditionally, and is what keeps the CDF accurate when `Y`'s density
-diverges at zero and `F_X(0) > 0`.
+The integral splits at zero, where `|y|` has a kink and the map
+`y \mapsto z y` changes direction.
 
 Three pairs have closed forms: `Normal(0, \sigma_X)` /
 `Normal(0, \sigma_Y)` gives `Cauchy(0, \sigma_X / \sigma_Y)` (zero
@@ -754,11 +753,10 @@ means only — the general case has no elementary form); `Gamma` /
 `FDist`. All other cases use the same AD-safe fixed-node Gauss-Legendre
 quadrature (`gl_integrate`) the rest of the package uses.
 
-Differentiating the `Normal`/`Normal` pair exactly at zero means omits
-the `\partial/\partial\mu` term (the true density does depend on
-`\mu` there; the branch only checks `iszero(\mu)`), the same hazard the
-package's equal-scale `Gamma`+`Gamma` convolution already has. Pass
-`method = NumericSolver()` to differentiate through a mean at zero.
+At means of exactly zero the gradient of a `Normal`/`Normal` pair is right
+on every backend, and so are second derivatives with ForwardDiff. Enzyme and
+Mooncake give zero for a second derivative in the means there. With Enzyme,
+`method = NumericSolver()` gives the right one.
 
 The `method` field selects the backend: an [`AnalyticalSolver`](@ref)
 (the default) uses the analytic ratio where one exists and falls back
@@ -797,44 +795,32 @@ numeric quadrature rather than an analytic fast path.
 
 ## `cdf_bracket_quantile`
 
-    cdf_bracket_quantile(dist, p; tail = :lower, maxexpand = 1024, niter = 60)
+    cdf_bracket_quantile(dist, p; tail = :lower, start = nothing)
 
-Quantile of `dist` at probability `p`, found by bracketing and bisecting its
-`cdf`, or its `logccdf` with `tail = :upper` or `tail = :logccdf`.
+The smallest `x` with `cdf(dist, x) >= p`, found by bracketing and bisecting.
 
-Use this for a duck-typed component that exposes `cdf` (and, optionally,
-`minimum` and `maximum`) but no `quantile`.
-Every `cdf` value and support bound is stripped with `primal`, so the result
-is a plain `Float64` constant on every AD backend: a window or bracket choice
-carries no gradient.
+Use it for a law that has a `cdf` but no `quantile`.
+`minimum` and `maximum` bound the search where `dist` has them.
+That holds where the `cdf` jumps, where it is flat and far into a tail, and a
+law with an integer `eltype` gives an integer.
+Where the `cdf` never reaches `p`, as for a law that may not occur, it is
+`maximum(dist)`.
 
-The search is monotone.
-When both support bounds are finite it bisects between them.
-When one is finite it doubles a step outward from that bound until the `cdf`
-crosses `p`, then bisects.
-When neither is finite it starts at zero and walks in the direction `p` lies.
-A missing `minimum` or `maximum` method is read as an unbounded side.
-A target of one (log survival `-Inf`) returns `maximum(dist)`.
-Any other error, including a `MethodError` from `cdf`, propagates.
-
-This is a local search rather than a root-finding dependency: it is one short
-monotone loop over a constant window, and it keeps this package free of a
-direct `Roots.jl` dependency.
+The `cdf` is evaluated on values stripped with `primal`, so the result is a
+plain `Float64` that carries no gradient.
 
 # Arguments
 - `dist`: a distribution, or any object with `cdf(dist, x)`.
-- `p`: target probability in `[0, 1]`, or with `tail = :logccdf` the log
-  survival target `log(1 - q)` in `[-Inf, 0]`.
+- `p`: target probability in `[0, 1]`, or its log in `[-Inf, 0]` with
+  `tail = :logcdf`, or the log of the survival there with `tail = :logccdf`.
 
 # Keyword arguments
-- `tail`: `:lower` (the default) brackets the `cdf` against `p`. `:upper`
-  brackets the `logccdf` against `log1p(-p)`, which keeps a quantile in the
-  upper tail accurate where `1 - cdf` would round to zero; `dist` then needs a
-  `logccdf` method. `:logccdf` takes `p` as the log survival target itself, so
-  a quantile with survival below about `1.0e-16` stays resolved where
-  `log1p(-p)` would lose it.
-- `maxexpand`: maximum number of outward doublings, default `1024`.
-- `niter`: number of bisection halvings, default `60`.
+- `tail`: `:lower` (the default) searches the `cdf` for `p`. `:upper` searches
+  the `logccdf` for `log1p(-p)`, which is accurate where `1 - cdf` would round
+  to zero; `dist` then needs a `logccdf` method. `:logcdf` and `:logccdf` take
+  `p` as a log, for a probability or a survival too small for `p` to hold.
+- `start`: a point to search from. A good one saves evaluations and does not
+  change the answer.
 
 # Examples
 ```jldoctest
@@ -875,6 +861,53 @@ isapprox(q, 100.0; rtol = 1.0e-10)
 # output
 
 true
+```
+
+## `chain_size`
+
+    chain_size(law; seeds = 1)
+
+The distribution of the total number of cases in the chains of transmission from
+`seeds` starting cases, which it counts, where the number of cases that each
+case causes is a draw from the count `law`.
+
+With ``X_i`` independent draws of `law` and ``s`` the number of starting cases,
+
+```math
+P(N = n) = \frac{s}{n} P(X_1 + \dots + X_n = n - s), \qquad n \ge s.
+```
+
+Where each case causes more than one other on average, some chains never end.
+The probabilities then add up to the probability that every chain ends, which is
+[`occurrence_probability`](@ref), and not to one.
+A chain that never ends counts as larger than any size, so it is in the `ccdf`,
+and `rand` gives `missing` for it.
+The `mean` and `var` are infinite where the mean of `law` is 1 or more.
+Where it is close to 1, a `quantile` close to one, or a `cdf` or `ccdf` at a
+very large size, can need too many sizes to add up, and is refused with an
+error.
+
+[`extinction_probability`](@ref) is the probability of ending by a given
+generation.
+
+# Arguments
+- `law`: a distribution of non-negative counts with a `mean`, a `var`, a
+  [`pgf`](@ref), a `pdf`, a `minimum`, a `maximum` and an integer `eltype`. One
+  with a [`convolve_power`](@ref) is fast for large sizes.
+
+# Keyword arguments
+- `seeds`: the number of starting cases, 1 or more.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+sizes = ConvolvedDistributions.chain_size(Poisson(0.5); seeds = 2)
+mean(sizes), round(pdf(sizes, 3); digits = 3)
+
+# output
+
+(4.0, 0.223)
 ```
 
 ## `compound`
@@ -920,11 +953,11 @@ using ConvolvedDistributions, Distributions
 
 # Total secondary cases: a Poisson number of clusters, each Poisson-sized.
 d = compound(Poisson(3.0), Poisson(2.0))
-mean(d), pdf(d, 4)
+mean(d), round.(pdf(d, [4, 0]); digits = 4)
 
 # output
 
-(6.0, 0.09906118287572671)
+(6.0, [0.0991, 0.0747])
 ```
 
 # See also
@@ -953,6 +986,7 @@ The CDF of the random sum with count `components[1]` and summand
 Mirrors [`ratio_cdf`](@ref): a downstream package adds its own analytic
 pair by defining a method on a two-element tuple TYPE more specific
 than `(Compound, Tuple, Real, AnalyticalSolver)`.
+`z` is one point, or a vector for `cdf`, `pdf` and `logpdf`.
 
 See also: [`Compound`](@ref)
 
@@ -1054,8 +1088,8 @@ the path differentiable under every AD backend, and returning
 to pairwise collapse or numeric quadrature instead.
 
 For the built-in families, `Gamma` and `Exponential` additionally need
-matching scale/rate, `Binomial` and `NegativeBinomial` matching success
-probability, else `Distributions.convolve` throws.
+matching scales, and `Binomial` and `NegativeBinomial` matching success
+probabilities.
 
 # Examples
 ```julia
@@ -1158,11 +1192,11 @@ mean_sample = rand(d3)
 # Force numeric quadrature even for an analytic pair
 dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
     method = NumericSolver())
-cdf_numeric = cdf(dn, 2.0)
+round(cdf(dn, 2.0); digits = 10)
 
 # output
 
-0.6726395669907115
+0.672639577
 ```
 
 # See also
@@ -1248,11 +1282,12 @@ using ConvolvedDistributions, Distributions
 
 d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
 ConvolvedDistributions.convolved_cdf(
-    d, (Gamma(2.0, 1.5), Uniform(0.0, 2.0)), 3.0, AnalyticalSolver())
+    d, (Gamma(2.0, 1.5), Uniform(0.0, 2.0)), 3.0, AnalyticalSolver()
+) ≈ 0.379171611644654
 
 # output
 
-0.3791716116446539
+true
 ```
 
 See also: [`Convolved`](@ref)
@@ -1281,17 +1316,6 @@ The log CDF of the sum of `components` at `x`. See
 The log density of the sum of `components` at `x`. See
 [`convolved_cdf`](@ref).
 
-## `convolved_minimum`
-
-
-    convolved_minimum(d, components, method)
-
-The minimum of the sum of `components`. A quantity with no evaluation
-point takes no `x`/`p` argument at all. Not wired into `minimum`, which
-is already exact by summation; only the unimplemented-method-type error
-exists, demonstrating the shape compiles for a future zero-argument
-quantity.
-
 ## `convolved_pdf`
 
 
@@ -1312,6 +1336,33 @@ fold is inverted numerically from its `cdf` in `src/quantile.jl`, with
 no solver package.
 
 See also: [`convolved_cdf`](@ref)
+
+## `density_breaks`
+
+    density_breaks(d)
+
+The points inside the support of `d` where its density jumps or has a corner.
+
+A sum, difference, product or ratio ends a panel of its quadrature at each of
+them, as a panel that crosses a jump loses accuracy.
+A package whose distribution has such points, such as a delay with a hazard that
+changes at given times, adds a method that returns them as a tuple or a vector.
+The fallback returns none.
+The ends of the support are known already and need not be listed.
+
+# Arguments
+- `d`: a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.density_breaks(Gamma(2.0, 1.5))
+
+# output
+
+()
+```
 
 ## `difference`
 
@@ -1511,28 +1562,41 @@ ConvolvedDistributions.evaluation_path(dn)
 - [`has_closed_form`](@ref): the boolean convenience form.
 - [`is_exact`](@ref): whether evaluation carries any quadrature error.
 
-## `exponential_moment_transform`
+## `extinction_probability`
 
+    extinction_probability(law; generations)
 
-    exponential_moment_transform(component, xi, t)
+The probability that a branching process has died out by generation
+`generations`, starting from one unit, where the number of offspring of each
+unit is a draw from the count `law`.
 
-Evaluate the truncated exponential-moment transform
-``T_f(\xi; t) = \int_{-\infty}^t e^{\xi u} f(u)\,\mathrm{d}u`` for
-`component` up to upper endpoint `t`.
+With ``G`` the probability generating function of `law`,
 
-Closed forms are registered for `Normal`, `Exponential`, `Uniform`, `Gamma`,
-`Erlang`, and `Chisq`. For `Gamma`, `Erlang`, and `Chisq`, requires
-`xi < 1 / scale(component)`.
+```math
+q_g = G(q_{g - 1}), \qquad q_0 = 0.
+```
+
+As `generations` grows this tends to the probability that the process ever
+dies out, which is 1 where the mean of `law` is below 1.
+
+# Arguments
+- `law`: a distribution of non-negative counts with a [`pgf`](@ref), a
+  `minimum` and an integer `eltype`.
+
+# Keyword arguments
+- `generations`: the number of generations, 0 or more.
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-ConvolvedDistributions.exponential_moment_transform(Normal(1.5, 0.8), 0.3, 2.0)
+law = NegativeBinomial(0.5, 0.2)
+q = ConvolvedDistributions.extinction_probability(law; generations = 50)
+round(q; digits = 3)
 
 # output
 
-1.0489969689018754
+0.64
 ```
 
 ## `get_dist`
@@ -1660,6 +1724,33 @@ true
 # See also
 - [`evaluation_path`](@ref): the full `:analytic`/`:numeric` predicate.
 - [`is_exact`](@ref): true for a closed form OR an exact discrete fold.
+
+## `has_weight`
+
+    has_weight(d)
+
+Whether the `logpdf` of `d` carries a weight that its other methods leave out.
+
+The weight belongs to an observation of `d` and not to its law, so it has no
+meaning inside a sum, difference, product, ratio or compound, and these refuse a
+part that has one.
+The fallback asks the distribution that `d` wraps, through [`get_dist`](@ref),
+and is `false` when nothing is wrapped.
+A package with a weighted type adds a method that returns `true`.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.has_weight(truncated(Gamma(2.0, 1.5); upper = 4.0))
+
+# output
+
+false
+```
 
 ## `integrate`
 
@@ -1816,6 +1907,69 @@ true
 - [`evaluation_path`](@ref): which route (`:analytic`/`:numeric`).
 - [`has_closed_form`](@ref): the closed-form-only predicate.
 
+## `logmass`
+
+
+    logmass(d, from, to)
+
+The log of [`mass`](@ref), which stays finite where the mass itself underflows.
+
+# Arguments
+- `d`: The distribution.
+- `from`, `to`: The ends of the interval.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: logmass
+
+d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0))
+isfinite(logmass(d, 2000.0, 2001.0))
+
+# output
+
+true
+```
+
+# See also
+- [`mass`](@ref): the mass itself
+
+## `mass`
+
+
+    mass(d, from, to)
+
+The probability that `d` puts after `from`, up to and including `to`.
+
+For a count or a law with point masses, mass at `from` is left out and mass at
+`to` is counted, so neighbouring intervals share nothing and miss nothing.
+Either end can be infinite. The value is read from whichever tail is smaller,
+so it stays right where the `cdf` rounds to one.
+
+It works for any law with a `cdf`, `ccdf`, `minimum` and `maximum`. A law that
+may never occur gives the probability of the interval itself, not divided by
+that of occurring. A sum of a delay and a uniform window has a faster form.
+
+# Arguments
+- `d`: The distribution.
+- `from`, `to`: The ends of the interval.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: mass
+
+d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0))
+mass(d, 2.0, 3.0) ≈ cdf(d, 3.0) - cdf(d, 2.0)
+
+# output
+
+true
+```
+
+# See also
+- [`logmass`](@ref): its log
+
 ## `mixed`
 
     mixed(family, law)
@@ -1826,13 +1980,16 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
   or `p -> Binomial(10, p)`.
+  If it is a function that captures a value, such as `σ` in
+  `m -> Normal(m, σ)`, a compiled ReverseDiff tape gives an error when it is
+  replayed. A callable struct that holds the value in a field does not, if the
+  field can hold any type of number.
 - `law`: A continuous law of the parameter, with support inside the
   parameters `family` accepts. It need not subtype `Distribution`: it needs
   `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the
-  moments and `rand` for sampling. Under AD it also needs a
-  `EpiAwareADTools.primal_distribution` method that returns the same law on
-  primal parameters, so the quadrature window carries no gradient, and a
-  differentiable `pdf`.
+  moments and `rand` for sampling. Under AD it also needs a differentiable
+  `pdf` and an `EpiAwareADTools.map_params` method, which rebuilds the law
+  with a function applied to each parameter.
   A duck-typed law must be continuous; a discrete one gives a mass function
   that is zero everywhere.
 
@@ -1858,6 +2015,33 @@ isapprox(pdf(d, 2), pdf(BetaBinomial(5, 2.0, 3.0), 2); atol = 1.0e-12)
 # output
 
 true
+```
+
+## `observed_distribution`
+
+    observed_distribution(d)
+
+The univariate distribution of the quantity observed of `d`.
+
+A distribution is its own observed quantity, so the fallback returns `d` itself.
+A package that composes delays adds a method for a type that holds several and is
+observed as one, such as a chain of delays observed as its total.
+Code that needs a total delay can then ask for it without depending on that
+package.
+A type with no single observed quantity should throw an `ArgumentError`.
+
+# Arguments
+- `d`: a distribution, or a type composed of several.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+mean(ConvolvedDistributions.observed_distribution(Gamma(2.0, 1.5)))
+
+# output
+
+3.0
 ```
 
 ## `occurrence_probability`
@@ -2071,8 +2255,7 @@ member of the family (the Mellin convolution): where
 [`convolved`](@ref) sums two delays and [`difference`](@ref) takes their
 signed gap, a product scales one variable by an independent
 multiplicative factor. Both components must have non-negative support
-(`minimum(d) >= 0`); sign-crossing supports throw an `ArgumentError`
-and are future work.
+(`minimum(d) >= 0`), or an `ArgumentError` is thrown.
 
 `X` and `Y` are assumed independent.
 
@@ -2341,31 +2524,13 @@ See also: [`cdf`](@ref)
 
 
 
-Called as `quantile_initial_guess(d, p)`, gives the `initial_guess` for
-[`quantile_by_optimisation`](@ref)'s Nelder-Mead solve, as a length-1
-vector.
+Called as `quantile_initial_guess(d, p)`, gives an `initial_guess` for
+[`quantile_by_optimisation`](@ref), as a length-1 vector.
+It serves only that function: a method for your own law does not change where
+`quantile` searches.
 
-Each of `Convolved`, `Difference`, `Product`, and `Ratio` ships a default
-method. A downstream package overrides it for a more specific type to
-supply a domain-specific starting guess without forking the quantile
-machinery. The override needs the concrete parametrised component type
-and an explicit `p::Real`: `Convolved`'s type parameters are invariant,
-and an untyped `p` is ambiguous with the generic fallback.
-
-Validates `p` and throws `ArgumentError` for an out-of-range or `NaN` `p`
-before building any guess; an override should preserve that behaviour.
-
-# Examples
-```julia
-using ConvolvedDistributions, Distributions
-
-d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
-ConvolvedDistributions.quantile_initial_guess(
-    d::ConvolvedDistributions.Convolved{
-        Tuple{Gamma{Float64}, Uniform{Float64}}},
-    p::Real) = [3.0]
-ConvolvedDistributions.quantile_initial_guess(d, 0.3)
-```
+It has a method for each law of the package, and throws an `ArgumentError` for a
+`p` outside `[0, 1]`.
 
 See also: [`quantile_by_optimisation`](@ref)
 
@@ -2525,25 +2690,26 @@ See also: [`ratio_cdf`](@ref)
 
 Complementary CDF at `x` of `component` convolved with an exponentially tilted
 window on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
-For `Weibull`, `LogNormal`, and `LogLogistic` it is computed from the
-survival side, directly or by quadrature, so it keeps its relative accuracy
-in the far upper tail; other families return `1 - cdf`.
+It is found from the survival of `component`, so it keeps its relative accuracy
+in the far upper tail.
 
 # Arguments
 - `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
 
 # Keyword Arguments
-- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+- `method`: Its `solver` is used for the quadrature, and a
+  [`NumericSolver`](@ref) always uses it (default `AnalyticalSolver()`).
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-ConvolvedDistributions.tilted_window_ccdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+p = ConvolvedDistributions.tilted_window_ccdf(Gamma(2.0, 1.5), 0, 2, 0.2, 4)
+round(p; digits = 6)
 
 # output
 
-0.42784150476465954
+0.427842
 ```
 
 ## `tilted_window_cdf`
@@ -2554,13 +2720,12 @@ ConvolvedDistributions.tilted_window_ccdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
 CDF at `x` of `component + Z` where `Z` has exponential tilting parameter `r`
 on `[pmin, pmax]` (density proportional to ``\exp(r (z - p_{\min}))``).
 
-Uses quadrature when `abs(r * (pmax - pmin)) < 1e-4` to preserve
-differentiability near `r = 0` without subtraction cancellation, uses
-closed-form exponential-moment transforms for `Normal`, `Exponential`,
-`Uniform`, `Gamma`, `Erlang`, and `Chisq` (when `-r < 1 / scale`), and a
-partial-moment series for `Weibull`, `LogNormal`, and `LogLogistic`.
-It falls back to `method`'s quadrature solver otherwise, including where the
-series would cancel or need too many terms (large `abs(r) * x`).
+The window is a component like any other, so any `component` can be used and the
+default route is quadrature.
+`Normal`, `Exponential`, `Uniform`, `Gamma`, `Erlang` and `Chisq` have a closed
+form and `LogNormal` a series, which are faster and are used where they lose no
+digits.
+They are not used for a tilt near zero, where they cancel.
 
 # Arguments
 - `component`: The distribution added to the window.
@@ -2569,17 +2734,19 @@ series would cancel or need too many terms (large `abs(r) * x`).
 - `x`: Evaluation point.
 
 # Keyword Arguments
-- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+- `method`: Its `solver` is used for the quadrature, and a
+  [`NumericSolver`](@ref) always uses it (default `AnalyticalSolver()`).
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-ConvolvedDistributions.tilted_window_cdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+p = ConvolvedDistributions.tilted_window_cdf(Gamma(2.0, 1.5), 0, 2, 0.2, 4)
+round(p; digits = 6)
 
 # output
 
-0.5721584952353405
+0.572158
 ```
 
 ## `tilted_window_logcdf`
@@ -2593,17 +2760,19 @@ on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
 - `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
 
 # Keyword Arguments
-- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+- `method`: Its `solver` is used for the quadrature, and a
+  [`NumericSolver`](@ref) always uses it (default `AnalyticalSolver()`).
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-ConvolvedDistributions.tilted_window_logcdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+p = ConvolvedDistributions.tilted_window_logcdf(Gamma(2.0, 1.5), 0, 2, 0.2, 4)
+round(p; digits = 6)
 
 # output
 
--0.5583392364122911
+-0.558339
 ```
 
 ## `tilted_window_pdf`
@@ -2616,26 +2785,97 @@ tilted window on `[pmin, pmax]` with tilt `r`:
 ``f_{X+Z}(x) =
     \frac{r}{e^{r w} - 1} \int_q^d e^{r (d - u)} f_X(u)\,\mathrm{d}u``
 where ``w = p_{\max} - p_{\min}``, ``d = x - p_{\min}``, and
-``q = \max(d - w, \min(\mathrm{component}))``, evaluated via segment
-transforms for `Normal`, `Exponential`, `Uniform`, `Gamma`, `Erlang`, and
-`Chisq` (when `-r < 1 / scale`), via a partial-moment series for `Weibull`,
-`LogNormal`, and `LogLogistic`, and via quadrature otherwise.
+``q = \max(d - w, \min(\mathrm{component}))``.
+See [`tilted_window_cdf`](@ref) for how it is found.
 
 # Arguments
 - `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
 
 # Keyword Arguments
-- `method`: Solver for the quadrature fallback (default `AnalyticalSolver()`).
+- `method`: Its `solver` is used for the quadrature, and a
+  [`NumericSolver`](@ref) always uses it (default `AnalyticalSolver()`).
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-ConvolvedDistributions.tilted_window_pdf(Gamma(2.0, 1.5), 0.0, 2.0, 0.2, 4.0)
+p = ConvolvedDistributions.tilted_window_pdf(Gamma(2.0, 1.5), 0, 2, 0.2, 4)
+round(p; digits = 6)
 
 # output
 
-0.1839541653736991
+0.183954
+```
+
+## `top_fraction`
+
+    top_fraction(law; share)
+
+The smallest fraction of units that holds `share` of the total, where the size
+of each unit is a draw from the count `law`.
+
+This is the inverse of [`top_share`](@ref), so
+`top_share(law; top = top_fraction(law; share = s))` is `s`.
+For the number of people each case infects, this is the fraction of cases behind
+a given share of transmission.
+
+# Arguments
+- `law`: a distribution of non-negative counts with a `mean`, a `pdf`, a
+  `minimum`, a `maximum` and an integer `eltype`.
+
+# Keyword arguments
+- `share`: the share of the total, above 0 and at most 1.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+law = NegativeBinomial(0.16, 0.16 / (0.16 + 2.5))
+round(ConvolvedDistributions.top_fraction(law; share = 0.8); digits = 3)
+
+# output
+
+0.135
+```
+
+## `top_share`
+
+    top_share(law; top)
+
+The share of the total held by the largest `top` fraction of units, where the
+size of each unit is a draw from the count `law`.
+
+With mean ``m`` and ``z`` the `1 - top` quantile of the law, it is
+
+```math
+\frac{1}{m}\left(
+    \sum_{k > z} k\, p(k) + z \left(\mathrm{top} - P(K > z)\right)
+\right),
+```
+
+so units of size ``z`` are split where the fraction ends among them.
+For the number of people each case infects, this is the share of transmission
+that comes from the most infectious cases.
+
+[`top_fraction`](@ref) is the inverse.
+
+# Arguments
+- `law`: a distribution of non-negative counts with a `mean`, a `pdf`, a
+  `minimum`, a `maximum` and an integer `eltype`.
+
+# Keyword arguments
+- `top`: the fraction of units, above 0 and at most 1.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+law = NegativeBinomial(0.16, 0.16 / (0.16 + 2.5))
+round(ConvolvedDistributions.top_share(law; top = 0.2); digits = 3)
+
+# output
+
+0.903
 ```
 
 ## `uniform_window_ccdf`
@@ -2681,7 +2921,7 @@ ConvolvedDistributions.uniform_window_ccdf(
 
 # output
 
-8.719061624331809e-8
+8.719061624331851e-8
 ```
 
 
@@ -2720,7 +2960,7 @@ component = Gamma(2.0, 1.5)
 pe = ConvolvedDistributions.partial_expectation(component)
 upe = ConvolvedDistributions.upper_partial_expectation(component)
 xs = [10.0, 11.0, 12.0]
-ConvolvedDistributions.uniform_window_ccdf(component, Uniform(0.0, 1.0), xs) ==
+ConvolvedDistributions.uniform_window_ccdf(component, Uniform(0.0, 1.0), xs) ≈
     [ConvolvedDistributions.uniform_window_ccdf(
         component, Uniform(0.0, 1.0), x, pe, upe) for x in xs]
 
@@ -2798,7 +3038,7 @@ using ConvolvedDistributions, Distributions
 
 component = Gamma(2.0, 1.5)
 xs = [1.0, 2.0, 3.0]
-ConvolvedDistributions.uniform_window_cdf(component, Uniform(0.0, 1.0), xs) ==
+ConvolvedDistributions.uniform_window_cdf(component, Uniform(0.0, 1.0), xs) ≈
     [ConvolvedDistributions.uniform_window_cdf(
         component, Uniform(0.0, 1.0), x,
         ConvolvedDistributions.partial_expectation(component)) for x in xs]

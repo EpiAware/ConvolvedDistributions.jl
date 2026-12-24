@@ -1,15 +1,17 @@
 # ConvolvedDistributions
 
-Raw-distribution convolution and shared numeric quadrature for any `Distributions.jl` distribution.
+Get the distribution of a sum, difference, product or ratio of independent quantities, such as the total of an incubation period and a reporting delay.
 
 ## Why ConvolvedDistributions?
-- A convolution is usually only available in closed form for a few matching distribution families; `convolved` builds the distribution of a sum of independent delays from any two or more `Distributions.jl` distributions, not just those pairs.
+- Add up any two or more delays from Distributions.jl, not only the pairs that have a known formula.
 
-- Closed-form convolutions (`Normal` + `Normal`, equal-scale `Gamma`, equal-rate `Exponential`) are used where they exist, with an AD-safe Gauss-Legendre quadrature fallback for every other pair.
+- Use an exact formula where one exists and numerical integration otherwise, without choosing between them.
 
-- Beyond sums, `difference` builds the `X - Y` signed gap between independent events, `product` the `X * Y` Mellin convolution for a scaled delay, and `ratio` the `X / Y` quotient for a rate, proportion, or normalised measurement.
+- Take the gap between two events, or a product or ratio of two quantities, in the same way.
 
-- A sum of a random number of pieces, such as cluster sizes or aggregate claims, is a compound distribution that `compound` evaluates exactly with the Panjer recursion or n-fold closed forms.
+- Add up a random number of values, such as the cases from a random number of clusters.
+
+- Get the distribution of an outbreak size, or of a count whose mean varies between people.
 
 ## Getting started
 
@@ -28,7 +30,7 @@ d = convolved(incubation, reporting)
 ```
 
 ```ansi
-(0.5555707883725697, 0.18877150759921843)
+(0.5555707884656491, 0.18877150760198916)
 ```
 
 `difference` gives the gap between two independent events:
@@ -52,7 +54,7 @@ cdf(d_trunc, 5.0)
 ```
 
 ```ansi
-0.5725523804006694
+0.5725523804966174
 ```
 
 The quantile is found by numerically inverting the CDF, with no extra package:
@@ -62,7 +64,7 @@ quantile(d, 0.5)
 ```
 
 ```ansi
-4.7146802036727316
+4.714680203212684
 ```
 
 The components and their sum can be compared visually,
@@ -88,7 +90,7 @@ draw(
 )
 ```
 
-![](bytlyon.png){width=600px height=450px}
+![](rnyawxk.png){width=600px height=450px}
 
 ## Relationship to Distributions.jl
 
@@ -107,17 +109,17 @@ Distributions.jl ships a `convolve` function, but it only covers pairs with a cl
 For example, `Distributions.convolve(Gamma(2, 1), LogNormal(0, 1))` throws a `MethodError` and `Distributions.convolve(Gamma(2, 1), Gamma(3, 2))` throws an `ArgumentError` because the scales differ, whereas `convolved` handles both via quadrature. When a closed form does exist, `convolved` uses it.
 
 ## Related packages
-- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) composes distributions into chains of events.
+- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/): when you want to join the delays between events, such as symptom onset, admission and death, into one model.
 
-- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/) lets modified distributions serve as convolution components.
+- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/): when event times are only known to the day or to a range.
 
-- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/) owns timeseries convolutions and renewal recurrences (`Convolution`, `Recurrence`) over discrete delay kernels.
+- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/): when you want to rescale, shift or weight a delay, or change its hazard.
 
-- [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/dev/) lowers a `convolved` sum to one combined dynamical-systems representation, folding the components' phase-types in series rather than lowering each separately.
+- [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/stable/): when you want to turn a delay into compartments for an ODE model.
 
-- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) adds primary and interval censoring and truncation layers for epidemiological observation processes; this package was split out of it.
+- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/): when you want to turn infections over time into expected admissions or deaths over time.
 
-- [DistributionsInference.jl](https://github.com/EpiAware/DistributionsInference.jl) is the emerging fit-protocol and PPL-integration layer across the EpiAware distribution packages.
+- [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/): when you want to estimate the parameters of a model from data.
 
 ## Where to learn more
 - To start running code, see the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/).

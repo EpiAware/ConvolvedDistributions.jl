@@ -18,10 +18,10 @@ cdf(d, 5.0), cdf(z, 0.0), cdf(w, 5.0), cdf(r, 5.0)
 ```
 
 ```ansi
-(0.8051810060082844, 0.2683441902952708, 0.5794401950483765, 0.9564615242707696)
+(0.8051810060291686, 0.26834420029514555, 0.5794401950850971, 0.9564615342618557)
 ```
 
-The function `convolved` accepts two or more components as varargs, a tuple, or a vector. The function `product` requires both components to have non-negative support, and sign-crossing supports are future work. The function `ratio` requires only that the denominator carry no probability mass at zero, and either component may otherwise be two-sided. The function `compound` builds the random sum `X_1 + ... + X_N` from a count law on the non-negative integers and a non-negative summand law. It evaluates the sum exactly, with the Panjer recursion for a lattice summand and a mixture of `convolve_power` closed forms for a `Gamma` or `Exponential` summand. A continuous summand outside those families is rejected rather than approximated.
+The function `convolved` accepts two or more components as varargs, a tuple, or a vector. The function `product` requires both components to have non-negative support. The function `ratio` requires only that the denominator carry no probability mass at zero, and either component may otherwise be two-sided. The function `compound` builds the random sum `X_1 + ... + X_N` from a count law on the non-negative integers and a non-negative summand law. It evaluates the sum exactly, with the Panjer recursion for a lattice summand and a mixture of `convolve_power` closed forms for a `Gamma` or `Exponential` summand. A continuous summand outside those families is rejected rather than approximated.
 
 ```julia
 c = compound(Poisson(3.0), Poisson(2.0))
@@ -34,18 +34,17 @@ mean(c), pdf(c, 4)
 
 ## Can I nest combinations?
 
-Yes. The results are `UnivariateDistribution`s, so the combinations nest across sums, differences, and products. A `Convolved` can itself be a component of another `convolved` call, one side of a `difference`, or a factor in a `product` when it has non-negative support. A nested convolution evaluates the same integral as its flat equivalent:
+Yes. The results are `UnivariateDistribution`s, so the combinations nest across sums, differences, and products. A `Convolved` can itself be a component of another `convolved` call, one side of a `difference`, or a factor in a `product` when it has non-negative support. A nested convolution is the same distribution as passing every component to one call:
 
 ```julia
 nested = convolved(d, Exponential(2.0))
-flat = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4), Exponential(2.0))
 gap = difference(d, Gamma(2.5, 1.0))
 
-mean(nested) ≈ mean(flat), cdf(nested, 8.0) ≈ cdf(flat, 8.0), mean(gap)
+cdf(nested, 8.0), cdf(gap, 0.0)
 ```
 
 ```ansi
-(true, true, 1.2860384307500734)
+(0.8304533965911678, 0.2586173450531952)
 ```
 
 A `Ratio` nests too, but only when both its numerator and its denominator are non-negative. This includes the `Gamma`/`Gamma` and `Chisq`/`Chisq` analytic pairs and any non-negative numeric pair, but not the two-sided `Normal`/`Normal` pair. A ratio that can run negative on either side has Cauchy-like tails with no cheap effective-support bound. Nesting one throws rather than silently narrowing the outer window.
@@ -74,6 +73,8 @@ The grids need not match or be regular, and three or more atom sets fold pairwis
 
 A discrete component that no exact route can take is refused at construction. Examples are a shifted count such as `Poisson(3.0) + 0.5` next to a `Gamma`, or a `ratio` of two counts. Quadrature integrates densities and cannot see point masses, so the alternative would be a density of zero returned silently.
 
+A delay clamped with `Distributions.censored` has point masses too, at its bounds, and so has a mixture with such a part. Each of these is added as a term of its own beside the integral. A sum of two such delays works on its own and with more delays added, but is refused inside a `difference`, `product` or `ratio`.
+
 ## Why is the package called ConvolvedDistributions when it also has `difference` and `product`?
 
 Every member is a convolution in the generalised sense. The distribution of `X op Y` for independent variables is the classical convolution for sums and the reflected convolution for differences. It is the Mellin convolution for products, and the corresponding generalised convolution for other operations such as maxima. The family supertype is [`AbstractConvolvedDistribution`](/lib/public#ConvolvedDistributions.AbstractConvolvedDistribution) to match.
@@ -84,17 +85,17 @@ The function `Distributions.convolve` only handles pairs with a closed-form resu
 
 ## How is `quantile` computed?
 
-There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level. It needs no extra package, and `rand` on a `truncated` wrapper routes through it. A `Discrete`-typed `Compound` has an exact lattice `quantile`. Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly. The optional Optimization extension adds a Nelder-Mead solver, `quantile_by_optimisation`, for integer-lattice folds the exact scan cannot reach and for your own distributions. See the [Optimization extension](/extensions/optimization#extension-optimization) page.
+There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level. It needs no extra package, and `rand` on a `truncated` wrapper routes through it. A `Discrete`-typed combination has an integer `quantile`. Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly. To invert the `cdf` of your own distribution the same way, call [`ConvolvedDistributions.cdf_bracket_quantile`](/lib/public#ConvolvedDistributions.cdf_bracket_quantile). The optional [Optimization extension](/extensions/optimization#extension-optimization) adds a Nelder-Mead solver for the same job, `quantile_by_optimisation`.
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 
-Both constructors take a `method` keyword. The default `AnalyticalSolver()` uses the closed form when `Distributions.convolve` applies to every component pair. For `difference` that means both components are `Normal`, and for `product` both are `LogNormal`. For `ratio` it means both are zero-mean `Normal`, both `Gamma`, or both `Chisq`. For `compound` it means the summand is `Bernoulli` and the count `Poisson`, `Binomial`, `NegativeBinomial`, or `Geometric`. Otherwise it falls back to Gauss-Legendre quadrature, or to the exact recursion for `compound`. The solver `NumericSolver()` forces the quadrature path, or the exact recursion for `compound`, even when a closed form exists. Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two. The [Getting started](/tutorials/index#getting-started) page compares them on an example.
+Both constructors take a `method` keyword. The default `AnalyticalSolver()` uses the closed form when `Distributions.convolve` applies to every component pair. For `difference` that means both components are `Normal`, and for `product` both are `LogNormal`. For `ratio` it means both are zero-mean `Normal`, both `Gamma`, or both `Chisq`. For `compound` it means the summand is `Bernoulli` and the count `Poisson`, `Binomial`, `NegativeBinomial`, or `Geometric`. Otherwise it falls back to Gauss-Legendre quadrature, or to the exact recursion for `compound`. The solver `NumericSolver()` forces the quadrature path, or the exact recursion for `compound`, even when a closed form exists. Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two. The [Getting started](/tutorials/index#getting-started) page shows how to choose one.
 
 Both constructors also accept a custom solver payload that the numeric path honours. A `NumericSolver(GaussLegendre(; n = 256))`, or `AnalyticalSolver(…)`, raises the nodal accuracy of the quadrature. Once [`Integrals.jl`](https://github.com/SciML/Integrals.jl) is loaded, an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`. For `QuadGKJL` on a finite window the adaptive pass only chooses the segment edges, and a fixed-node rule integrates each segment, so every AD backend differentiates it. The same holds for [`difference`](/lib/public#ConvolvedDistributions.difference), [`product`](/lib/public#ConvolvedDistributions.product), and [`ratio`](/lib/public#ConvolvedDistributions.ratio), each of which accepts the same `method` payload.
 
 ## Do batched and scalar log densities agree?
 
-Yes, to machine precision. Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates every point over the same window the scalar path picks. The composite quadrature grid shares its panel nodes and integration-component density across the batch, with small per-point end corrections. That sharing is what makes the batched path cheap. The widest measured batched-vs-scalar `logpdf` gap is below `4e-15`, for batches spanning 16-fold up to a thousand-fold point ranges and including heavy-tailed integration components.
+Yes, to machine precision. Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates each point as the scalar method does. The batch is cheaper because the components' quantiles, which place the quadrature panels, are found once.
 
 ## How do I convolve a numeric timeseries?
 
@@ -102,7 +103,7 @@ Yes, to machine precision. Evaluating `cdf`, `pdf`, or `logpdf` over a vector in
 
 ## Can I use this with automatic differentiation?
 
-Yes. The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction. The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules. Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend. Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run. The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status. Note that `quantile` is a numeric root-find on primal values, so it carries no gradient.
+Yes. The `cdf`, `pdf`, `logpdf` and `quantile` paths are AD-safe by construction. The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules. Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend. Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run. The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status. A `quantile` with no closed form is found by a search, and its gradient comes from the `cdf` and density at the answer. The quantile of a sum of counts is an integer, so its gradient is zero.
 
 ## How does this relate to CensoredDistributions.jl and ComposedDistributions.jl?
 

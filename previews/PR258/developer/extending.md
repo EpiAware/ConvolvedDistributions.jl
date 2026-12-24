@@ -29,7 +29,7 @@ Beyond the minimal contract, `Convolved`, `Difference`, `Product`, `Ratio`, and 
 
 **A solver-method field.** Each type carries a `method::AbstractSolverMethod` field, defaulting to `AnalyticalSolver()`. The CDF and PDF check for a closed form first and fall back to numeric quadrature; a `NumericSolver` forces the quadrature path, which is how the numeric machinery is validated against the analytic results. Select the analytic pairs by dispatch (as `convolve_pair` does), never by `try`/`catch` — Mooncake reverse cannot differentiate through `try`/`catch`.
 
-**AD-safe quadrature.** The numeric path uses the shared fixed-node Gauss-Legendre layer (`gl_integrate` in `src/integration.jl`). Infinite integration bounds are clamped to extreme quantiles of the integration component via `_finite_window`, which strips AD wrappers first so the window is a non-differentiated constant on every backend.
+**AD-safe quadrature.** A sum, difference, product or ratio of two components is one integral, `_pair_integral` in `src/quadrature.jl`. A new operation adds the map between the two components' values, as `_Sum` and `_Gap` do. Panels are placed from the quantiles of both components, and run on a log scale next to a support end where a density is not smooth. The mesh is found on values stripped of AD wrappers, so it is a constant on every backend.
 
 **Clamped probability outputs.** `cdf` values are clamped to `[0, 1]`, `pdf` values to non-negative, and `logpdf` returns `-Inf` outside the support and for non-positive densities, so quadrature noise never produces an invalid probability.
 
@@ -37,9 +37,9 @@ Beyond the minimal contract, `Convolved`, `Difference`, `Product`, `Ratio`, and 
 
 **Support, sampling, and element type.** The functions `minimum` and `maximum` combine the component supports under the operation. The function `insupport` derives from them, and it checks `ConvolvedDistributions._on_lattice(d, x)` first, so an off-lattice point on a discrete-typed member is out of support. The function `rand` applies the operation to component draws. The function `Base.eltype` promotes the component element types, and without it `rand(rng, d, n)` falls back to `Vector{Any}`.
 
-**Batched evaluation where it pays.** `Convolved` provides vector-argument `cdf`/`pdf`/`logpdf` methods that share one quadrature window solve across the batch. Optional, but worth copying for any member whose numeric path dominates.
+**Batched evaluation where it pays.** `Convolved` provides vector-argument `cdf`/`pdf`/`logpdf` methods that find the components' quantiles once for the batch. Optional, but worth copying for any member whose numeric path dominates.
 
-**Quantiles stay in core.** There is no closed-form inverse CDF for a generic continuous combination, so `quantile` brackets its `cdf` in `src/quantile.jl`, with no solver package. A new member gets this once its `cdf` is correct. A `Discrete`-typed member's `quantile` is the exact lattice scan (`_lattice_quantile` in `src/lattice.jl`); `Compound` follows both patterns, one per value support. The Optimization extension only adds a Nelder-Mead fallback for lattice folds the scan cannot reach.
+**Quantiles stay in core.** There is no closed-form inverse CDF for a generic combination, so `quantile` inverts the `cdf` with `cdf_bracket_quantile`, in `src/quantile.jl`. A new member gets this once its `cdf` is correct. A `Discrete`-typed member's quantile is an integer.
 
 ## A worked sketch
 
@@ -189,12 +189,18 @@ The family-member verifier `test_convolved_interface`, described in Verifying th
 
 ## Shared vocabulary
 
-This package owns three small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them. They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
+This package owns five small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them. They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
 - `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped. A wrapper over several distributions returns a vector of them.
 
 - `get_dist_recursive(d)` is the fixed point of `get_dist`: it unwraps one layer at a time, applying itself to each element when a layer unwraps to a vector. Define `get_dist` for your wrapper only; `get_dist_recursive` follows.
 
 - `occurrence_probability(d)` is the probability that the event `d` describes ever occurs, in $[0, 1]$ and equal to the limit of `cdf(d, x)` as `x` grows. The fallback is `1.0` for a proper distribution. Define a method for a type whose total mass can fall below one, for example a defective or censored distribution. A defective law's `cdf` is its proper `cdf` scaled by that probability `p`, so `cdf(d, Inf) == p`; the window and quadrature code relies on this. Its `ccdf` is `1 - cdf`, so `ccdf(d, Inf) == 1 - p`; the survival conditional on occurrence is `1 - cdf(d, x) / p`. Its `quantile` follows the same convention: it inverts the defective `cdf`, so it is defined for levels up to `p` and a level above `p` is an error. The window code therefore asks a defective component for the level `u * p`, the quantile of the law conditional on occurrence at `u`.
+
+- `observed_distribution(d)` is the distribution of the quantity observed of `d`, which is `d` itself unless the type says otherwise. Add a method for a type that holds several delays and is observed as their total.
+
+- `has_weight(d)` is whether `logpdf(d, x)` carries a weight that the other methods of `d` leave out. The fallback asks what `d` wraps, so only the weighted type itself needs a method. A combination refuses a part with a weight.
+
+- `density_breaks(d)` is the points inside the support where the density of `d` jumps or has a corner, and is empty unless the type says otherwise. Define a method for a delay that starts, stops or changes its hazard at given times. Without one, a sum with such a delay is less accurate, with no error.
 
 The built-in members follow these rules. The function `get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components. The function `occurrence_probability` of a combination is the product of its parts, because independent events combine only when every part occurs. For a `Compound` it is the probability generating function of its count evaluated at the summand's occurrence probability, so a count of zero occurs. A new family member that holds other distributions should add a `get_dist` method and, when its parts can be defective, an `occurrence_probability` method.
 
@@ -221,13 +227,15 @@ ConvolvedDistributions.occurrence_probability(d::Shifted) =
 
 - [ ] Support (`minimum`/`maximum`/`insupport` gating on `_on_lattice`), `rand`, `sampler`, `Base.eltype`
 
-- [ ] Analytic fast path by dispatch plus an AD-safe numeric fallback (and, if `Discrete`-typed, the exact discrete fold), with clamped `cdf`/`pdf` and the full log family (`logcdf`, `ccdf`, `logccdf` via `log1mexp`)
+- [ ] Analytic fast path by dispatch plus an AD-safe numeric fallback (and, if `Discrete`-typed, the exact discrete fold), with clamped `cdf`/`pdf`
+
+- [ ] The full log family (`logcdf`, `ccdf`, `logccdf`), with the survival computed directly rather than as `1 - cdf`
 
 - [ ] Include the new file after `src/Convolved.jl`, which owns the shared window helpers (`_window_quantile`, `_CONVOLVED_TAIL`, `_min2`/`_max2`)
 
 - [ ] Exact analytic moments where the operation admits them
 
-- [ ] A correct `cdf`, which `quantile` inverts, and a lattice `quantile` for a `Discrete`-typed member
+- [ ] A correct `cdf`, which `quantile` inverts
 
 - [ ] Docstrings in the house style (`@doc` blocks, `# Examples`, `# See also`)
 

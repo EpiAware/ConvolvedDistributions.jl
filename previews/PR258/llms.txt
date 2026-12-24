@@ -1,6 +1,6 @@
 # ConvolvedDistributions.jl
 
-> Raw-distribution convolution and shared numeric quadrature for any `Distributions.jl` distribution.
+> Get the distribution of a sum, difference, product or ratio of independent quantities, such as the total of an incubation period and a reporting delay.
 
 Base URL: https://convolveddistributions.epiaware.org/previews/PR258/
 
@@ -10,11 +10,11 @@ Repository: https://github.com/EpiAware/ConvolvedDistributions.jl. Load only the
 
 Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc ConvolvedDistributions.<symbol>`.
 
-Public symbols (83): `AbstractConvolvedDistribution`, `AbstractSolverMethod`, `AnalyticalSolver`, `Compound`, `Convolved`, `Difference`, `FourierSolver`, `GaussLegendre`, `Mixed`, `NumericSolver`, `Product`, `Ratio`, `cdf_bracket_quantile`, `compound`, `compound_ccdf`, `compound_cdf`, `compound_logccdf`, `compound_logcdf`, `compound_logpdf`, `compound_pair`, `compound_pdf`, `compound_quantile`, `convolve_pair`, `convolve_power`, `convolved`, `convolved_ccdf`, `convolved_cdf`, `convolved_logccdf`, `convolved_logcdf`, `convolved_logpdf`, `convolved_minimum`, `convolved_pdf`, `convolved_quantile`, `difference`, `difference_ccdf`, `difference_cdf`, `difference_logccdf`, `difference_logcdf`, `difference_logpdf`, `difference_pair`, `difference_pdf`, `difference_quantile`, `evaluation_path`, `exponential_moment_transform`, `get_dist`, `get_dist_recursive`, `gl_integrate`, `has_closed_form`, `integrate`, `is_default_payload`, `is_exact`, `mixed`, `occurrence_probability`, `partial_expectation`, `pgf`, `product`, `product_ccdf`, `product_cdf`, `product_logccdf`, `product_logcdf`, `product_logpdf`, `product_pair`, `product_pdf`, `product_power`, `product_quantile`, `quantile_by_optimisation`, `quantile_initial_guess`, `ratio`, `ratio_ccdf`, `ratio_cdf`, `ratio_logccdf`, `ratio_logcdf`, `ratio_logpdf`, `ratio_pair`, `ratio_pdf`, `ratio_quantile`, `tilted_window_ccdf`, `tilted_window_cdf`, `tilted_window_logcdf`, `tilted_window_pdf`, `uniform_window_ccdf`, `uniform_window_cdf`, `upper_partial_expectation`.
+Public symbols (91): `AbstractConvolvedDistribution`, `AbstractSolverMethod`, `AnalyticalSolver`, `ChainSize`, `Compound`, `Convolved`, `Difference`, `FourierSolver`, `GaussLegendre`, `Mixed`, `NumericSolver`, `Product`, `Ratio`, `cdf_bracket_quantile`, `chain_size`, `compound`, `compound_ccdf`, `compound_cdf`, `compound_logccdf`, `compound_logcdf`, `compound_logpdf`, `compound_pair`, `compound_pdf`, `compound_quantile`, `convolve_pair`, `convolve_power`, `convolved`, `convolved_ccdf`, `convolved_cdf`, `convolved_logccdf`, `convolved_logcdf`, `convolved_logpdf`, `convolved_pdf`, `convolved_quantile`, `density_breaks`, `difference`, `difference_ccdf`, `difference_cdf`, `difference_logccdf`, `difference_logcdf`, `difference_logpdf`, `difference_pair`, `difference_pdf`, `difference_quantile`, `evaluation_path`, `extinction_probability`, `get_dist`, `get_dist_recursive`, `gl_integrate`, `has_closed_form`, `has_weight`, `integrate`, `is_default_payload`, `is_exact`, `logmass`, `mass`, `mixed`, `observed_distribution`, `occurrence_probability`, `partial_expectation`, `pgf`, `product`, `product_ccdf`, `product_cdf`, `product_logccdf`, `product_logcdf`, `product_logpdf`, `product_pair`, `product_pdf`, `product_power`, `product_quantile`, `quantile_by_optimisation`, `quantile_initial_guess`, `ratio`, `ratio_ccdf`, `ratio_cdf`, `ratio_logccdf`, `ratio_logcdf`, `ratio_logpdf`, `ratio_pair`, `ratio_pdf`, `ratio_quantile`, `tilted_window_ccdf`, `tilted_window_cdf`, `tilted_window_logcdf`, `tilted_window_pdf`, `top_fraction`, `top_share`, `uniform_window_ccdf`, `uniform_window_cdf`, `upper_partial_expectation`.
 
 ## Overview
 
-- [Home](index.md): Raw-distribution convolution and shared numeric quadrature for any `Distributions.jl` distribution.
+- [Home](index.md): Get the distribution of a sum, difference, product or ratio of independent quantities, such as the total of an incubation period and a reporting delay.
 - [Release notes](release-notes.md): Every release of this package is published as a GitHub release.
 
 ## Tutorials
@@ -40,6 +40,7 @@ Public symbols (83): `AbstractConvolvedDistribution`, `AbstractSolverMethod`, `A
 - [Enzyme](extensions/enzyme.md): `ConvolvedDistributionsEnzymeExt` is loaded automatically when Enzyme is available alongside ConvolvedDistributions.
 - [Integrals](extensions/integrals.md): `ConvolvedDistributionsIntegralsExt` is loaded automatically when Integrals is available alongside ConvolvedDistributions.
 - [Optimization + OptimizationOptimJL](extensions/optimization.md): `ConvolvedDistributionsOptimizationExt` is loaded automatically when Optimization + OptimizationOptimJL is available alongside ConvolvedDistributions.
+- [ReverseDiff](extensions/reverse-diff.md): `ConvolvedDistributionsReverseDiffExt` is loaded automatically when ReverseDiff is available alongside ConvolvedDistributions.
 
 ## Benchmarks
 
