@@ -61,7 +61,7 @@ using Distributions: Distributions, UnivariateDistribution,
     LogLogistic, LogNormal,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
     TDist, Uniform, Weibull, dof, location, ntrials, succprob, scale, shape,
-    meanlogx, stdlogx, quantile, support, probs, partype, Distribution,
+    meanlogx, stdlogx, quantile, support, probs, Distribution,
     Truncated, Univariate, ValueSupport
 
 # Extended by the combination types in `mgf.jl`

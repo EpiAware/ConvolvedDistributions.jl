@@ -1,3 +1,6 @@
+# The density of any law seen through a uniform window. The tails, for families
+# with a closed form, are in `window_tails.jl`.
+
 const _WINDOW_GL = _GL(8)
 # Mean of `f` over `[l, h]` by a fixed rule.
 function _window_mean(f::F, l, h) where {F}
@@ -5,8 +8,6 @@ function _window_mean(f::F, l, h) where {F}
     return _gl_reduce(s -> f(mid + half * s), _WINDOW_GL) / 2
 end
 
-# `(h F(h) - M(h)) / w` for a window clipped at the support edge, where `M`
-# is the partial expectation: the mass the window puts below `h`.
 # f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. A mass at the noise
 # floor is found on the log scale instead. Some families' AD-safe log
 # probabilities are `-Inf` that deep in a tail (traded away for shape
@@ -22,66 +23,10 @@ function _uniform_window_pdf(component, x::Real, window::Uniform)
         isfinite(lg) && return exp(lg) / w
         m = x - (a + b) / 2
         δ = w / (2 * sqrt(oftype(w, 3)))
-        return (pdf_ad_safe(component, m - δ) + pdf_ad_safe(component, m + δ)) /
-            2
+        f(t) = pdf_ad_safe(component, t)
+        return (f(m - δ) + f(m + δ)) / 2
     end
     return max(held, zero(held)) / w
-end
-
-function convolved_pdf(
-        d::Convolved,
-        components::Tuple{UnivariateDistribution, Uniform},
-        x::Real, ::AnalyticalSolver
-    )
-    component, window = components
-    return _uniform_window_pdf(component, x, window)
-end
-
-# Mirrored component order. `component` ranges over every
-# `UnivariateDistribution`, including `Uniform` itself, so the mirror
-# collides with the method above at `(Uniform, Uniform)`; the tie-break
-# below resolves it (Aqua-clean, and the window is symmetric anyway).
-function convolved_pdf(
-        d::Convolved,
-        components::Tuple{Uniform, UnivariateDistribution},
-        x::Real, m::AnalyticalSolver
-    )
-    return convolved_pdf(d, reverse(components), x, m)
-end
-
-function convolved_pdf(
-        d::Convolved, components::Tuple{Uniform, Uniform},
-        x::Real, ::AnalyticalSolver
-    )
-    component, window = components
-    return _uniform_window_pdf(component, x, window)
-end
-
-# Vector-`x` forms, mirrored and tie-broken as the scalar methods
-# above -- see `convolved_cdf`'s vector form for the batching rationale.
-function convolved_pdf(
-        d::Convolved,
-        components::Tuple{UnivariateDistribution, Uniform},
-        x::AbstractVector{<:Real}, ::AnalyticalSolver
-    )
-    component, window = components
-    return _at_each(_uniform_window_pdf, component, x, window)
-end
-
-function convolved_pdf(
-        d::Convolved,
-        components::Tuple{Uniform, UnivariateDistribution},
-        x::AbstractVector{<:Real}, m::AnalyticalSolver
-    )
-    return convolved_pdf(d, reverse(components), x, m)
-end
-
-function convolved_pdf(
-        d::Convolved, components::Tuple{Uniform, Uniform},
-        x::AbstractVector{<:Real}, ::AnalyticalSolver
-    )
-    component, window = components
-    return _at_each(_uniform_window_pdf, component, x, window)
 end
 
 # Where the log mass is `-Inf` deep in a tail the density itself has the
@@ -98,56 +43,19 @@ function _uniform_window_logpdf(component, x::Real, window::Uniform)
     return p <= 0 ? oftype(float(p), -Inf) : log(p)
 end
 
-function convolved_logpdf(
-        d::Convolved,
-        components::Tuple{UnivariateDistribution, Uniform},
-        x::Real, ::AnalyticalSolver
-    )
-    component, window = components
-    return _uniform_window_logpdf(component, x, window)
-end
-
-# Mirrored component order, with the same `(Uniform, Uniform)`
-# tie-break as `convolved_pdf` above.
-function convolved_logpdf(
-        d::Convolved,
-        components::Tuple{Uniform, UnivariateDistribution},
-        x::Real, m::AnalyticalSolver
-    )
-    return convolved_logpdf(d, reverse(components), x, m)
-end
-
-function convolved_logpdf(
-        d::Convolved, components::Tuple{Uniform, Uniform},
-        x::Real, ::AnalyticalSolver
-    )
-    component, window = components
-    return _uniform_window_logpdf(component, x, window)
-end
-
-# Vector-`x` forms, mirrored and tie-broken as the scalar methods
-# above.
-function convolved_logpdf(
-        d::Convolved,
-        components::Tuple{UnivariateDistribution, Uniform},
-        x::AbstractVector{<:Real}, ::AnalyticalSolver
-    )
-    component, window = components
-    return _at_each(_uniform_window_logpdf, component, x, window)
-end
-
-function convolved_logpdf(
-        d::Convolved,
-        components::Tuple{Uniform, UnivariateDistribution},
-        x::AbstractVector{<:Real}, m::AnalyticalSolver
-    )
-    return convolved_logpdf(d, reverse(components), x, m)
-end
-
-function convolved_logpdf(
-        d::Convolved, components::Tuple{Uniform, Uniform},
-        x::AbstractVector{<:Real}, ::AnalyticalSolver
-    )
-    component, window = components
-    return _at_each(_uniform_window_logpdf, component, x, window)
+_density_at(f::F, component, window, x::Real) where {F} =
+    f(component, x, window)
+_density_at(f::F, component, window, xs) where {F} =
+    _at_each(f, component, xs, window)
+_window_density(f, component, window, x) = _density_at(f, component, window, x)
+_window_density(f, d::Union{_WindowedLaw, _MeanTailLaw}, window, x) =
+    _widened(_density_at, f, d, window, x)
+for (f, density) in (
+            (:convolved_pdf, :_uniform_window_pdf),
+            (:convolved_logpdf, :_uniform_window_logpdf),
+        ), X in (:Real, :(AbstractVector{<:Real}))
+    @eval $f(
+        ::Convolved, parts::_BesideWindow{<:UnivariateDistribution}, x::$X,
+        ::AnalyticalSolver
+    ) = _window_density($density, _law_and_window(parts)..., x)
 end

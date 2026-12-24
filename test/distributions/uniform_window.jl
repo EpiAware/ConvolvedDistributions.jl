@@ -920,3 +920,67 @@ end
         @test logcdf(d, x) ≈ log1p(-ccdf(d, x)) rtol = 1.0e-9
     end
 end
+
+@testitem "a window keeps its digits in single precision" begin
+    using ConvolvedDistributions: logmass, tilted_window_ccdf,
+        tilted_window_cdf, tilted_window_pdf
+    using Distributions
+
+    single(d) = typeof(d).name.wrapper(Float32.(params(d))...)
+    double(d) = typeof(d).name.wrapper(Float64.(params(d))...)
+    laws = (
+        Gamma(0.6, 3.0), Gamma(20.0, 0.5), LogNormal(1.5, 0.5),
+        Weibull(0.7, 3.0), Exponential(2.0), Normal(5.0, 2.0),
+        LogLogistic(3.0, 2.5), Uniform(1.0, 4.0), InverseGamma(2.5, 3.0),
+        Pareto(2.5, 1.2), Beta(2.0, 3.0),
+    )
+    tilted = (tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf)
+    for law in map(single, laws), width in (1.0f0, 0.2f0),
+            level in (0.1, 0.5, 0.95, 0.999)
+
+        exact = double(law)
+        x = Float32(quantile(exact, level) + 0.6width)
+        d = convolved(law, Uniform(0.0f0, width))
+        d64 = convolved(exact, Uniform(0.0, Float64(width)))
+        for f in (cdf, ccdf, logcdf, logccdf, pdf, logpdf)
+            @test f(d, x) isa Float32
+            @test f(d, x) ≈ f(d64, Float64(x)) rtol = 1.0e-6 atol = 1.0e-6
+        end
+        @test logmass(d, x - 1, x) ≈
+            logmass(d64, Float64(x - 1), Float64(x)) rtol = 1.0e-5
+        law isa Union{InverseGamma, Pareto, Beta, Uniform} && continue
+        for f in tilted, r in (1.2f0, -0.3f0)
+            @test f(law, 0.0f0, width, r, x) ≈
+                f(exact, 0.0, Float64(width), Float64(r), Float64(x)) rtol =
+                1.0e-6
+        end
+    end
+end
+
+@testitem "a window that ends on the mean of a Normal has a Hessian" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: logmass
+
+    # Against central differences of the gradient, for a day either side.
+    F(p) = logmass(convolved(Normal(p...), Uniform(0.0, 1.0)), 6.0, 7.0)
+    p = [5.0, 2.0]
+    slopes = map(1:2) do i
+        e = 1.0e-5 .* (1:2 .== i)
+        slope(q) = ForwardDiff.gradient(F, q)
+        (slope(p + e) - slope(p - e)) / 2.0e-5
+    end
+    @test ForwardDiff.hessian(F, p) ≈ reduce(hcat, slopes) rtol = 1.0e-6
+end
+
+@testitem "a mass of a Weibull has an accurate gradient in its shape" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: logmass
+
+    F(p) = logmass(convolved(Weibull(p...), Uniform(0.0, 1.0)), 9.0, 10.0)
+    p = [0.5, 3.0]
+    slopes = map(1:2) do i
+        e = 1.0e-5 .* (1:2 .== i)
+        (F(p + e) - F(p - e)) / 2.0e-5
+    end
+    @test ForwardDiff.gradient(F, p) ≈ slopes rtol = 1.0e-7
+end

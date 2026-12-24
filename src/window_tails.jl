@@ -489,6 +489,16 @@ _origin(d) = false
 _origin(d::Normal) = mean(d)
 _origin(d::Union{Uniform, Pareto}) = minimum(d)
 
+# `f(q, d, window, xs...)`, with smaller numbers than a `Float64` widened.
+function _widened(f::F, q, d, window, xs...) where {F}
+    T = promote_type(
+        map(x -> float(eltype(x)), xs)..., safe_partype(d),
+        safe_partype(window)
+    )
+    _is_small(T) || return f(q, d, window, xs...)
+    y = f(q, _double(d), _double(window), map(_double, xs)...)
+    return y isa AbstractVector ? map(T, y) : T(y)
+end
 function _window_value(::Val{Q}, d, window::Uniform, x) where {Q}
     a, b = params(window)
     o = _origin(d)
@@ -541,12 +551,16 @@ for (f, Q) in (
         ), X in (:Real, :(AbstractVector{<:Real}))
     q = Val(Q)
     @eval $f(::Convolved, parts::_WindowPair, x::$X, ::AnalyticalSolver) =
-        _window_value($q, _law_and_window(parts)..., x)
+        _widened(_window_value, $q, _law_and_window(parts)..., x)
+    # Only the CDF has a batch by quadrature.
+    numeric = X === :Real || f === :convolved_cdf ?
+        :($f(d, parts, x, NumericSolver(m.solver))) :
+        :(map(xi -> $f(d, parts, xi, m), x))
     @eval function $f(
             d::Convolved, parts::_MeanWindowPair, x::$X, m::AnalyticalSolver
         )
-        _has_mean(parts) || return $f(d, parts, x, NumericSolver(m.solver))
-        return _window_value($q, _law_and_window(parts)..., x)
+        _has_mean(parts) || return $numeric
+        return _widened(_window_value, $q, _law_and_window(parts)..., x)
     end
 end
 for (f, generic) in ((:mass, :_mass), (:logmass, :_logmass))
@@ -554,13 +568,17 @@ for (f, generic) in ((:mass, :_mass), (:logmass, :_logmass))
     @eval $f(
         d::Convolved{<:_BesideWindow{<:_TailLaw}, <:AnalyticalSolver},
         from::Real, to::Real
-    ) = _window_mass($q, _law_and_window(d.components)..., from, to)
+    ) = _widened(
+        _window_mass, $q, _law_and_window(d.components)..., from, to
+    )
     @eval function $f(
             d::Convolved{<:_BesideWindow{<:_MeanTailLaw}, <:AnalyticalSolver},
             from::Real, to::Real
         )
         _has_mean(d.components) || return _replayed($generic, d, from, to)
-        return _window_mass($q, _law_and_window(d.components)..., from, to)
+        return _widened(
+            _window_mass, $q, _law_and_window(d.components)..., from, to
+        )
     end
 end
 # These calls have a gradient rule of their own, so a tape needs no other.
