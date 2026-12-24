@@ -269,6 +269,32 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         summed(logpdf, θ -> convolved(Gamma(θ[1], θ[2]), LogNormal(0.5, 0.4))),
         [2.0, 1.0], obs
     )
+    # The ends of a truncation are fitted too, and one point has no mass below.
+    _push!(
+        "Convolved truncated LogNormal+Weibull batch numerical",
+        (θ, xs) -> begin
+            cut = truncated(LogNormal(θ[1], θ[2]), θ[3], θ[4])
+            d = convolved(cut, Weibull(θ[5], θ[6]))
+            sum(cdf(d, xs)) + logpdf(d, xs[end]) + quantile(d, 0.4)
+        end,
+        [0.5, 0.6, 0.3, 9.0, 1.5, 2.0], [0.2, 1.2, 2.5, 5.1]
+    )
+    # Points on an atom, on the end of a support and between counts that sit on
+    # the bounds of a truncation. None of those numbers is fitted.
+    _push!(
+        "Points on an atom and on the end of a support",
+        (θ, edge) -> begin
+            g = Gamma(θ[1], θ[2])
+            thinned = compound(Poisson(θ[3]), g)
+            delay = Distributions.Pareto(θ[1], edge)
+            shifted = convolved(delay, Uniform(edge, 3.0))
+            scaled = product(truncated(Poisson(3.0), edge, 15.0), g)
+            return logpdf(thinned, 0.0) - 2 * cdf(thinned, 0.0) +
+                ccdf(shifted, 3.0 + edge) - 2 * cdf(shifted, 3.0 + edge) +
+                logpdf(scaled, edge) + pdf(ratio(Exponential(θ[2]), g), 0.0)
+        end,
+        [2.5, 1.5, 3.0], 1.0
+    )
     # The derivative of a narrow Gamma in its shape, which has a large value.
     _push!(
         "Convolved narrow Gamma+LogNormal cdf",
@@ -828,6 +854,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 3.0], obs
     )
 
+    # The parameter has fitted ends, so the points of the integral move.
+    _push!(
+        "Mixed Poisson Uniform rate cdf",
+        (θ, ks) -> sum(k -> cdf(mixed(Poisson, Uniform(θ[1], θ[2])), k), ks),
+        [1.0, 3.0], [0, 2, 5]
+    )
     # In a far tail the terms that count are not where the lattice has its mass.
     _push!(
         "Mixed fold survival in a far tail",
