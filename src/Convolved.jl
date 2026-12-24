@@ -72,6 +72,10 @@ numeric path is quadrature; for a `Discrete`-typed one it is the exact
 integer-lattice fold, never quadrature — `NumericSolver` means "skip the
 closed form", not "run Gauss-Legendre".
 
+A closed form that needs two parameters to be equal has the right value and
+gradient when they are separate and happen to agree, but not the right second
+derivatives. Pass `method = NumericSolver()` for those.
+
 [`evaluation_path`](@ref)'s per-quantity answer is resolved when it is asked
 for, from the component and method types, and cached per type
 combination. Construction does no method-table lookup.

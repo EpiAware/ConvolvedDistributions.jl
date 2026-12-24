@@ -357,6 +357,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         summed(logcdf, θ -> convolved(Gamma(θ[1], θ[2]), Gamma(θ[3], θ[4]))),
         [0.8, 2.0, 1.5, 2.0], cdf_obs
     )
+    _push!(
+        "Convolved Exponential and count pairs, equal separate parameters",
+        θ -> begin
+            waits = convolved(Exponential(θ[1]), Exponential(θ[2]))
+            counts = convolved(
+                NegativeBinomial(2.0, θ[3]), NegativeBinomial(3.0, θ[4])
+            )
+            trials = convolved(Binomial(5, θ[3]), Binomial(4, θ[4]))
+            logpdf(waits, 2.0) + logcdf(waits, 3.0) + logpdf(counts, 3) +
+                logcdf(counts, 4) + logpdf(trials, 3) + logcdf(trials, 4)
+        end,
+        [1.5, 1.5, 0.3, 0.3]
+    )
+    # A ratio at means of zero, where it has a closed form.
+    _push!(
+        "Ratio Normal/Normal at means of zero",
+        (θ, zs) -> sum(
+            z -> logpdf(ratio(Normal(θ[1], θ[3]), Normal(θ[2], 1.5)), z), zs
+        ),
+        [0.0, 0.0, 1.2], [0.7, -2.0]
+    )
     # Delays whose mean is far larger than the points, or overflows.
     _push!(
         "Convolved heavy tail+Uniform closed-form logccdf",

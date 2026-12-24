@@ -51,11 +51,10 @@ means only — the general case has no elementary form); `Gamma` /
 `FDist`. All other cases use the same AD-safe fixed-node Gauss-Legendre
 quadrature (`gl_integrate`) the rest of the package uses.
 
-Differentiating the `Normal`/`Normal` pair exactly at zero means omits
-the `\\partial/\\partial\\mu` term (the true density does depend on
-`\\mu` there; the branch only checks `iszero(\\mu)`), the same hazard the
-package's equal-scale `Gamma`+`Gamma` convolution already has. Pass
-`method = NumericSolver()` to differentiate through a mean at zero.
+At means of exactly zero the gradient of a `Normal`/`Normal` pair is right
+on every backend, and so are second derivatives with ForwardDiff. Enzyme and
+Mooncake give zero for a second derivative in the means there. With Enzyme,
+`method = NumericSolver()` gives the right one.
 
 The `method` field selects the backend: an [`AnalyticalSolver`](@ref)
 (the default) uses the analytic ratio where one exists and falls back
