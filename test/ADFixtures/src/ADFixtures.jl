@@ -74,6 +74,12 @@ function EpiAwareADTools.map_params(g::G, d::_DuckLaw) where {G}
     return _DuckLaw(EpiAwareADTools.map_params(g, d.law))
 end
 
+# The law of the draws of `count` that are kept, each at the rate `p`.
+struct _Thinned{D}
+    count::D
+end
+(f::_Thinned)(p) = compound(f.count, Bernoulli(p))
+
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
 struct _GatedExponential{T <: Real} <: ContinuousUnivariateDistribution
@@ -1057,6 +1063,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Mixed Binomial Beta probability logpdf",
         summed(logpdf, θ -> mixed(p -> Binomial(6, p), Beta(θ[1], θ[2]))),
         [2.0, 3.0], [0, 1, 2, 4, 6]
+    )
+
+    # The family holds a law with parameters of its own.
+    _push!(
+        "Extinction probability of a count thinned at a random rate",
+        (θ, gs) -> sum(gs) do generations
+            thinned = _Thinned(NegativeBinomial(θ[1], θ[2]))
+            return extinction_probability(
+                mixed(thinned, Beta(θ[3], θ[4])); generations
+            )
+        end,
+        [0.5, 0.1, 2.0, 3.0], [1, 4]
     )
 
     # A rule built outside the function that is differentiated.
