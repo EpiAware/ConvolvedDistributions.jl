@@ -133,10 +133,10 @@ end
         F(p) = logccdf(convolved(Gamma(p...), window), x)
         G(p) = logcdf(convolved(Gamma(p...), window), x)
         M(p) = logmass(convolved(Gamma(p...), window), x - 1, x)
-        p = [shape, 10 / shape]
+        θ = [shape, 10 / shape]
         for f in (F, G, M)
-            @test isfinite(f(p))
-            @test all(isfinite, ForwardDiff.gradient(f, p))
+            @test isfinite(f(θ))
+            @test all(isfinite, ForwardDiff.gradient(f, θ))
         end
     end
     narrow = convolved(Gamma(1.0e4, 1.0e-3), window)
@@ -180,7 +180,8 @@ end
             -0.007965555065, [0.03850935, 9.11953e-5],
         ),
         (
-            Gamma, [30.0, 0.16666666666666666], 3.1742581416494464, 13.215838362577491,
+            Gamma, [30.0, 0.16666666666666666], 3.1742581416494464,
+            13.215838362577491,
             -0.002705746952, [0.001552446, 0.2162815],
         ),
         (
