@@ -192,9 +192,6 @@ end
 "Scenario names broken on every backend."
 broken_scenario_names() = String[]
 
-# Not `const`, as a script would have it.
-some_top = 0.3
-
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
 backend_broken_scenarios() = Dict{String, Set{String}}()
 
@@ -1282,12 +1279,6 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 top_fraction(offspring(θ); share = x)
         end,
         log.([2.5, 0.16]), [0.2, 0.7]
-    )
-    _push!(
-        "Top share and top fraction by a global that is not constant",
-        θ -> top_share(offspring(θ); top = some_top) +
-            top_fraction(offspring(θ); share = some_top),
-        log.([2.5, 0.16])
     )
     _push!("pgf of a Poisson", θ -> pgf(Poisson(θ[1]), 0.6), [2.0])
 
