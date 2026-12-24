@@ -197,7 +197,8 @@ end
     return _mesh_points(Gamma(k + 1, 1.0), Float64)
 end
 @noinline function _family_points(d::Mixed, x)
-    at = primal(x)
+    # The `cdf` of a family's law may take plain numbers alone.
+    d, at = _primal_law(d), primal(x)
     lo, hi = _fourier_leaf_bounds(d.law)
     applicable(cdf, d.family(lo), at) || return _NO_POINTS
     # At the largest count the CDF is one whatever the parameter, and its mass
@@ -252,27 +253,41 @@ const _FAMILY_APART = 1.0e-5
 _representative(d::Mixed) = d.family(_median_parameter(d.law))
 
 Distributions.params(d::Mixed) = (d.law,)
+# The family may hold parameters too, so its type counts. It is read without a
+# call where the compiler can tell it.
+function EpiAwareADTools.safe_partype(d::Mixed{F}) where {F}
+    P = safe_partype(d.law)
+    T = Base.promote_op(_zero_at, F, float(P))
+    T <: Real && isconcretetype(T) || (T = typeof(_zero_of(_representative(d))))
+    return promote_type(P, T)
+end
+_zero_at(family, p) = _zero_of(family(p))
+_zero_of(law) = zero(safe_partype(law))
 Base.minimum(d::Mixed) = minimum(_representative(d))
 Base.maximum(d::Mixed) = maximum(_representative(d))
 Distributions.insupport(d::Mixed, x::Real) = insupport(_representative(d), x)
 Base.eltype(::Type{<:Mixed{F, D, Discrete}}) where {F, D} = Int
 Base.eltype(::Type{<:Mixed{F, D, Continuous}}) where {F, D} = Float64
 
-Distributions.mean(d::Mixed) = _mix(mean, d)
-function Distributions.var(d::Mixed)
+Distributions.mean(d::Mixed) = _replayed(_mix_mean, d, 1)
+_mix_mean(d, _) = _mix(mean, d)
+Distributions.var(d::Mixed) = _replayed(_mix_var, d, 1)
+function _mix_var(d, _)
     second_moment = _mix(m -> var(m) + mean(m)^2, d)
-    return second_moment - mean(d)^2
+    return second_moment - _mix_mean(d, 1)^2
 end
 Distributions.mean(d::_MixedPoisson) = mean(d.law)
 Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
 
-function Distributions.pdf(d::Mixed, x::Real)
-    insupport(d, x) || return zero(float(safe_partype(d.law)))
-    return max(_mix(m -> pdf(m, x), d, x), zero(float(safe_partype(d.law))))
+Distributions.pdf(d::Mixed, x::Real) = _replayed(_mix_pdf, d, x)
+function _mix_pdf(d, x)
+    insupport(d, x) || return zero(float(safe_partype(d)))
+    return max(_mix(m -> pdf(m, x), d, x), zero(float(safe_partype(d))))
 end
-function Distributions.logpdf(d::Mixed, x::Real)
-    insupport(d, x) || return float(safe_partype(d.law))(-Inf)
-    return log(pdf(d, x))
+Distributions.logpdf(d::Mixed, x::Real) = _replayed(_mix_logpdf, d, x)
+function _mix_logpdf(d, x)
+    insupport(d, x) || return float(safe_partype(d))(-Inf)
+    return log(_mix_pdf(d, x))
 end
 # A `Poisson` with a `Gamma` rate is a `NegativeBinomial`.
 const _GammaPoisson = Mixed{Type{Poisson}, <:Gamma}
@@ -283,8 +298,9 @@ end
 Distributions.pdf(d::_GammaPoisson, x::Real) = exp(logpdf(d, x))
 Distributions.logpdf(d::_GammaPoisson, x::Real) =
     logpdf_ad_safe(_count_law(d), x)
-function Distributions.cdf(d::Mixed, x::Real)
-    one_ = one(float(safe_partype(d.law)))
+Distributions.cdf(d::Mixed, x::Real) = _replayed(_mix_cdf, d, x)
+function _mix_cdf(d, x)
+    one_ = one(float(safe_partype(d)))
     return clamp(_mix(m -> cdf(m, x), d, x), zero(one_), one_)
 end
 

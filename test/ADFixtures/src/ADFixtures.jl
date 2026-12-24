@@ -1522,6 +1522,26 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.5, 0.1, 2.0, 3.0], (Constant([1, 4]),)
     )
 
+    # Every function of such a law, with the count, the rate or both fitted.
+    _push!(
+        "All functions of a count thinned at a random rate",
+        (θ, ns) -> begin
+            count, rate = NegativeBinomial(θ[1], θ[2]), Beta(θ[3], θ[4])
+            laws = (
+                mixed(_Thinned(count), rate),
+                mixed(_Thinned(count), Beta(2.0, 3.0)),
+                mixed(_Thinned(NegativeBinomial(0.5, 0.1)), rate),
+            )
+            sum(laws) do d
+                mean(d) + var(d) + sum(ns) do n
+                    pdf(d, n) + logpdf(d, n) + cdf(d, n) + ccdf(d, n) +
+                        logcdf(d, n) + logccdf(d, n) + pgf(d, n / 5)
+                end
+            end
+        end,
+        [0.5, 0.1, 2.0, 3.0], (Constant([1, 3]),)
+    )
+
     # A solver payload built outside the differentiated function and passed in
     # as a constant: the `GaussLegendre` rule it holds is stored in the law the
     # backends differentiate, so it must be plain `isbits` data.

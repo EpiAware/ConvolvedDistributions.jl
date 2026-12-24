@@ -1808,7 +1808,9 @@ function compound_cdf(
         d::Compound, components::Tuple,
         z::_Points, method::AnalyticalSolver
     )
-    return _compound_analytic_arm(compound_cdf, cdf, d, components, z, method)
+    return _compound_analytic_arm(
+        compound_cdf, cdf_ad_safe, d, components, z, method
+    )
 end
 
 function compound_cdf(
@@ -1835,7 +1837,7 @@ function compound_logcdf(
         z::Real, method::AnalyticalSolver
     )
     return _compound_analytic_arm(
-        compound_logcdf, logcdf, d, components, z,
+        compound_logcdf, logcdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1865,7 +1867,7 @@ function compound_ccdf(
         z::Real, method::AnalyticalSolver
     )
     return _compound_analytic_arm(
-        compound_ccdf, ccdf, d, components, z,
+        compound_ccdf, ccdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1897,7 +1899,7 @@ function compound_logccdf(
         z::Real, method::AnalyticalSolver
     )
     return _compound_analytic_arm(
-        compound_logccdf, logccdf, d, components, z,
+        compound_logccdf, logccdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1926,7 +1928,9 @@ function compound_pdf(
         d::Compound, components::Tuple,
         z::_Points, method::AnalyticalSolver
     )
-    return _compound_analytic_arm(compound_pdf, pdf, d, components, z, method)
+    return _compound_analytic_arm(
+        compound_pdf, pdf_ad_safe, d, components, z, method
+    )
 end
 
 function compound_pdf(
