@@ -807,14 +807,14 @@ end
 function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
     cells = _cells(d, x)
     isempty(cells.below) ||
-        return _by_table(_table_cdf, _numeric_cdf, d, x, cells)
+        return _by_table(_table_cdf, d, x, cells)
     return _at_each(_numeric_cdf, d, x, _law_points(d, eltype(x)))
 end
 
 function _convolved_numeric_pdf_batched(d::Convolved, x::AbstractVector{<:Real})
     cells = _cells(d, x)
     isempty(cells.below) ||
-        return _by_table(_table_pdf, _numeric_pdf, d, x, cells)
+        return _by_table(_table_pdf, d, x, cells)
     return _at_each(_numeric_pdf, d, x, _law_points(d, eltype(x)))
 end
 

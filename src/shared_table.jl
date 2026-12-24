@@ -22,9 +22,9 @@ const _CELLS_PER_POINT = 1.5
 
 # The points as the number of cells below each, and the width of a cell. There
 # are no cells where the table does not serve the batch.
-struct _Cells
+struct _Cells{T <: Real}
     below::Vector{Int}
-    width::Float64
+    width::T
     middle::Float64     # near the median of the part not integrated over
 end
 const _NO_CELLS = _Cells(Int[], 0.0, 0.0)
@@ -99,7 +99,10 @@ function _fill_table(f::F, d, cells, nodes, weights) where {F}
     h, n = cells.width, maximum(cells.below)
     table = Matrix{typeof(f(d, h))}(undef, length(nodes), n)
     for i in axes(table, 2), j in axes(table, 1)
-        table[j, i] = weights[j] * f(d, h * (i - 1 + nodes[j]))
+        # Constants, as the shadow of a number read out of a constant table is
+        # that number on Enzyme.
+        at, weight = _held(h * (i - 1 + nodes[j])), _held(weights[j])
+        table[j, i] = weight * f(d, at)
     end
     return table
 end
@@ -165,7 +168,7 @@ function _table_cdf(d, cells)
     above = _planes(map(b -> b < 0 ? -b : 1 - b, B))
     for (i, n) in pairs(cells.below)
         out[i] > _NEAR_ONE || continue
-        out[i] = 1 - _table_sum(A, above, n) - _mass_above(C, n * cells.width)
+        out[i] = 1 - _table_sum(A, above, n) - _mass_above(C, n * _fixed(cells.width))
     end
     return out
 end
@@ -174,28 +177,34 @@ function _table_sums(A, B, cells)
     return [_table_sum(A, planes, n) for n in cells.below]
 end
 
-# The batch by a table, and what its values gain if the points move. The nodes
-# do not follow the points, so that derivative is taken at each point instead.
-function _by_table(table::F, point::G, d, xs, cells) where {F, G}
+# The batch by a table, and what its values gain if the points move.
+function _by_table(table::F, d, xs, cells) where {F}
     values = forward_differentiated(table, d, Constant(cells))
     S = _quad_eltype(d, first(xs))
-    return map(
-        (v, moved) -> _narrow(S, v + moved), values, _follow(point, d, xs)
-    )
+    return map((v, moved) -> _narrow(S, v + moved), values, _moves(table, d, xs, cells))
 end
-_follow(point, d, xs::AbstractVector{<:Integer}) = zero(xs)
-_follow(point::G, d, xs) where {G} =
-    _forward_rule(_Moving(point, _fixed(d)), xs, one(eltype(xs)))
+_moves(table, d, xs::AbstractVector{<:Integer}, cells) = zero(xs)
+_moves(table::F, d, xs, cells) where {F} =
+    _forward_rule(_Moves(table, _fixed(d), cells), xs, one(eltype(xs)))
 
-# Zero, with the derivative of `point(law, x)` in `x`.
-struct _Moving{G, L}
-    point::G
+# Zero, with the derivative of each value in its point. A wider cell scales every
+# point alike, so the derivative in the width gives those of all the points.
+struct _Moves{F, L, C}
+    table::F
     law::L
+    cells::C
 end
-_carry(f::_Moving, x, one) = nothing
-_visit(f::_Moving, state, x, one) = zero(x) * one, state
-function _visit(f::_Moving, state, x::Dual, one)
-    points = state === nothing ? _law_points(f.law, Float64) : state
-    y = f.point(f.law, x, points)
-    return (y - ForwardDiff.value(y)) * one, points
+_carry(f::_Moves, x, one) = nothing
+_visit(f::_Moves, state, x, one) = zero(x) * one, state
+function _carry(f::_Moves, x::Dual, one)
+    below, width = f.cells.below, f.cells.width
+    scaled = _Cells(below, Dual{_RuleTag}(width, width), f.cells.middle)
+    values = f.table(f.law, scaled)
+    slopes = map(values, below) do value, n
+        n == 0 ? zero(width) : partials(value, 1) / (n * width)
+    end
+    return slopes, 1
+end
+function _visit(f::_Moves, (slopes, j), x::Dual, one)
+    return slopes[j] * (x - ForwardDiff.value(x)) * one, (slopes, j + 1)
 end
