@@ -1273,6 +1273,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.3, 0.6], [2, 4, 9]
     )
     _push!(
+        "Chain sizes with each case seen by chance",
+        (θ, ks) -> sum(
+            logpdf(
+                compound(chain_size(offspring(θ)), Bernoulli(θ[3])), ks
+            )
+        ),
+        [log(0.6), log(0.5), 0.7], [0, 2, 5, 2]
+    )
+    _push!(
         "Top share and top fraction of a NegativeBinomial",
         (θ, xs) -> sum(xs) do x
             top_share(offspring(θ); top = x) +

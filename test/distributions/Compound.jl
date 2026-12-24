@@ -586,3 +586,14 @@ end
     @test _window_quantile(d, 0.9) == n * _window_quantile(atoms, 0.9)
     @test _window_quantile(compound(Poisson(1.0e-3), atoms), 0.5) == 0.0
 end
+
+@testitem "a mixture of counts is a count" begin
+    using Distributions
+
+    groups = MixtureModel([Poisson(2.0), Poisson(8.0)], [0.4, 0.6])
+    seen = compound(groups, Bernoulli(0.3))
+    expected = MixtureModel([Poisson(0.6), Poisson(2.4)], [0.4, 0.6])
+    ks = 0:12
+    @test pdf(seen, ks) ≈ pdf.(expected, ks) rtol = 1.0e-7
+    @test cdf(seen, ks) ≈ cdf.(expected, ks) rtol = 1.0e-7
+end

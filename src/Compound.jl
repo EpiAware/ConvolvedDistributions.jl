@@ -426,22 +426,22 @@ function _compound_nmax(count)
     return max(1, round(Int, _window_quantile(count, 1 - _CONVOLVED_TAIL)))
 end
 
-# Lattice point beyond which the `Discrete` routes report zero mass and
-# CDF one. On `{N <= n_hi}` the sum is at most `n_hi` times the largest
-# summand, and the largest of `n_hi` i.i.d. summands exceeds the
-# summand's `1 - _CONVOLVED_TAIL / n_hi` quantile with probability at
-# most `_CONVOLVED_TAIL` (union bound), so the mass beyond `n_hi * x_hi`
-# is at most `2 * _CONVOLVED_TAIL`. Without this cap an evaluation at a
-# far-tail point would allocate and fill a lattice vector of that
-# length, where the other members' folds return a typed zero once their
-# clamped window is empty. The bound is a primal `Float64` (both
-# quantiles are `_window_quantile`-stripped) and is compared, never
-# converted to an `Int`, so the sentinel `_window_quantile` returns on
-# a failed inversion cannot overflow it.
-function _compound_lattice_cap(d::Compound)
+# `_compound_nmax` of the count, and the lattice point beyond which the
+# `Discrete` routes report zero mass and CDF one. On `{N <= n_hi}` the sum is
+# at most `n_hi` times the largest summand, and the largest of `n_hi` i.i.d.
+# summands exceeds the summand's `1 - _CONVOLVED_TAIL / n_hi` quantile with
+# probability at most `_CONVOLVED_TAIL` (union bound), so the mass beyond `n_hi
+# * x_hi` is at most `2 * _CONVOLVED_TAIL`. Without this cap an evaluation at a
+# far-tail point would allocate and fill a lattice vector of that length, where
+# the other members' folds return a typed zero once their clamped window is
+# empty. The bound is a primal `Float64` (both quantiles are
+# `_window_quantile`-stripped) and is compared, never converted to an `Int`, so
+# the sentinel `_window_quantile` returns on a failed inversion cannot overflow
+# it.
+function _compound_ends(d::Compound)
     n_hi = _compound_nmax(d.count)
     x_hi = _window_quantile(d.summand, 1 - _CONVOLVED_TAIL / n_hi)
-    return n_hi * x_hi
+    return n_hi, n_hi * x_hi
 end
 
 # ---------------------------------------------------------------------------
@@ -497,7 +497,7 @@ _summand_masses(summand, zmax::Int) = [pdf_ad_safe(summand, j) for j in 0:zmax]
 # recursion is linear, so it can start from any number, with the log of what is
 # left to multiply by held apart. The masses are kept below one, so that this
 # last factor underflows only where they do.
-function _lattice_pmf(count::_PanjerCount, f, d)
+function _lattice_pmf(count::_PanjerCount, f, nmax)
     a, b, c, log_g0 = _panjer_terms(count, f[1])
     scale = inv(c)
     g0 = exp(log_g0)
@@ -532,7 +532,7 @@ end
 # sign and lose every digit when `p` is large. Its law is instead that of `n`
 # terms that are each zero with probability `1 - p`: the `n`-th power of the law
 # of one, by repeated squaring.
-function _lattice_pmf(count::Binomial, f, d)
+function _lattice_pmf(count::Binomial, f, nmax)
     n, p = params(count)
     term = [j == 1 ? 1 - p + p * f[j] : p * f[j] for j in eachindex(f)]
     n == 0 && return [oftype(term[1], j == 1) for j in eachindex(f)]
@@ -547,9 +547,8 @@ end
 # The direct mixture `g_z = Σ_{n = 0}^{nmax} P(N = n) f^{*n}(z)` for any other
 # count, with each `n`-fold pmf built from the last. `f^{*0}` is the unit mass
 # at zero.
-function _lattice_pmf(count, f, d)
+function _lattice_pmf(count, f, nmax)
     zmax = length(f) - 1
-    nmax = _mixture_nmax(d, zmax)
     p0 = pdf_ad_safe(count, 0)
     T = typeof(p0 * f[1])
     g = Vector{T}(undef, zmax + 1)
@@ -580,29 +579,22 @@ function _lattice_dot(f, g, first, last)
     return acc
 end
 
-# How many count terms the direct mixture sums: exactly `zmax` when the
-# summand is bounded away from zero (`f^{*n}(z) = 0` for `n > z`, so the
-# mixture is finite and exact with no clamp), the count's tail-clamped
-# quantile otherwise.
-function _mixture_nmax(d::Compound, zmax::Int)
-    minimum(d.summand) >= 1 && return zmax
-    return _compound_nmax(d.count)
-end
-
 # The masses up to the largest of the points `zs`, one number or a batch, with
-# points beyond the tail-clamp cap (see `_compound_lattice_cap`) left out.
-function _lattice_masses(d::Compound, cap, zs)
+# points beyond the tail-clamp cap (see `_compound_ends`) left out.
+function _lattice_masses(d::Compound, n_hi, cap, zs)
     zmax = maximum(zs; init = 0) do z
         x = primal(z)
         0 <= x <= cap ? floor(Int, x) : 0
     end
-    return _lattice_pmf(d.count, _summand_masses(d.summand, zmax), d)
+    # A summand of one or more cannot add up to `z` in more than `z` terms.
+    nmax = minimum(d.summand) >= 1 ? zmax : n_hi
+    return _lattice_pmf(d.count, _summand_masses(d.summand, zmax), nmax)
 end
 
 # P(Z = z) on the lattice; zero off it, outside the support, and beyond the cap.
 function _pdf_route(d::_DiscreteCompound, zs)
-    cap = _compound_lattice_cap(d)
-    g = _lattice_masses(d, cap, zs)
+    n_hi, cap = _compound_ends(d)
+    g = _lattice_masses(d, n_hi, cap, zs)
     return map(z -> _lattice_pdf(d, cap, g, z), zs)
 end
 function _lattice_pdf(d, cap, g, z)
@@ -616,8 +608,8 @@ end
 # points; the total mass (one for a proper summand) beyond the cap. The running
 # sum seeds from `g_0`.
 function _cdf_route(d::_DiscreteCompound, zs)
-    cap = _compound_lattice_cap(d)
-    g = _lattice_masses(d, cap, zs)
+    n_hi, cap = _compound_ends(d)
+    g = _lattice_masses(d, n_hi, cap, zs)
     return map(z -> _lattice_cdf(d, cap, g, z), zs)
 end
 function _lattice_cdf(d, cap, g, z)
