@@ -40,11 +40,22 @@ end
 @testitem "a batch of points gives what each point gives" begin
     using Distributions, ForwardDiff
 
+    # A law with no `eltype`, which `Base` then gives as `Any`.
+    struct NoEltype end
+    for f in (:pdf, :logpdf, :cdf, :quantile)
+        @eval Distributions.$f(::NoEltype, x::Real) = $f(Gamma(2.0, 1.0), x)
+    end
+    Base.minimum(::NoEltype) = 0.0
+    Base.maximum(::NoEltype) = Inf
+
     x, y = Gamma(2.0, 1.0), LogNormal(0.5, 0.4)
     three = convolved(x, Gamma(1.5, 2.0), y; method = NumericSolver())
     for (d, xs) in (
                 (convolved(x, y), collect(0.5:0.5:20.0)),
                 (three, [2.0, 6.0, 15.0]),
+                (three, Real[2, 6.0]),
+                (convolved(NoEltype(), y), [0.5, 2.0, 6.0]),
+                (convolved(Uniform(), NoEltype()), [0.5, 2.0, 6.0]),
                 # A part with no lower end, and a closed form.
                 (convolved(x, Normal(0.0, 1.0)), [-1.0, 0.5, 2.0, 4.0]),
                 (convolved(Normal(0.0, 1.0), Normal(1.0, 2.0)), [1.0, 3.5]),

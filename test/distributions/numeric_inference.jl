@@ -31,7 +31,7 @@
 
         build === convolved || continue
         batch = Float32.(collect(xs))
-        for f in (cdf, pdf)
+        for f in (cdf, pdf, logpdf)
             @test @inferred(f(d32, batch)) isa Vector{Float32}
             @test f(d32, batch) ≈ map(x -> f(d32, x), batch) rtol = 1.0e-4
         end
