@@ -195,6 +195,21 @@ broken_scenario_names() = String[]
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
 backend_broken_scenarios() = Dict{String, Set{String}}()
 
+"""
+Points at which the harness replays a compiled tape, for the scenarios where
+its own points would put a truncation outside the law: a negative lower bound
+for a `LogNormal`, or one with almost no probability below it.
+"""
+replay_points() = Dict(
+    "Convolved truncated LogNormal+Weibull batch numerical" => [
+        [0.3, 0.4, 0.1, 6.0, 1.2, 1.5], [0.9, 0.9, 0.8, 14.0, 2.5, 3.0],
+        [1.2, 0.5, 1.5, 7.0, 0.8, 4.0],
+    ],
+    "Convolved truncated and censored delay+Uniform logccdf" => [
+        [1.4, 0.8, 0.3, 6.5], [0.6, 0.4, 1.1, 12.0], [1.8, 1.0, 0.5, 9.0],
+    ],
+)
+
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
 
