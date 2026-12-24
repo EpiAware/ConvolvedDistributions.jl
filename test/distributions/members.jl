@@ -430,6 +430,7 @@ end
         same = build(map(real, parts)...; method = NumericSolver())
         for f in (pdf, logpdf, cdf, ccdf, logcdf, logccdf)
             @test f(d, 1.0) ≈ f(same, 1.0) rtol = 1.0e-6
+            @test f(d, [1.0, 2.5]) == [f(d, 1.0), f(d, 2.5)]
         end
         @test extrema(d) == extrema(same)
         build === ratio || @test mean(d) ≈ mean(same)
