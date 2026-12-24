@@ -175,3 +175,64 @@ end
         zeros(3), tape, [1.5, 1.2, 2.0]
     )
 end
+
+# The fields of a callable struct are rebuilt with the law that holds it.
+@testitem "A tape rebuilds the family of a mixed law from its fields" tags = [
+    :ad, :reversediff, :reversediff_compiled,
+] begin
+    using ADFixtures: _Thinned
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: extinction_probability
+    import ForwardDiff, ReverseDiff
+
+    struct Spread{T, W}
+        half::T
+        widths::W
+        scale::Int
+    end
+    (f::Spread)(m) = Normal(m, f.scale * f.half + sum(f.widths))
+    # No field can hold a number that is differentiated.
+    struct Fixed
+        width::Float64
+        unit::Symbol
+    end
+    (f::Fixed)(m) = Normal(m, f.width)
+
+    extinct(d) = extinction_probability(d; generations = 20)
+    count = NegativeBinomial(0.5, 0.1)
+    cases = (
+        # The parameters of the law alone, of the count alone and of both.
+        x -> extinct(mixed(_Thinned(count), Beta(x[1], x[2]))),
+        x -> extinct(
+            mixed(_Thinned(NegativeBinomial(x[1], x[3])), Beta(2.0, 3.0))
+        ),
+        x -> extinct(
+            mixed(_Thinned(NegativeBinomial(x[1], x[3])), Beta(x[2], 3.0))
+        ),
+        # Numbers and a tuple, in a family of continuous laws.
+        x -> cdf(
+            convolved(
+                mixed(Spread(x[3], (x[1], 0.2), 2), Gamma(x[1], x[2])),
+                Exponential(1.0)
+            ), 3.4
+        ),
+        x -> cdf(
+            convolved(
+                mixed(Fixed(1.5, :day), Gamma(x[1], x[2])), Exponential(x[3])
+            ), 3.4
+        ),
+    )
+    points = ([2.0, 1.0, 0.1], [0.6, 2.5, 0.7], [5.0, 0.4, 0.3])
+    for f in cases, recorded in points
+        @test ReverseDiff.gradient(f, recorded) ≈
+            ForwardDiff.gradient(f, recorded) rtol = 1.0e-8 atol = 1.0e-12
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        for replayed in points
+            gradient = ReverseDiff.gradient!(zeros(3), tape, replayed)
+            fresh = ForwardDiff.gradient(f, replayed)
+            @test gradient ≈ fresh rtol = 1.0e-8 atol = 1.0e-12
+            value = ReverseDiff.value(tape.tape.output)
+            @test value ≈ f(replayed) rtol = 1.0e-10
+        end
+    end
+end
