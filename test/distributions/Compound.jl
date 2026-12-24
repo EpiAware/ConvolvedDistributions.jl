@@ -597,3 +597,18 @@ end
     @test pdf(seen, ks) ≈ pdf.(expected, ks) rtol = 1.0e-7
     @test cdf(seen, ks) ≈ cdf.(expected, ks) rtol = 1.0e-7
 end
+
+@testitem "loglikelihood of a batch is the sum of its logpdf" begin
+    using Distributions
+
+    for (d, xs) in (
+            (compound(Poisson(3.0), Geometric(0.4)), [4, 0, 9, 4]),
+            (compound(Poisson(3.0), Gamma(2.0, 1.0)), [4.0, 0.0, 9.5]),
+            (convolved(Gamma(2.0, 1.0), LogNormal(1.0, 0.5)), [4.0, 1.0]),
+            (convolved(Poisson(2.0), Geometric(0.4)), 0:5),
+        )
+        @test loglikelihood(d, xs) == sum(logpdf(d, xs))
+        @test loglikelihood(d, xs) ≈ sum(x -> logpdf(d, x), xs)
+        @test loglikelihood(d, xs[1:0]) == 0
+    end
+end

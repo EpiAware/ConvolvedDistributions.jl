@@ -840,6 +840,11 @@ pdf(d::Compound, zs::AbstractVector{<:Real}) =
 logpdf(d::Compound, zs::AbstractVector{<:Real}) =
     _answer(compound_logpdf, d, zs)
 
+# Distributions.jl scores each point alone, and a batch shares its work.
+Distributions.loglikelihood(
+    d::Union{Convolved, Compound}, zs::AbstractVector{<:Real}
+) = sum(logpdf(d, zs))
+
 @doc "
 
 Compute the quantile (inverse CDF) of the random sum.
