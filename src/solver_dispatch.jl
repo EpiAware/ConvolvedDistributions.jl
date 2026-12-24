@@ -272,11 +272,12 @@ using ConvolvedDistributions, Distributions
 
 d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
 ConvolvedDistributions.convolved_cdf(
-    d, (Gamma(2.0, 1.5), Uniform(0.0, 2.0)), 3.0, AnalyticalSolver())
+    d, (Gamma(2.0, 1.5), Uniform(0.0, 2.0)), 3.0, AnalyticalSolver()
+) ≈ 0.379171611644654
 
 # output
 
-0.3791716116446539
+true
 ```
 
 See also: [`Convolved`](@ref)
@@ -1630,7 +1631,7 @@ function ratio_logpdf(
         z::Real, method::AnalyticalSolver
     )
     return _ratio_analytic_arm(
-        ratio_logpdf, logpdf, d, components, z,
+        ratio_logpdf, logpdf_ad_safe, d, components, z,
         method
     )
 end

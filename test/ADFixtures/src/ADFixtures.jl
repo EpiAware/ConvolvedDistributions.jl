@@ -17,7 +17,7 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf
+    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, logmass
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
@@ -395,6 +395,39 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(abs2, cdf(convolved(Gamma(θ[1], θ[2]), window), xs))
         end,
         [2.0, 1.3, 0.0, 1.0], [0.4, 1.0, 2.0, 3.0, 5.0]
+    )
+    _push!(
+        "Convolved Gamma+Uniform batched cdf at a view and a range",
+        (θ, xs) -> begin
+            d = convolved(Gamma(θ[1], θ[2]), Uniform(0.0, 1.0))
+            sum(abs2, cdf(d, view(xs, 2:4))) + sum(abs2, cdf(d, 1.0:3.0))
+        end,
+        [2.0, 1.3], [0.4, 1.0, 2.0, 3.0, 5.0]
+    )
+    # Days of a delay cut off at bounds that are fitted too: inside them, across
+    # them and beyond.
+    _push!(
+        "Convolved truncated and censored delay+Uniform logccdf",
+        (θ, xs) -> begin
+            law, window = LogNormal(θ[1], θ[2]), Uniform(0.0, 1.0)
+            cut = convolved(truncated(law, θ[3], θ[4]), window)
+            held = convolved(censored(law, θ[3], θ[4]), window)
+            sum(logccdf(cut, xs)) + logcdf(cut, xs[2]) +
+                sum(logccdf(held, xs)) + logcdf(held, xs[2])
+        end,
+        [1.0, 0.5, 0.7, 8.0], [0.4, 1.3, 3.0, 8.5]
+    )
+    # The last day is far enough out for the mass to underflow.
+    _push!(
+        "Convolved delay+Uniform log mass of days",
+        (θ, days) -> begin
+            window = Uniform(0.0, θ[4])
+            sum((Gamma(θ[1], θ[2]), LogNormal(θ[3], θ[2]))) do delay
+                d = convolved(delay, window)
+                return sum(x -> logmass(d, x, x + 1), days)
+            end
+        end,
+        [2.0, 0.4, 1.0, 1.0], [-0.5, 1.0, 2.0, 400.0]
     )
     # A density in a window is a difference of two of the delay's masses.
     _push!(

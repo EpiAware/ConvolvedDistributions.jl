@@ -62,12 +62,15 @@ using Distributions: Distributions, UnivariateDistribution,
     Normal, Pareto, Poisson, Bernoulli, Binomial, Geometric, NegativeBinomial,
     TDist, Uniform, Weibull, dof, location, ntrials, succprob, scale, shape,
     meanlogx, stdlogx, quantile, support, probs, partype, Distribution,
-    Univariate, ValueSupport
+    Truncated, Univariate, ValueSupport
 
 # Extended by the combination types in `mgf.jl`
 import Distributions: mgf
 
+using ForwardDiff: ForwardDiff, Dual, Partials, partials
+using IrrationalConstants: invsqrt2, logtwo
 using LogExpFunctions: log1mexp
+using SpecialFunctions: erfcx, gamma_inc, logerfc, loggamma, trigamma
 
 # The shared EpiAware AD-safety layer: the tape-strip pair keeps quadrature
 # hyperparameters (window endpoints, panel breaks) off the AD path, and the
@@ -157,6 +160,9 @@ include("vocabulary.jl")
 include("solver_dispatch.jl")
 include("fourier.jl")
 include("tilted_window.jl")
+include("mass.jl")
+include("forward_rule.jl")
+include("window_tails.jl")
 include("uniform_window.jl")
 include("windowed_sum.jl")
 include("point_masses.jl")

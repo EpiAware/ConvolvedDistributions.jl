@@ -104,10 +104,7 @@ end
                 @test pdf(d, hi + 1.0) == ccdf(d, hi + 1.0) == 0.0
                 @test logpdf(d, hi + 1.0) == -Inf
             end
-            # Distributions gives `NaN` at infinity for a `BetaPrime`, which a
-            # ratio of two `Gamma`s is.
-            infinite = params(d) == ((2.0, 1.5), (3.0, 0.5)) ? () : (-Inf, Inf)
-            for x in (-1.0e10, 1.0e10, infinite...)
+            for x in (-1.0e10, 1.0e10, -Inf, Inf)
                 @test pdf(d, x) >= 0.0
                 @test 0.0 <= cdf(d, x) <= 1.0
                 @test !isnan(logpdf(d, x)) && !isnan(logcdf(d, x))

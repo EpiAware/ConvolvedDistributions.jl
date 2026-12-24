@@ -1,16 +1,20 @@
-# The closed form of a delay plus a window weighs two forms of its survival
-# rather than switching between them, so a tape recorded where one is accurate
-# holds where the other is.
+# A tape recorded where one form of a window's survival is accurate holds where
+# another is.
 @testitem "A compiled tape of a window's survival replays far away" tags = [
     :ad, :reversediff_compiled,
 ] begin
     using ConvolvedDistributions, Distributions
+    using EpiAwareADTools: truncated_ad_safe
     import ForwardDiff, ReverseDiff
 
     window = Uniform(0.0, 1.0)
+    cut_off(k, θ) = truncated_ad_safe(Gamma(k, θ), 1.0, 12.5)
     laws = (
         (LogNormal, [1.5, 0.5], [1.5, 9.0]),
         (LogNormal, [1.5, 9.0], [2.0, 0.6]),
+        (Gamma, [2.0, 1.0], [2.0, 20.0]), (Gamma, [2.0, 20.0], [2.0, 1.0]),
+        (Gamma, [2.0, 20.0], [2.0, 0.01]),
+        (cut_off, [2.0, 1.0], [2.0, 20.0]),
         (Pareto, [2.0, 1.5], [0.3, 1.5]), (Pareto, [0.3, 1.5], [2.0, 1.5]),
     )
     for (law, recorded, replayed) in laws

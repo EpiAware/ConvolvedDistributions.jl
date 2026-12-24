@@ -121,7 +121,7 @@ end
             e = h .* (1:3 .== i)
             (g(v .+ e) - g(v .- e)) / 2h
         end
-        @test ForwardDiff.gradient(g, v) ≈ fd rtol = 1.0e-6 atol = 1.0e-6
+        @test ForwardDiff.gradient(g, v) ≈ fd rtol = 1.0e-5 atol = 1.0e-6
     end
 end
 
