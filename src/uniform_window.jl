@@ -200,7 +200,8 @@ function _expectation_between(
     M_h = pe(h)
     N_l, N_h = _held_finite(upe(l)), _held_finite(upe(h))
     lower, upper = M_h^2, N_l^2
-    weight = upper / (lower + upper)
+    # Both squares can underflow, far above a law whose mean is zero.
+    weight = upper / (lower + upper + floatmin(typeof(primal(upper))))
     return weight * (M_h - M_l) + (1 - weight) * (N_l - N_h)
 end
 # The incomplete beta behind the lower one loses more than that by a shape of 1.
@@ -1007,10 +1008,31 @@ end
 # quadrature (solver_dispatch.jl), which is accurate only to the
 # quadrature's own error and diverges from the closed-form `cdf` the
 # same distribution reports.
-@inline _uw_log_prob(p) = p <= 0 ? oftype(float(p), -Inf) : log(p)
-
-_uw_logcdf(component, window, x, pe) =
-    _uw_log_prob(uniform_window_cdf(component, window, x, pe))
+function _uw_logcdf(p, component, window, x)
+    _underflows(p) || return log(p)
+    h, w = x - minimum(window), maximum(window) - minimum(window)
+    across = min(w, h - minimum(component))
+    return _uw_log_tail(logcdf_ad_safe, p, component, h, -across, w)
+end
+function _uw_logccdf(p, component, window, x)
+    _underflows(p) || return log(p)
+    l, w = x - maximum(window), maximum(window) - minimum(window)
+    across = min(w, maximum(component) - l)
+    return _uw_log_tail(logccdf_ad_safe, p, component, l, across, w)
+end
+# The log of a mean that underflows, from the log tail of the law. Its hazard at
+# the larger end gives how much of the window counts.
+function _uw_log_tail(log_tail::F, p, component, near, across, w) where {F}
+    primal(across) == 0 && return oftype(float(p), -Inf)
+    t = primal(near)
+    top = primal(log_tail(component, t))
+    isfinite(top) || return oftype(float(p), -Inf)
+    fall = exp(primal(logpdf(component, t)) - top)
+    return convert(
+        typeof(float(p)),
+        _log_mean_exp(u -> log_tail(component, u), fall, near, across, w)
+    )
+end
 
 # Close to one, the log CDF is read from the survival, whose digits rounding
 # towards one would lose. A closed form is right to a few `eps`, so further out
@@ -1027,7 +1049,10 @@ function convolved_logcdf(
         m::AnalyticalSolver
     )
     component, window = components
-    l = _uw_logcdf(component, window, x, partial_expectation(component))
+    l = _uw_logcdf(
+        uniform_window_cdf(component, window, x, partial_expectation(component)),
+        component, window, x
+    )
     return _log_near_one(l, d, components, x, m)
 end
 
@@ -1045,8 +1070,9 @@ function convolved_logcdf(
         m::AnalyticalSolver
     )
     component, window = components
-    l = _uw_log_prob(
-        uniform_window_cdf(component, window, x, partial_expectation(component))
+    l = _uw_logcdf(
+        uniform_window_cdf(component, window, x, partial_expectation(component)),
+        component, window, x
     )
     return _log_near_one(l, d, components, x, m)
 end
@@ -1060,7 +1086,8 @@ function convolved_logcdf(
     if _window_needs_numeric(comp)
         return convolved_logcdf(d, components, x, NumericSolver(m.solver))
     end
-    l = _uw_log_prob(_special_window_cdf(d, comp, components[2], x, m))
+    q = _special_window_cdf(d, comp, components[2], x, m)
+    l = _uw_logcdf(q, comp, components[2], x)
     return _log_near_one(l, d, components, x, m)
 end
 
@@ -1133,7 +1160,7 @@ function convolved_logccdf(
         m::AnalyticalSolver
     )
     q = convolved_ccdf(d, components, x, m)
-    return q <= 0 ? oftype(float(q), -Inf) : log(q)
+    return _uw_logccdf(q, components[1], components[2], x)
 end
 
 function convolved_logccdf(
@@ -1150,7 +1177,7 @@ function convolved_logccdf(
         m::AnalyticalSolver
     )
     q = convolved_ccdf(d, components, x, m)
-    return q <= 0 ? oftype(float(q), -Inf) : log(q)
+    return _uw_logccdf(q, components[1], components[2], x)
 end
 
 function convolved_logccdf(
@@ -1163,7 +1190,7 @@ function convolved_logccdf(
         return convolved_logccdf(d, components, x, NumericSolver(m.solver))
     end
     q = _special_window_ccdf(d, comp, components[2], x, m)
-    return q <= 0 ? oftype(float(q), -Inf) : log(q)
+    return _uw_logccdf(q, comp, components[2], x)
 end
 
 function convolved_logccdf(

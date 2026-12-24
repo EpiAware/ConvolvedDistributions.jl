@@ -174,17 +174,24 @@ end
 function _log_mean_tail(::Type{L}, upper, h, w, p) where {L}
     l = h - w
     upper && primal(l) <= 0 && return _logtail(L, true, h, p)
-    near, side = upper ? (l, 1) : (h, -1)
-    across = upper || primal(l) > 0 ? w : h
-    top = _logtail(L, upper, near, p)
+    near = upper ? l : h
+    across = upper ? w : -(primal(l) > 0 ? w : h)
     p0 = map(primal, p)
     log_tail(t) = _logtail(L, upper, t, p0)
     fall = abs(ForwardDiff.derivative(log_tail, primal(near)))
-    reach = primal(across) * fall > 14 ? oftype(across, 14 / fall) : across
-    mean_ = gl_integrate(zero(primal(near)), one(primal(near)), _PANEL_GL) do u
-        exp(_logtail(L, upper, near + side * reach * u, p) - top)
+    return _log_mean_exp(t -> _logtail(L, upper, t, p), fall, near, across, w)
+end
+# The log of the integral of `exp(g)` from `near` to `near + across`, over `w`.
+# Only the part near the larger end counts, where `g` falls at the rate `fall`.
+function _log_mean_exp(g::G, fall, near, across, w) where {G}
+    counts = 14 / fall
+    reach = abs(primal(across)) > counts ? oftype(across, copysign(counts, primal(across))) :
+        across
+    top = g(near)
+    mean_ = gl_integrate(zero(fall), one(fall), _PANEL_GL) do u
+        exp(g(near + reach * u) - top)
     end
-    return top + log(reach / w * mean_)
+    return top + log(abs(reach) / w * mean_)
 end
 _log_mean(::Type{L}, v, upper, h, w, p) where {L} =
     _underflows(v) ? _log_mean_tail(L, upper, h, w, p) : log(v)
