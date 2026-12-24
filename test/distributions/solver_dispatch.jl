@@ -164,13 +164,11 @@ end
     end
 end
 
-@testitem "Analytic collapse works for any component count (review A)" begin
+@testitem "any pair of a longer sum can have a closed form" begin
     using ConvolvedDistributions: evaluation_path
     using Distributions
 
-    # Three components, no arm restricted to exactly two: the two
-    # equal-scale Gammas are not adjacent, so this exercises the
-    # any-pair search, not just a left-to-right adjacent fold.
+    # The two that add up are not next to each other.
     d = convolved(Gamma(2.0, 1.5), Normal(0.0, 1.0), Gamma(3.0, 1.5))
     ref_gammas = convolve(Gamma(2.0, 1.5), Gamma(3.0, 1.5))
     ref = convolved(ref_gammas, Normal(0.0, 1.0); method = NumericSolver())
@@ -178,15 +176,9 @@ end
         @test cdf(d, x) ≈ cdf(ref, x)
         @test pdf(d, x) ≈ pdf(ref, x)
     end
-    # Collapsing to two components (one analytic, one raw) rather than
-    # falling straight to three-way quadrature is not fully analytic
-    # (the Gamma/Normal pair itself has no closed form), so this reports
-    # :numeric, matching the reduced quadrature `cdf` actually runs.
+    # The two that are left have no closed form.
     @test evaluation_path(d) === :numeric
 
-    # Four equal-scale Gammas, scrambled: every pair collapses, so the
-    # fold reduces all the way to one distribution regardless of which
-    # pair it happens to pick first, and reports :analytic.
     d4 = convolved(
         Gamma(1.0, 1.5), Gamma(3.0, 1.5), Gamma(2.0, 1.5), Gamma(4.0, 1.5)
     )

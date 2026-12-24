@@ -142,6 +142,7 @@ end
         Gamma(0.2, 1.0), Weibull(0.5, 2.0), Gamma(1.3, 0.01),
         LogNormal(0.0, 1.0), truncated(Gamma(0.3, 1.0), 0.0, 5.0),
         Beta(0.4, 0.6), Uniform(1.0, 2.0), Normal(4.0, 0.5),
+        InverseGamma(3.0, 8.0), Pareto(2.5, 1.0),
     )
     for (i, x) in enumerate(components), y in components[(i + 1):end]
         for p in (0.01, 0.5, 0.99)
@@ -475,30 +476,6 @@ end
         for d in (convolved(generation, gap), convolved(gap, generation))
             @test cdf(d, x) ≈ p atol = 1.0e-9
             @test ccdf(d, x) ≈ 1 - p atol = 1.0e-9
-        end
-    end
-end
-
-@testitem "The order of the parts does not matter" begin
-    using Distributions
-
-    delays = (
-        Gamma(0.5, 6.0), Gamma(1.0, 2.0), Gamma(2.5, 2.0), Exponential(5.0),
-        Weibull(0.8, 5.0), Weibull(2.0, 3.0), LogNormal(1.6, 0.5),
-        LogNormal(0.5, 1.2), InverseGamma(3.0, 8.0), Uniform(0.0, 2.0),
-        Beta(2.0, 3.5), Normal(3.0, 2.0), Pareto(2.5, 1.0),
-    )
-    n = NumericSolver()
-    parts = (
-        delays...,
-        difference(Gamma(0.5, 6.0), Exponential(5.0); method = n),
-        difference(LogNormal(1.6, 0.5), Weibull(0.8, 5.0); method = n),
-    )
-    for i in eachindex(parts), j in 1:(i - 1), x in (-3.0, 0.5, 4.0, 15.0)
-        d = convolved(parts[i], parts[j]; method = n)
-        swapped = convolved(parts[j], parts[i]; method = n)
-        for f in (cdf, ccdf, pdf)
-            @test f(d, x) ≈ f(swapped, x) atol = 2.0e-6
         end
     end
 end
