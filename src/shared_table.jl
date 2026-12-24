@@ -7,7 +7,7 @@
 # the points. The nodes crowd towards both ends of a cell, as a double
 # exponential rule has them, so a density may diverge at zero.
 
-const _CELL_NODES = 48
+const _CELL_NODES = 64
 const _CELL = let last = 3.6, step = 2last / (_CELL_NODES - 1)
     at = ntuple(j -> -last + (j - 1) * step, _CELL_NODES)
     # The distance of a node from the lower end; from the upper it is mirrored.
@@ -19,6 +19,8 @@ end
 const _CELL_WIDTHS = 0.75
 # A table of more cells than this for each point costs more than it saves.
 const _CELLS_PER_POINT = 1.5
+# The most mass a part may have below the first node.
+const _MISSED_MASS = 1.0e-7
 
 # The points as the number of cells below each, and the width of a cell. There
 # are no cells where the table does not serve the batch.
@@ -48,8 +50,12 @@ _table_pair(d::_WindowedSum) =
     split = ceil(step / (_CELL_WIDTHS * narrowest))
     most = maximum(xs) / step * split
     0 < most <= _CELLS_PER_POINT * length(xs) || return _NO_CELLS
+    first_node = step / split * first(_CELL.nodes)
+    all(c -> cdf(_primal_law(c), first_node) <= _MISSED_MASS, parts) ||
+        return _NO_CELLS
     below = [round(Int, x / step) * Int(split) for x in xs]
-    middle = sum(c -> _window_quantile(c, 0.5), _sum_terms(last(_table_pair(d))))
+    others = _sum_terms(last(_table_pair(d)))
+    middle = sum(c -> _window_quantile(c, 0.5), others)
     return _Cells(below, step / split, middle)
 end
 
@@ -106,8 +112,9 @@ function _fill_table(f::F, d, cells, nodes, weights) where {F}
     end
     return table
 end
-_integrated(C, cells) =
-    _fill_table(pdf_ad_safe, C, cells, _CELL.nodes, cells.width .* _CELL.weights)
+_integrated(C, cells) = _fill_table(
+    pdf_ad_safe, C, cells, _CELL.nodes, cells.width .* _CELL.weights
+)
 _mirrored(f::F, R, cells) where {F} =
     _fill_table(f, R, cells, reverse(_CELL.nodes), map(one, _CELL.weights))
 
@@ -157,7 +164,8 @@ end
 function _table_cdf(d, cells)
     C, R = _table_pair(d)
     A = _planes(_integrated(C, cells))
-    _survives(d) || return _table_sums(A, _mirrored(cdf_ad_safe, R, cells), cells)
+    _survives(d) ||
+        return _table_sums(A, _mirrored(cdf_ad_safe, R, cells), cells)
     # The smaller of the CDF and the survival at each node gives both.
     middle = cells.middle
     smaller(R, r) = r > middle ? -_mass_above(R, r) : cdf_ad_safe(R, r)
@@ -168,7 +176,8 @@ function _table_cdf(d, cells)
     above = _planes(map(b -> b < 0 ? -b : 1 - b, B))
     for (i, n) in pairs(cells.below)
         out[i] > _NEAR_ONE || continue
-        out[i] = 1 - _table_sum(A, above, n) - _mass_above(C, n * _fixed(cells.width))
+        past = _mass_above(C, _held(n * cells.width))
+        out[i] = 1 - _table_sum(A, above, n) - past
     end
     return out
 end
@@ -181,14 +190,15 @@ end
 function _by_table(table::F, d, xs, cells) where {F}
     values = forward_differentiated(table, d, Constant(cells))
     S = _quad_eltype(d, first(xs))
-    return map((v, moved) -> _narrow(S, v + moved), values, _moves(table, d, xs, cells))
+    moves = _moves(table, d, xs, cells)
+    return map((v, move) -> _narrow(S, v + move), values, moves)
 end
 _moves(table, d, xs::AbstractVector{<:Integer}, cells) = zero(xs)
 _moves(table::F, d, xs, cells) where {F} =
     _forward_rule(_Moves(table, _fixed(d), cells), xs, one(eltype(xs)))
 
-# Zero, with the derivative of each value in its point. A wider cell scales every
-# point alike, so the derivative in the width gives those of all the points.
+# Zero, with the derivative of each value in its point. A wider cell scales all
+# the points alike, so the derivative in the width gives that in each of them.
 struct _Moves{F, L, C}
     table::F
     law::L
