@@ -20,10 +20,16 @@ _as_float(d, x, f::F, rest...) where {F} = float(f(d, x, rest...))
 # `generic`, such as `convolved_cdf`, for the methods of a combination.
 function _answer(generic::F, d, x) where {F}
     _has_own_rule(d, generic) && return _direct(d, x, generic)
-    return _replayed(_direct, d, x, generic)
+    _is_plain(eltype(x)) && return _replayed(_direct, d, x, generic)
+    return _replayed(_direct_apart, d, x, generic)
 end
 _has_own_rule(d, generic) = false
 _direct(d, x, generic::F) where {F} = generic(d, _parts(d), x, d.method)
+# The pass over a tape carries a derivative for every point on it, which one
+# table for them all would have to carry too. A `Vector{Real}` has no table.
+_direct_apart(d, x::Real, generic::F) where {F} = _direct(d, x, generic)
+_direct_apart(d, x, generic::F) where {F} =
+    _direct(d, convert(Vector{Real}, x), generic)
 
 _parts(d::Convolved) = d.components
 _parts(d::Union{Difference, Product, Ratio}) = (d.x, d.y)

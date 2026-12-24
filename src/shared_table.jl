@@ -37,6 +37,9 @@ _table_pair(d::_WindowedSum) =
     d.components[2], convolved(d.components[1], d.components[3])
 
 @noinline _cells(d, xs) = _NO_CELLS
+# Points with a first derivative, which the table has, and no higher one.
+_cells(d, xs::AbstractVector{<:Dual{<:Any, <:AbstractFloat}}) =
+    _cells(d, map(ForwardDiff.value, xs))
 @noinline function _cells(
         d, xs::AbstractVector{<:Union{AbstractFloat, Integer}}
     )
@@ -196,6 +199,8 @@ end
 _moves(table, d, xs::AbstractVector{<:Integer}, cells) = zero(xs)
 _moves(table::F, d, xs, cells) where {F} =
     _forward_rule(_Moves(table, _fixed(d), cells), xs, one(eltype(xs)))
+_moves(table::F, d, xs::AbstractVector{<:Dual}, cells) where {F} =
+    _forward_rule(_Moves(table, d, cells), xs, one(eltype(xs)))
 
 # Zero, with the derivative of each value in its point. A wider cell scales all
 # the points alike, so the derivative in the width gives that in each of them.
@@ -211,7 +216,7 @@ function _carry(f::_Moves, x::Dual, one)
     scaled = _Cells(below, Dual{_RuleTag}(width, width), f.cells.middle)
     values = f.table(f.law, scaled)
     slopes = map(values, below) do value, n
-        n == 0 ? zero(width) : partials(value, 1) / (n * width)
+        partials(value, 1) / (n == 0 ? one(width) : n * width)
     end
     return slopes, 1
 end

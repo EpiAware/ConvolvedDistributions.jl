@@ -103,3 +103,30 @@ end
             ForwardDiff.derivative(loglik, hi) rtol = 1.0e-5
     end
 end
+
+@testitem "derivatives of a batch of days in the days and the delays" begin
+    using Distributions
+    using ForwardDiff: gradient, hessian, jacobian
+
+    θ, days = [2.1, 3.3, 1.55, 0.52], collect(1.0:12.0)
+    laws = (
+        t -> convolved(Gamma(t[1], t[2]), LogNormal(t[3], t[4])),
+        t -> convolved(
+            Uniform(0.0, 1.0), Gamma(t[1], t[2]), LogNormal(t[3], t[4])
+        ),
+    )
+    batch(f, d, xs) = f(d, xs)
+    single(f, d, xs) = map(x -> f(d, x), xs)
+    for law in laws, f in (cdf, logpdf)
+        total(by, t, xs) = sum(abs2, by(f, law(t), xs))
+        both(by) = z -> total(by, z[1:4], z[5:end])
+        z = vcat(θ, days)
+        @test gradient(both(batch), z) ≈ gradient(both(single), z) rtol = 1.0e-5
+        @test hessian(both(batch), z) ≈ hessian(both(single), z) rtol = 1.0e-5
+        # Each of the two on its own, one inside the other.
+        mixed(by) = jacobian(t -> gradient(xs -> total(by, t, xs), days), θ)
+        @test mixed(batch) ≈ mixed(single) rtol = 1.0e-5
+        curve(by) = hessian(t -> total(by, t, days), θ)
+        @test curve(batch) ≈ curve(single) rtol = 1.0e-5
+    end
+end
