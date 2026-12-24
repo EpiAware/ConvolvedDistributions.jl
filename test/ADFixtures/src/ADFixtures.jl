@@ -323,14 +323,6 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                     LogNormal(θ[3], θ[4])
                 ), 40,
             ),
-            (
-                "sum with a mixture",
-                θ -> convolved(
-                    MixtureModel(
-                        [Gamma(θ[1], θ[2]), Gamma(1.5, 2.0)], [0.4, 0.6]
-                    ), LogNormal(θ[3], θ[4])
-                ), 20,
-            ),
         )
         both(θ, days) = sum(logpdf(law(θ), days)) + sum(cdf(law(θ), days))
         _push!(

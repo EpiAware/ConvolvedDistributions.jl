@@ -10,10 +10,6 @@
         convolved(Weibull(0.7, 4.0), Gamma(0.4, 9.0)),
         # A density that rises steeply from zero.
         convolved(InverseGamma(3.0, 8.0), Gamma(2.0, 3.0)),
-        convolved(
-            MixtureModel([Gamma(2.0, 2.0), LogNormal(2.0, 0.4)], [0.3, 0.7]),
-            Weibull(1.5, 6.0)
-        ),
         # A day-wide window, and one of two days.
         convolved(window, Gamma(2.0, 3.0), LogNormal(1.6, 0.5)),
         convolved(Uniform(0.0, 2.0), Gamma(1.5, 4.0), Weibull(1.2, 6.0)),
@@ -60,11 +56,11 @@ end
         @test !served(numeric(x, y), xs)
     end
     # A delay much narrower than a day, one with most of its mass next to zero,
-    # and ends or a jump that the nodes would not follow.
+    # ends or a jump that the nodes would not follow, and a law with arrays.
     for part in (
             LogNormal(1.6, 0.05), Gamma(0.05, 9.0), truncated(y, 0.5, 9.0),
             truncated(y; lower = 0.0), y + 1.0, Uniform(0.0, 4.0),
-            Normal(5.0, 1.0),
+            Normal(5.0, 1.0), MixtureModel([x, y], [0.3, 0.7]),
         )
         d = numeric(x, part)
         @test !served(d, days)

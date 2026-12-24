@@ -44,6 +44,8 @@ _cells(d, xs::AbstractVector{<:Dual{<:Any, <:AbstractFloat}}) =
         d, xs::AbstractVector{<:Union{AbstractFloat, Integer}}
     )
     _panel_rule(d.method.solver) isa _PanelRule{Nothing} || return _NO_CELLS
+    # A law that holds arrays, as a mixture does, has no one rule for its table.
+    isbits(_primal_law(d)) || return _NO_CELLS
     parts = _table_parts(d)
     (isempty(xs) || !all(isfinite, xs) || !all(_starts_at_zero, parts)) &&
         return _NO_CELLS
@@ -97,11 +99,9 @@ function _starts_at_zero(c::ContinuousUnivariateDistribution)
     return iszero(primal(low)) && !(low isa Dual && !iszero(partials(low))) &&
         maximum(c) == Inf && isempty(density_breaks(c)) && isempty(_masses(c))
 end
-_starts_at_zero(c::UnivariateMixture) = all(_starts_at_zero, components(c))
 
-# The distance between the quartiles, of the narrowest part of a mixture.
+# The distance between the quartiles.
 _spread(c) = _window_quantile(c, 0.75) - _window_quantile(c, 0.25)
-_spread(c::UnivariateMixture) = minimum(_spread, components(c))
 
 # `f(d, t)` at each node of each cell, times the weight of the node.
 function _fill_table(f::F, d, cells, nodes, weights) where {F}
@@ -202,8 +202,7 @@ _moves(table::F, d, xs, cells) where {F} =
 _moves(table::F, d, xs::AbstractVector{<:Dual}, cells) where {F} =
     _forward_rule(_Moves(table, d, cells), xs, one(eltype(xs)))
 
-# Zero, with the derivative of each value in its point. A wider cell scales all
-# the points alike, so the derivative in the width gives that in each of them.
+# Zero, with the derivative of each value in its point.
 struct _Moves{F, L, C}
     table::F
     law::L
@@ -211,15 +210,29 @@ struct _Moves{F, L, C}
 end
 _carry(f::_Moves, x, one) = nothing
 _visit(f::_Moves, state, x, one) = zero(x) * one, state
-function _carry(f::_Moves, x::Dual, one)
-    below, width = f.cells.below, f.cells.width
-    scaled = _Cells(below, Dual{_RuleTag}(width, width), f.cells.middle)
-    values = f.table(f.law, scaled)
-    slopes = map(values, below) do value, n
-        partials(value, 1) / (n == 0 ? one(width) : n * width)
-    end
-    return slopes, 1
-end
+_carry(f::_Moves, x::Dual, one) = _slopes(f.table, f.law, f.cells), 1
 function _visit(f::_Moves, (slopes, j), x::Dual, one)
     return slopes[j] * (x - ForwardDiff.value(x)) * one, (slopes, j + 1)
+end
+
+_slopes(::typeof(_table_cdf), d, cells) = _table_pdf(d, cells)
+# A wider cell scales all the points alike, so the derivative in the width gives
+# that in each of them.
+function _slopes(::typeof(_table_pdf), d, cells)
+    below, width = cells.below, cells.width
+    scaled = _Cells(below, Dual{_RuleTag}(width, width), cells.middle)
+    return map(_table_pdf(d, scaled), below) do value, n
+        partials(value, 1) / (n == 0 ? one(width) : n * width)
+    end
+end
+# A window's density is a difference of two CDFs, so its derivative is one of
+# two densities.
+function _slopes(::typeof(_table_pdf), d::_WindowedSum, cells)
+    X, Y, U = d.components
+    w, below = maximum(U), cells.below
+    from = below .- round(Int, primal(w) / cells.width)
+    both = _Cells([below; from], cells.width, cells.middle)
+    f = _table_pdf(convolved(X, Y; method = d.method), both)
+    n = length(below)
+    return [(f[i] - f[n + i]) / w for i in 1:n]
 end
