@@ -46,7 +46,7 @@ _kernel(::_Shortfall, op, R::_TailLaw, t, r) =
     _forward_rule(_Partial{false, _family(R)}(), r, _numbers(R)...)
 _kernel(::_Excess, op, R::_TailLaw, t, r) =
     _forward_rule(_Partial{true, _family(R)}(), r, _numbers(R)...)
-struct _Partial{Upper, L} end
+struct _Partial{Upper, L} <: Function end
 function (::_Partial{Upper, L})(r, p::Vararg{Real, N}) where {Upper, L, N}
     shared = _setup(L, p...)
     primal(r) > 0 || return Upper ? first(shared) - r : zero(first(shared) - r)

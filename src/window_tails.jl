@@ -208,7 +208,7 @@ end
 _log_mean(::Type{L}, v, upper, h, w, p) where {L} =
     _underflows(v) ? _log_mean_tail(L, upper, h, w, p) : log(v)
 
-struct _Window{Q, L} end
+struct _Window{Q, L} <: Function end
 (f::_Window)(x, a, b, p::Vararg{Real, N}) where {N} =
     first(_visit(f, _carry(f, x, a, b, p...), x, a, b, p...))
 _carry(::_Window{Q, L}, x, a, b, p::Vararg{Real, N}) where {Q, L, N} =
@@ -227,7 +227,7 @@ end
 
 # The mass a window leaves on `(from, to]`, or its log. The two windows share an
 # end if they are a width apart, as the days of a daily count are.
-struct _WindowMass{Q, L} end
+struct _WindowMass{Q, L} <: Function end
 function (::_WindowMass{Q, L})(
         from, to, a, b, p::Vararg{Real, N}
     ) where {Q, L, N}
@@ -263,7 +263,7 @@ end
 # is that of the law, less what is cut off and over what is kept if it is
 # truncated, on a log scale where those underflow. So a window is
 # the mean above over the part inside, and 0 or 1 on the rest.
-struct _BoundedWindow{Q, L, Cut} end
+struct _BoundedWindow{Q, L, Cut} <: Function end
 (f::_BoundedWindow)(x, a, b, p::Vararg{Real, N}) where {N} =
     first(_visit(f, _carry(f, x, a, b, p...), x, a, b, p...))
 function _carry(
