@@ -37,7 +37,7 @@ _kernel(::_Shortfall, op, R::_TailLaw, t, r) =
     _forward_rule(_Partial{false, _family(R)}(), r - _origin(R), _numbers(R)...)
 _kernel(::_Excess, op, R::_TailLaw, t, r) =
     _forward_rule(_Partial{true, _family(R)}(), r - _origin(R), _numbers(R)...)
-struct _Partial{Upper, L} end
+struct _Partial{Upper, L} <: Function end
 function (::_Partial{Upper, L})(r, p::Vararg{Real, N}) where {Upper, L, N}
     _, F, M = _tails_at(L, (Upper, Upper), r, p, _setup(L, p...))
     return Upper ? M - r * F : r * F - M
