@@ -623,7 +623,8 @@ end
         d = convolved(truncated(Gamma(2.0, 1.5), lo, hi), window)
         @test logccdf(d, x) ≈ expected atol = 1.0e-5
         slope = (logccdf(d, x + 1.0e-4) - logccdf(d, x - 1.0e-4)) / 2.0e-4
-        @test ForwardDiff.derivative(t -> logccdf(d, t), x) ≈ slope rtol = 1.0e-4
+        at_point = ForwardDiff.derivative(t -> logccdf(d, t), x)
+        @test at_point ≈ slope rtol = 1.0e-4
     end
     # Both tails of a far truncation change with the shape about as fast as each
     # other, so their errors show in what is left.

@@ -4,7 +4,7 @@ module ConvolvedDistributionsReverseDiffExt
 # is. Each replay of a tape works the values and slopes out again.
 
 using ConvolvedDistributions: ConvolvedDistributions, _forward_rule,
-    _value_and_slopes, _batch_duals, _pulled, _each, _Points
+    _value_and_slopes, _batch_duals, _pulled, _each, _BatchPoints
 using ForwardDiff: ForwardDiff, partials
 using ReverseDiff: ReverseDiff, SpecialInstruction, TrackedArray, TrackedReal,
     capture, deriv, hastape, pull_value!, record!, tape, track, unseed!, value
@@ -77,7 +77,7 @@ end
 function ConvolvedDistributions._forward_rule(
         f::F, xs::AbstractVector{<:Real}, args::Vararg{Real, N}
     ) where {F, N}
-    _tracked(xs, args...) || return _each(f, _Points(xs), args...)
+    _tracked(xs, args...) || return _each(f, _BatchPoints(xs), args...)
     all(_on_tape, args) || return _record_batch(f, xs, map(capture, args)...)
     return _record_batch(f, xs, args...)
 end
@@ -86,7 +86,7 @@ function _duals(f::F, xs, args::Vararg{Real, N}) where {F, N}
     return _batch_duals(f, _plain(xs), values, _marks(args), Val(_tracked(xs)))
 end
 function _record_batch(f::F, xs, args::Vararg{Real, N}) where {F, N}
-    _tracked(xs, args...) || return _each(f, _Points(xs), args...)
+    _tracked(xs, args...) || return _each(f, _BatchPoints(xs), args...)
     duals = _duals(f, xs, args...)
     tp = tape(xs, args...)
     output = track(map(ForwardDiff.value, duals), tp)
