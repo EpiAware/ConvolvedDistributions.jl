@@ -124,6 +124,22 @@ end
     end
 end
 
+# A law of mean near zero has a partial mean far above it that is tiny,
+# with a derivative that is not.
+@testitem "a window far above a Normal differentiates in its mean" begin
+    using Distributions, ForwardDiff
+
+    means, points = (0.0, 1.0e-6, 1.0e-3, 0.5), (5.0, 10.0, 15.0, 25.0, 45.0)
+    for mean in means, x in points, f in (ccdf, logccdf)
+        value(v) = f(convolved(Normal(v, 1.0), Uniform(0.0, 1.0)), mean + x)
+        # Only where the two stand apart matters.
+        slope = -ForwardDiff.derivative(
+            t -> f(convolved(Normal(mean, 1.0), Uniform(0.0, 1.0)), t), mean + x
+        )
+        @test ForwardDiff.derivative(value, mean) ≈ slope rtol = 1.0e-8
+    end
+end
+
 @testitem "the mean of a delay below and above a point" begin
     using ConvolvedDistributions: partial_expectation, upper_partial_expectation
     using Distributions
@@ -206,7 +222,9 @@ end
     d = convolved(LogNormal(1.0, 0.5), Uniform(0.5, 1.5))
     component, window = LogNormal(1.0, 0.5), Uniform(0.5, 1.5)
     for x in (50.0, 100.0, 200.0)
-        @test ccdf(d, x) ≈ reference(component, window, x) rtol = 1.0e-10
+        # The last window is narrow for where it is, and averages two points.
+        @test ccdf(d, x) ≈ reference(component, window, x) rtol =
+            (x < 200 ? 1.0e-10 : 1.0e-7)
     end
     @test 1 - cdf(d, 200.0) == 0.0
     @test ccdf(d, 200.0) > 0.0
@@ -558,7 +576,6 @@ end
     # Reference: `F_S(x) = ∫₀ʰ F(u) du / w` for a window clipped at zero,
     # integrated in log space with the delay's own `logcdf`. The integrand is a
     # smooth polynomial-like curve, so a 64-node rule is exact to rounding.
-    # Where the probability itself underflows only the size of the log is held.
     function log_window_mass(delay, h, w)
         nodes, weights = ConvolvedDistributions._GL(64).nodes,
             ConvolvedDistributions._GL(64).weights
@@ -575,8 +592,7 @@ end
         d = convolved(delay, Uniform(0.0, 1.0))
         reference = log_window_mass(delay, x, 1.0)
         @test isfinite(logcdf(d, x))
-        @test logcdf(d, x) ≈ reference rtol =
-            (reference < -300 ? 0.01 : 1.0e-10)
+        @test logcdf(d, x) ≈ reference rtol = 1.0e-7
         @test cdf(d, x) ≈ exp(reference) rtol = 1.0e-10
     end
 
@@ -609,6 +625,13 @@ end
             (Gamma(1.0e4, 1.0e-3), logcdf, 7.0, -577.1326995458688),
             (Gamma(50.0, 1.0), logcdf, 0.01, -387.2828874196125),
             (LogNormal(1.5, 0.1), logcdf, 0.3, -376.60131730215306),
+            (Normal(0.0, 1.0), logccdf, 45.0, -976.4888645958599),
+            (Normal(0.0, 0.01), logccdf, 1.3, -462.3298239465862),
+            (Normal(0.0, 1.0), logcdf, -40.0, -808.29856835662),
+            (Weibull(2.0, 1.0), logccdf, 40.0, -1525.3570372880642),
+            (Exponential(1.0), logccdf, 900.0, -899.4586751453871),
+            (Pareto(3.0, 1.0), logccdf, 1.0e90, -621.6979751083924),
+            (LogLogistic(1.0, 20.0), logccdf, 1.0e12, -552.6204223185609),
         )
         @test f(convolved(delay, window), x) ≈ expected atol = 1.0e-5
     end

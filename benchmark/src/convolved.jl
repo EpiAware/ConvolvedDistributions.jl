@@ -56,6 +56,10 @@ SUITE["Convolved"]["uniform window"]["cdf of 30 days, truncated delay"] =
 )
 SUITE["Convolved"]["uniform window"]["log mass of a day"] =
     @benchmarkable ConvolvedDistributions.logmass($CONVOLVED_WINDOW, 2.0, 3.0)
+SUITE["Convolved"]["uniform window"]["log mass of a day, Weibull"] =
+    @benchmarkable ConvolvedDistributions.logmass(
+    $(convolved(Weibull(1.5, 4.0), Uniform(0.0, 1.0))), 11.0, 12.0
+)
 SUITE["Convolved"]["uniform window"]["construction"] = @benchmarkable convolved(
     Gamma(2.0, 1.5), Uniform(0.0, 1.0)
 )

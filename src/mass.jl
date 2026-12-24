@@ -45,7 +45,9 @@ function _mass(d, from, to)
     ends && return _narrow(T, ccdf_ad_safe(d, from) - (one(total) - total))
     F = cdf_ad_safe(d, to)
     starts && return _narrow(T, F)
-    primal(F) > 0.5 || return _narrow(T, F - cdf_ad_safe(d, from))
+    held = F - cdf_ad_safe(d, from)
+    # The difference of two values near one has lost digits only if it is small.
+    primal(F) > 0.5 && primal(held) < 1.0e-4 || return _narrow(T, held)
     return _narrow(T, ccdf_ad_safe(d, from) - ccdf_ad_safe(d, to))
 end
 
