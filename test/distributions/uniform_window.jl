@@ -124,6 +124,38 @@ end
     end
 end
 
+# Either side of where a tail passes between a continued fraction and an
+# incomplete gamma, against 120 digit arithmetic.
+@testitem "a window of a Gamma holds across the forms of its tails" begin
+    using Distributions, ForwardDiff
+
+    for (f, θ, x, expected, slopes) in (
+            (
+                logccdf, [0.7, 3.0], 4.4, -1.7762801430498654,
+                [1.934021650951546, 0.4963404735999859],
+            ), (
+                logccdf, [0.7, 3.0], 4.6, -1.8531181955723004,
+                [1.9689973927221727, 0.5194345714587407],
+            ), (
+                logcdf, [5.3, 0.8], 3.0, -1.768740292646398,
+                [-0.7019855474613633, -3.534814293138842],
+            ), (
+                logcdf, [5.3, 0.8], 3.1, -1.660895394714574,
+                [-0.6714243691736413, -3.4375112189101973],
+            ), (
+                logccdf, [5.3, 0.8], 6.3, -1.6826558601903638,
+                [0.6046146581401752, 4.542838694538202],
+            ), (
+                logccdf, [5.3, 0.8], 7.4, -2.4225359944491296,
+                [0.7383584269405162, 6.084348492737918],
+            ),
+        )
+        value(v) = f(convolved(Gamma(v...), Uniform(0.0, 1.0)), x)
+        @test value(θ) ≈ expected rtol = 1.0e-7
+        @test ForwardDiff.gradient(value, θ) ≈ slopes rtol = 1.0e-5
+    end
+end
+
 # A law of mean near zero has a partial mean far above it that is tiny,
 # with a derivative that is not.
 @testitem "a window far above a Normal differentiates in its mean" begin
