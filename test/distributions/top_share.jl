@@ -108,6 +108,9 @@ end
     end
     @test_throws "mean 0" top_share(Poisson(0.0); top = 0.5)
     @test_throws "mean 0" top_fraction(Poisson(0.0); share = 0.5)
+    # Nearly all of the total is in counts of a billion and more.
+    vast = NegativeBinomial(1.0e-8, 1.0e-12)
+    @test_throws "the law is spread" top_fraction(vast; share = 0.2)
     @test_throws "0 or more" extinction_probability(law; generations = -1)
     for bad in (2.0, 3, [0.2, 0.8], nothing, "law")
         @test_throws ArgumentError top_share(bad; top = 0.2)

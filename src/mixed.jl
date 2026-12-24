@@ -64,8 +64,10 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
   or `p -> Binomial(10, p)`.
-  If it captures a fitted parameter, such as `σ` in `m -> Normal(m, σ)`, a
-  compiled ReverseDiff tape gives an error when it is replayed.
+  If it is a function that captures a value, such as `σ` in
+  `m -> Normal(m, σ)`, a compiled ReverseDiff tape gives an error when it is
+  replayed. A callable struct that holds the value in a field does not, if the
+  field can hold any type of number.
 - `law`: A continuous law of the parameter, with support inside the
   parameters `family` accepts. It need not subtype `Distribution`: it needs
   `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the
@@ -102,10 +104,11 @@ true
 function mixed(family, law)
     _check_parameter_support(family, law)
     S = _component_support(typeof(family(_median_parameter(law))))
-    # A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
-    F = family isa Type ? Type{family} : typeof(family)
-    return Mixed{F, typeof(law), S}(family, law)
+    return Mixed{_family_type(family), typeof(law), S}(family, law)
 end
+# A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
+_family_type(family) = typeof(family)
+_family_type(::Type{T}) where {T} = Type{T}
 
 # The parameter window the quadrature integrates over must lie inside the
 # parameters `family` accepts, so a bad pairing fails at construction.
@@ -306,17 +309,30 @@ function _mixed_quantile(d, p)
     return _numeric_quantile(d, p)
 end
 
-# The family is a function, whose own parameters cannot be reached.
-function EpiAwareADTools.map_params(
-        g::G, d::Mixed{F, D, S}
-    ) where {G, F, D, S}
-    law = map_params(g, d.law)
-    return Mixed{F, typeof(law), S}(d.family, law)
+EpiAwareADTools.map_params(g::G, d::Mixed) where {G} =
+    _rebuild(part -> map_params(g, part), g, d)
+EpiAwareADTools.primal_distribution(d::Mixed) =
+    _rebuild(primal_distribution, primal, d)
+function _rebuild(f::F, g::G, d::Mixed{<:Any, <:Any, S}) where {F, G, S}
+    family, law = _rebuild_family(f, g, d.family), f(d.law)
+    return Mixed{_family_type(family), typeof(law), S}(family, law)
 end
-function EpiAwareADTools.primal_distribution(d::Mixed{F, D, S}) where {F, D, S}
-    law = primal_distribution(d.law)
-    return Mixed{F, typeof(law), S}(d.family, law)
+
+# The parameters a function captures cannot be reached. Those a callable struct
+# holds, as numbers or in laws, are in its fields, unless its type fixes theirs.
+_rebuild_family(f, g, family::Union{Function, Type}) = family
+function _rebuild_family(f::F, g::G, family::T) where {F, G, T}
+    T.name.wrapper === T && all(isconcretetype, fieldtypes(T)) && return family
+    fields = ntuple(i -> getfield(family, i), Val(fieldcount(T)))
+    return T.name.wrapper(map(x -> _rebuild_field(f, g, x), fields)...)
 end
+_rebuild_field(
+    f, g, x::Union{Function, Type, Integer, Nothing, Symbol, AbstractString}
+) = x
+_rebuild_field(f, g::G, x::Real) where {G} = g(x)
+_rebuild_field(f, g::G, x::Union{Tuple, AbstractArray}) where {G} =
+    map(v -> _rebuild_field(f, g, v), x)
+_rebuild_field(f::F, g, x) where {F} = f(x)
 
 # `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
 # the rate law at `s - 1`.
