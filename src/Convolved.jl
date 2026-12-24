@@ -781,16 +781,6 @@ function cdf(d::Convolved, x::AbstractVector{<:Real})
     return _answer(convolved_cdf, d, x)
 end
 
-# Element type of a batched numeric result. `eltype(d)` stays `Float64` for a
-# `Float32` law, so a `Float32` point and `Float32` parameters are read from
-# the parameter type instead; anything else keeps the promotion with `eltype(d)`
-# (AD numbers are promoted in later, from the quadrature result).
-function _batched_eltype(d, x)
-    T = promote_type(eltype(x), float(eltype(d)))
-    S = _small_float(float(promote_type(eltype(x), safe_partype(d))))
-    return S === Float64 ? T : S
-end
-
 # `f(d, x, rest...)` at each of `xs`. A loop, as strict Enzyme refuses a closure
 # over a law that holds constant arrays next to live parameters, as a mixture
 # does with its weights.
@@ -808,15 +798,11 @@ end
 # shared by every point, and each point is then integrated as in the scalar
 # method.
 function _convolved_numeric_cdf_batched(d::Convolved, x::AbstractVector{<:Real})
-    T = _batched_eltype(d, x)
-    points = _law_points(d, T)
-    return _at_each(_numeric_cdf, d, map(T, x), points)
+    return _at_each(_numeric_cdf, d, x, _law_points(d, eltype(x)))
 end
 
 function _convolved_numeric_pdf_batched(d::Convolved, x::AbstractVector{<:Real})
-    T = _batched_eltype(d, x)
-    points = _law_points(d, T)
-    return _at_each(_numeric_pdf, d, map(T, x), points)
+    return _at_each(_numeric_pdf, d, x, _law_points(d, eltype(x)))
 end
 
 @doc "
@@ -842,15 +828,13 @@ function logpdf(d::Convolved, x::AbstractVector{<:Real})
     return _answer(convolved_logpdf, d, x)
 end
 
-# Batched numeric logpdf: log of the numeric pdf
-# batch (or, for a discrete-typed `d`, the exact lattice pmf batch via
-# `_pdf_route`), promoted with its result type since
-# `eltype(d)` misses AD tracers on the component parameters. Also
+# Batched numeric logpdf: log of the numeric pdf batch (or, for a
+# discrete-typed `d`, the exact lattice pmf batch via `_pdf_route`). Also
 # the `NumericSolver` arm of the vector-`x` `convolved_logpdf` skeleton
 # (solver_dispatch.jl).
 function _batched_numeric_logpdf(d::Convolved, x::AbstractVector{<:Real})
     pdfs = _pdf_route(d, x)
-    T = promote_type(eltype(x), float(eltype(d)), eltype(pdfs))
+    T = eltype(pdfs)
     # A plain loop with `d` passed to a helper, not a `map` closure that would
     # capture `d` (whose solver payload holds constant node arrays) next to
     # the differentiated parameters.
