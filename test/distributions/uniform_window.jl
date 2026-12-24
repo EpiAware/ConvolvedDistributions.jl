@@ -124,12 +124,13 @@ end
     end
 end
 
-# A law of mean zero has a partial mean below a point far above it that is tiny,
+# A law of mean near zero has a partial mean far above it that is tiny,
 # with a derivative that is not.
 @testitem "a window far above a Normal differentiates in its mean" begin
     using Distributions, ForwardDiff
 
-    for mean in (0.0, 0.5), x in (5.0, 15.0, 25.0, 45.0), f in (ccdf, logccdf)
+    means, points = (0.0, 1.0e-6, 1.0e-3, 0.5), (5.0, 10.0, 15.0, 25.0, 45.0)
+    for mean in means, x in points, f in (ccdf, logccdf)
         value(v) = f(convolved(Normal(v, 1.0), Uniform(0.0, 1.0)), mean + x)
         # Only where the two stand apart matters.
         slope = -ForwardDiff.derivative(
