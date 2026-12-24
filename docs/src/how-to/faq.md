@@ -19,7 +19,7 @@ cdf(d, 5.0), cdf(z, 0.0), cdf(w, 5.0), cdf(r, 5.0)
 ```
 
 The function `convolved` accepts two or more components as varargs, a tuple, or a vector.
-The function `product` requires both components to have non-negative support, and sign-crossing supports are future work.
+The function `product` requires both components to have non-negative support.
 The function `ratio` requires only that the denominator carry no probability mass at zero, and either component may otherwise be two-sided.
 The function `compound` builds the random sum `X_1 + ... + X_N` from a count law on the non-negative integers and a non-negative summand law.
 It evaluates the sum exactly, with the Panjer recursion for a lattice summand and a mixture of `convolve_power` closed forms for a `Gamma` or `Exponential` summand.

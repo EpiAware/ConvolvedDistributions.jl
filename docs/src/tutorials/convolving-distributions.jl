@@ -29,7 +29,7 @@ CairoMakie.activate!(type = "png", px_per_unit = 2)
 # We use a Gamma incubation period and a LogNormal reporting delay.
 # This pair has no closed-form convolution, so the density comes from the quadrature path.
 # The function [`convolved`](@ref) returns the distribution of the sum.
-# The batched `pdf` method evaluates a whole grid with a single quadrature solve.
+# Its `pdf` takes a vector, which is faster than one call for each point.
 
 incubation = Gamma(2.0, 1.0)
 reporting = LogNormal(1.0, 0.5)

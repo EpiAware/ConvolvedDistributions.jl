@@ -10,8 +10,7 @@ gap between two events, a product scales one variable by another, as
 when a delay is stretched by an independent multiplicative factor.
 
 Both components must satisfy `minimum(d) >= 0`; the constructor throws
-an `ArgumentError` otherwise. Sign-crossing supports are future work
-(they split the Mellin quadrature into positive and negative branches).
+an `ArgumentError` otherwise.
 The support of `Z` runs from ``\\min(X)\\min(Y)`` to
 ``\\max(X)\\max(Y)``, taking the value ``\\infty`` where a component is
 unbounded.
@@ -122,8 +121,7 @@ struct Product{
             throw(
             ArgumentError(
                 "product requires components with non-negative support " *
-                    "(minimum(d) >= 0 for both); negative supports are " *
-                    "future work"
+                    "(minimum(d) >= 0 for both)"
             )
         )
         _check_mixed_atom_at_zero(x, y)
@@ -185,8 +183,7 @@ member of the family (the Mellin convolution): where
 [`convolved`](@ref) sums two delays and [`difference`](@ref) takes their
 signed gap, a product scales one variable by an independent
 multiplicative factor. Both components must have non-negative support
-(`minimum(d) >= 0`); sign-crossing supports throw an `ArgumentError`
-and are future work.
+(`minimum(d) >= 0`), or an `ArgumentError` is thrown.
 
 `X` and `Y` are assumed independent.
 

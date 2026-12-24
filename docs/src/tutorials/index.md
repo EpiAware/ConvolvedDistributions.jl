@@ -48,7 +48,7 @@ mean(total), cdf(total, 8.0)
 Nesting is how a multi-stage delay built in one part of a model is reused in another without unpacking its components.
 The [Convolving distributions](@ref convolving-distributions) tutorial plots the delay before and after the extra stage.
 
-Evaluating `cdf` or `pdf` over a vector of points shares one quadrature window solve across the batch, which is much cheaper than mapping the scalar call.
+Passing a vector of points to `cdf` or `pdf` gives the same values as one call for each point, and takes less time.
 
 ```@example getting-started
 cdf(d, [1.0, 2.5, 5.0, 10.0])
@@ -76,7 +76,7 @@ mean(gap), cdf(gap, 0.0)
 
 `product` builds the multiplicative member: the distribution of `Z = X * Y` for independent `X` and `Y`, as when a delay is stretched by an independent multiplicative factor.
 `LogNormal` * `LogNormal` uses the closed form (the log-parameters add); everything else uses the numeric Mellin quadrature.
-Both components must have non-negative support; sign-crossing supports throw an error and are future work.
+Both components must have non-negative support.
 
 ```@example getting-started
 w = product(Gamma(3.0, 1.0), LogNormal(0.0, 0.3))
@@ -141,6 +141,33 @@ pdf(cg, 0.0)
 The functions `mean` and `var` are exact by the laws of total expectation and variance.
 A `Discrete`-typed compound nests in another combination's exact lattice fold.
 A continuous one carrying the atom cannot be a component of another combination's quadrature (see the [FAQ](@ref faq)).
+
+## Counts whose mean varies
+
+The function `mixed` gives the distribution of a count, or of any other quantity, when one of its parameters varies.
+Here the number of contacts a case has is Poisson, with a mean that differs between cases.
+
+```@example getting-started
+contacts = mixed(Poisson, LogNormal(1.0, 0.8))
+mean(contacts), var(contacts), pdf(contacts, 0)
+```
+
+The variance is larger than the mean, as it is for overdispersed data.
+
+## Outbreak sizes
+
+The function `chain_size` gives the total number of cases that follow from one case, from the distribution of the number each case infects.
+Here each case infects 0.8 others on average, and most infect no one.
+
+```@example getting-started
+using ConvolvedDistributions: chain_size
+
+outbreak = chain_size(NegativeBinomial(0.3, 0.3 / (0.3 + 0.8)))
+mean(outbreak), pdf(outbreak, 1), ccdf(outbreak, 20)
+```
+
+The three numbers are the mean size, the chance that the first case infects no one, and the chance of more than 20 cases.
+Set `seeds` to start from more than one case.
 
 ## Convolving a timeseries
 

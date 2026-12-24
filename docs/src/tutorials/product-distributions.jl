@@ -91,7 +91,7 @@ ccdf(scaled, 10.0)
 
 # ## Summary
 #
-# - Multiplying two delays scales both the mean and the spread of the resulting density; the batched `pdf` and `cdf` methods evaluate a grid in one quadrature solve.
+# - Multiplying two delays scales both the mean and the spread of the resulting density.
 # - A [`Convolved`](@ref ConvolvedDistributions.Convolved) can be one side of a [`product`](@ref), so a multi-stage delay scales by an independent factor in one call.
 # - Two `LogNormal`s have a closed-form product, and other pairs use quadrature.
 #
