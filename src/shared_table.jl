@@ -13,7 +13,7 @@ const _CELL = let last = 3.6, step = 2last / (_CELL_NODES - 1)
     # The distance of a node from the lower end; from the upper it is mirrored.
     u = map(s -> 1 / (1 + exp(-pi * sinh(s))), at)
     w = map((s, a, b) -> step * pi * cosh(s) * a * b, at, u, reverse(u))
-    (nodes = u, weights = w)
+    (nodes = u, mirrored = reverse(u), weights = w)
 end
 # A cell is at most this many times the width of the narrowest part.
 const _CELL_WIDTHS = 0.75
@@ -103,23 +103,26 @@ end
 # The distance between the quartiles.
 _spread(c) = _window_quantile(c, 0.75) - _window_quantile(c, 0.25)
 
-# `f(d, t)` at each node of each cell, times the weight of the node.
+# `f(d, t)` at each node of each cell, times the weight of the node. Nothing here
+# maps over the tuples of `_CELL`: Julia maps a long tuple through a
+# `Vector{Any}`, which can crash the garbage collector under Enzyme forward.
 function _fill_table(f::F, d, cells, nodes, weights) where {F}
     h, n = cells.width, maximum(cells.below)
     table = Matrix{typeof(f(d, h))}(undef, length(nodes), n)
     for i in axes(table, 2), j in axes(table, 1)
         # Constants, as the shadow of a number read out of a constant table is
         # that number on Enzyme.
-        at, weight = _held(h * (i - 1 + nodes[j])), _held(weights[j])
-        table[j, i] = weight * f(d, at)
+        at = _held(h * (i - 1 + nodes[j]))
+        table[j, i] = _weight(weights, h, j) * f(d, at)
     end
     return table
 end
-_integrated(C, cells) = _fill_table(
-    pdf_ad_safe, C, cells, _CELL.nodes, cells.width .* _CELL.weights
-)
+_weight(weights, h, j) = _held(h * weights[j])
+_weight(::Nothing, h, j) = true
+_integrated(C, cells) =
+    _fill_table(pdf_ad_safe, C, cells, _CELL.nodes, _CELL.weights)
 _mirrored(f::F, R, cells) where {F} =
-    _fill_table(f, R, cells, reverse(_CELL.nodes), map(one, _CELL.weights))
+    _fill_table(f, R, cells, _CELL.mirrored, nothing)
 
 # A table with the values and each derivative apart, so that the sums below go
 # through several numbers at a time.
