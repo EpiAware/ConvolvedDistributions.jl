@@ -31,6 +31,9 @@ public evaluation_path, has_closed_form, is_exact
 # adds an `integrate` method.
 public GaussLegendre, integrate, gl_integrate, is_default_payload
 
+# The probability of an interval, for any law.
+public mass, logmass
+
 # Solver-method dispatch: the per-quantity multiple-dispatch
 # extension points a downstream package (or this one) adds an analytic
 # pair method to (on a tuple-typed `components` argument), plus the shared
@@ -90,8 +93,9 @@ public convolve_pair, difference_pair, product_pair, ratio_pair,
 public pgf
 
 # Of a law of offspring or of the sizes of units: the chance that a branching
-# process dies out, and how unequally a total is shared out.
-public extinction_probability, top_share, top_fraction
+# process dies out, the law of its total size, and how unequally a total is
+# shared out.
+public extinction_probability, chain_size, ChainSize, top_share, top_fraction
 
 # Quantile of any law with a `cdf`, by bracketing and bisecting it.
 public cdf_bracket_quantile

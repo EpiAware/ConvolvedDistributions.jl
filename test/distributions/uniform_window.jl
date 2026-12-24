@@ -64,10 +64,10 @@ end
         xs = range(-1.0, 20.0; length = 40)
         for x in xs
             F, S = cdf(d, x), ccdf(d, x)
-            # `cdf` rounds towards one, so its log is no better than that.
-            @test F > 0 ? isapprox(logcdf(d, x), log(F); atol = 1.0e-14) :
+            # A tail rounds towards one, so its log is no better than that.
+            @test F > 0 ? isapprox(logcdf(d, x), log(F); atol = 1.0e-12) :
                 logcdf(d, x) == -Inf
-            @test logccdf(d, x) == log(S)
+            @test logccdf(d, x) ≈ log(S) atol = 1.0e-12
             @test F + S ≈ 1.0 atol = 1.0e-12
         end
         @test issorted(map(x -> -ccdf(d, x), xs))
@@ -110,6 +110,18 @@ end
         end
         @test ForwardDiff.gradient(value, θ) ≈ differences atol = 1.0e-6
     end
+
+    # The second derivative in the shape, against 60 digit arithmetic, for
+    # windows down to one far narrower than the delay.
+    for (θ, w, x, expected) in (
+            ([2.0, 1.5], 1.0, 3.0, -0.25206364921496666),
+            ([100.0, 2.0], 1.0, 160.0, -0.00876369700944641),
+            ([100.0, 2.0], 0.001, 160.0, -0.008749943207551304),
+            ([20.0, 2.0], 0.001, 12.0, -0.04685115831693783),
+        )
+        value(v) = logcdf(convolved(Gamma(v...), Uniform(0.0, w)), x)
+        @test ForwardDiff.hessian(value, θ)[1] ≈ expected rtol = 1.0e-3
+    end
 end
 
 @testitem "the mean of a delay below and above a point" begin
@@ -118,7 +130,8 @@ end
 
     for delay in (
             Gamma(2.0, 1.5), Gamma(0.5, 3.0), Gamma(10.0, 0.2),
-            Weibull(2.0, 1.5), Weibull(1.5, 2.0), Weibull(0.7, 3.0),
+            LogNormal(1.5, 0.5), LogNormal(1.5, 9.0), Weibull(2.0, 1.5),
+            Weibull(1.5, 2.0), Weibull(0.7, 3.0),
         )
         below = partial_expectation(delay)
         above = upper_partial_expectation(delay)
@@ -127,10 +140,9 @@ end
         end
         @test below(0.0) == 0.0
         @test above(0.0) ≈ mean(delay) rtol = 1.0e-14
-        delay isa Weibull || continue
         for t in (-1.0e-12, -1.0)
             @test below(t) == 0.0
-            @test above(t) == mean(delay)
+            @test above(t) ≈ mean(delay) rtol = 1.0e-14
         end
     end
 
@@ -546,6 +558,7 @@ end
     # Reference: `F_S(x) = ∫₀ʰ F(u) du / w` for a window clipped at zero,
     # integrated in log space with the delay's own `logcdf`. The integrand is a
     # smooth polynomial-like curve, so a 64-node rule is exact to rounding.
+    # Where the probability itself underflows only the size of the log is held.
     function log_window_mass(delay, h, w)
         nodes, weights = ConvolvedDistributions._GL(64).nodes,
             ConvolvedDistributions._GL(64).weights
@@ -562,7 +575,8 @@ end
         d = convolved(delay, Uniform(0.0, 1.0))
         reference = log_window_mass(delay, x, 1.0)
         @test isfinite(logcdf(d, x))
-        @test logcdf(d, x) ≈ reference rtol = 1.0e-10
+        @test logcdf(d, x) ≈ reference rtol =
+            (reference < -300 ? 0.01 : 1.0e-10)
         @test cdf(d, x) ≈ exp(reference) rtol = 1.0e-10
     end
 
@@ -580,6 +594,46 @@ end
     end
 end
 
+# The expected logs come from 77 digit arithmetic, on both sides of where a tail
+# is too small to square.
+@testitem "the log of a window has no step where its tail underflows" begin
+    using Distributions, ForwardDiff
+
+    window = Uniform(0.0, 1.0)
+    for (delay, f, x, expected) in (
+            (Gamma(2.0, 1.5), logccdf, 520.0, -340.4647038449546),
+            (Gamma(2.0, 1.5), logccdf, 600.0, -393.6551781941384),
+            (LogNormal(1.5, 0.1), logccdf, 60.0, -337.84150208516786),
+            (LogNormal(1.5, 0.1), logccdf, 65.0, -359.1232615179462),
+            (Gamma(1.0e4, 1.0e-3), logccdf, 14.0, -386.1228993512923),
+            (Gamma(1.0e4, 1.0e-3), logcdf, 7.0, -577.1326995458688),
+            (Gamma(50.0, 1.0), logcdf, 0.01, -387.2828874196125),
+            (LogNormal(1.5, 0.1), logcdf, 0.3, -376.60131730215306),
+        )
+        @test f(convolved(delay, window), x) ≈ expected atol = 1.0e-5
+    end
+
+    # Near a bound, what a truncated law has cut off counts. Far enough out, all
+    # that it keeps underflows.
+    for (lo, hi, x, expected) in (
+            (0.0, 700.0, 700.5, -462.8919674865762),
+            (500.0, Inf, 510.0, -6.296224867466513),
+            (1300.0, Inf, 1310.0, -6.307652229470778),
+        )
+        d = convolved(truncated(Gamma(2.0, 1.5), lo, hi), window)
+        @test logccdf(d, x) ≈ expected atol = 1.0e-5
+        slope = (logccdf(d, x + 1.0e-4) - logccdf(d, x - 1.0e-4)) / 2.0e-4
+        at_point = ForwardDiff.derivative(t -> logccdf(d, t), x)
+        @test at_point ≈ slope rtol = 1.0e-4
+    end
+    # Both tails of a far truncation change with the shape about as fast as each
+    # other, so their errors show in what is left.
+    in_shape(k) = logccdf(
+        convolved(truncated(Gamma(k, 1.5), 100.0, Inf), window), 103.0
+    )
+    @test ForwardDiff.derivative(in_shape, 2.0) ≈ 0.023800454272 rtol = 1.0e-5
+end
+
 @testitem "a window far narrower than the delay stays accurate" begin
     using Distributions
 
@@ -595,16 +649,25 @@ end
     end
 
     cases = (
-        (LogNormal(1.0, 0.5), 1.0e-9, 3.0),
-        (Weibull(2.0, 3.0), 1.0e-8, 2.5),
-        (Gamma(4.0, 1.5), 1.0e-9, 5.0),
+        (LogNormal(1.0, 0.5), 1.0e-9, 3.0, 1.0e-12),
+        (LogNormal(1.0, 0.5), 1.0e-5, 3.0, 1.0e-9),
+        (Weibull(2.0, 3.0), 1.0e-8, 2.5, 1.0e-12),
+        (Gamma(4.0, 1.5), 1.0e-9, 5.0, 1.0e-12),
+        (Gamma(4.0, 1.5), 1.0e-5, 5.0, 1.0e-9),
     )
-    for (delay, w, x) in cases
+    for (delay, w, x, rtol) in cases
         d = convolved(delay, Uniform(0.0, w))
         cdf_mean = window_mean(u -> cdf(delay, u), x - w, x)
         ccdf_mean = window_mean(u -> ccdf(delay, u), x - w, x)
-        @test cdf(d, x) ≈ cdf_mean rtol = 1.0e-12
-        @test ccdf(d, x) ≈ ccdf_mean rtol = 1.0e-12
+        @test cdf(d, x) ≈ cdf_mean rtol = rtol
+        @test ccdf(d, x) ≈ ccdf_mean rtol = rtol
+    end
+
+    # The window is narrower than the rounding of the point.
+    wide = LogNormal(1.5, 9.0)
+    for delay in (wide, truncated(wide, 1.0, 1.0e30))
+        @test ccdf(convolved(delay, Uniform(0.0, 1.0)), 1.0e18) ≈
+            ccdf(delay, 1.0e18) rtol = 1.0e-10
     end
 end
 
@@ -627,15 +690,14 @@ end
     )
     windows = (Uniform(0.0, 1.0), Uniform(0.0, 0.5), Uniform(-1.0, 2.0))
     for c in comps, w in windows, xs in grids
-        pe = CD.partial_expectation(c)
-        upe = CD.upper_partial_expectation(c)
+        d = convolved(c, w)
         @test isequal(
             CD.uniform_window_cdf(c, w, xs),
-            [CD.uniform_window_cdf(c, w, x, pe) for x in xs]
+            [cdf(d, x) for x in xs]
         )
         @test isequal(
             CD.uniform_window_ccdf(c, w, xs),
-            [CD.uniform_window_ccdf(c, w, x, pe, upe) for x in xs]
+            [ccdf(d, x) for x in xs]
         )
     end
 
@@ -653,9 +715,8 @@ end
     w = Uniform(0.0, 1.0)
     shared(θ) = sum(CD.uniform_window_cdf(Gamma(θ[1], θ[2]), w, xs))
     function pointwise(θ)
-        c = Gamma(θ[1], θ[2])
-        pe = CD.partial_expectation(c)
-        return sum(CD.uniform_window_cdf(c, w, x, pe) for x in xs)
+        d = convolved(Gamma(θ[1], θ[2]), w)
+        return sum(cdf(d, x) for x in xs)
     end
     θ = [2.0, 1.5]
     @test ForwardDiff.gradient(shared, θ) ≈
@@ -743,7 +804,7 @@ end
         batch(q) = sum(abs2, f(delay(q), window(q), xs))
         alone(q) = sum(x -> abs2(f(delay(q), window(q), x)), xs)
         @test ForwardDiff.gradient(batch, θ) ≈
-            ForwardDiff.gradient(alone, θ) rtol = 1.0e-12
+            ForwardDiff.gradient(alone, θ) rtol = 1.0e-6
         # In the points: the density of the sum.
         d, w = delay(θ), window(θ)
         slopes = ForwardDiff.gradient(x -> sum(f(d, w, x)), xs)

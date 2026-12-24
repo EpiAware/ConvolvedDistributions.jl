@@ -252,6 +252,7 @@ const _FAMILY_APART = 1.0e-5
 _representative(d::Mixed) = d.family(_median_parameter(d.law))
 
 Distributions.params(d::Mixed) = (d.law,)
+EpiAwareADTools.safe_partype(d::Mixed) = safe_partype(d.law)
 Base.minimum(d::Mixed) = minimum(_representative(d))
 Base.maximum(d::Mixed) = maximum(_representative(d))
 Distributions.insupport(d::Mixed, x::Real) = insupport(_representative(d), x)
@@ -266,13 +267,15 @@ end
 Distributions.mean(d::_MixedPoisson) = mean(d.law)
 Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
 
-function Distributions.pdf(d::Mixed, x::Real)
+Distributions.pdf(d::Mixed, x::Real) = _replayed(_mix_pdf, d, x)
+function _mix_pdf(d, x)
     insupport(d, x) || return zero(float(safe_partype(d.law)))
     return max(_mix(m -> pdf(m, x), d, x), zero(float(safe_partype(d.law))))
 end
-function Distributions.logpdf(d::Mixed, x::Real)
+Distributions.logpdf(d::Mixed, x::Real) = _replayed(_mix_logpdf, d, x)
+function _mix_logpdf(d, x)
     insupport(d, x) || return float(safe_partype(d.law))(-Inf)
-    return log(pdf(d, x))
+    return log(_mix_pdf(d, x))
 end
 # A `Poisson` with a `Gamma` rate is a `NegativeBinomial`.
 const _GammaPoisson = Mixed{Type{Poisson}, <:Gamma}
@@ -280,10 +283,13 @@ function _count_law(d::_GammaPoisson)
     r, θ = params(d.law)
     return NegativeBinomial(r, inv(1 + θ); check_args = false)
 end
+convolve_power(d::_GammaPoisson, k::Integer) =
+    convolve_power(_count_law(d), k)
 Distributions.pdf(d::_GammaPoisson, x::Real) = exp(logpdf(d, x))
 Distributions.logpdf(d::_GammaPoisson, x::Real) =
     logpdf_ad_safe(_count_law(d), x)
-function Distributions.cdf(d::Mixed, x::Real)
+Distributions.cdf(d::Mixed, x::Real) = _replayed(_mix_cdf, d, x)
+function _mix_cdf(d, x)
     one_ = one(float(safe_partype(d.law)))
     return clamp(_mix(m -> cdf(m, x), d, x), zero(one_), one_)
 end

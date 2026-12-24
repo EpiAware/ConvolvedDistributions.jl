@@ -43,12 +43,59 @@
         # The search for a quantile is run again.
         check(x -> quantile(law(x), x[3]), [0.3, 0.8, 0.2], [0.4, 0.6, 0.7])
     end
-    # A mixed law searches for its quantile too.
-    level(x) = quantile(mixed(m -> Normal(m, 1.0), gamma(x)), x[3])
-    check(level, [0.3, 0.8, 0.2], [0.4, 0.6, 0.7])
+    # A mixed law on its own, where the rates that matter move a long way.
+    spread(x) = mixed(m -> Normal(m, 1.0), gamma(x))
+    check(x -> quantile(spread(x), x[3]), [0.3, 0.8, 0.2], [0.4, 0.6, 0.7])
+    for f in (cdf, pdf, logpdf)
+        check(x -> f(spread(x), x[3]), [0.3, 0.8, 1.0], [2.0, 3.0, 14.0])
+        check(x -> f(mixed(Poisson, normal(x)), 6), [0.3, 0.8], [2.5, 0.2])
+    end
+    # Laws of counts, whose quantile is a whole number with no derivative.
+    counts = (
+        x -> convolved(Geometric(x[1]), Bernoulli(x[2])),
+        x -> compound(Geometric(x[1]), Bernoulli(x[2])),
+        x -> compound(Bernoulli(x[1]), Geometric(x[2])),
+        x -> mixed(Poisson, normal(x)),
+    )
+    for law in counts
+        for f in (cdf, ccdf, logpdf), n in (0, 1, 6)
+            check(x -> f(law(x), n), [0.3, 0.8], [0.7, 0.2])
+        end
+        check(x -> quantile(law(x), 0.9), [0.3, 0.8], [0.7, 0.2])
+    end
     # A batch, with a point on each side of every jump.
     batch(x) = sum(logpdf(convolved(masses, normal(x)), [0.4, 1.3, 8.0]))
     check(batch, [0.3, 0.8], [0.6, 0.5])
+end
+
+# The ends of an interval move past the support and from one tail to the other.
+@testitem "A compiled tape of an interval's mass replays anywhere" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: mass, logmass
+    import ForwardDiff, ReverseDiff
+
+    uniforms(x) = convolved(Uniform(0.0, x[1]), Uniform(0.0, x[2]))
+    seen(x) = convolved(Gamma(x[1], x[2]), Uniform(0.0, 1.0))
+    cases = (
+        (x -> mass(uniforms(x), 1.0, 3.0), [1.0, 1.0], [2.0, 2.5]),
+        (x -> mass(Gamma(2.0, 1.0), x[1], x[2]), [-1.0, 0.5], [1.0, 9.0]),
+        (x -> mass(Gamma(2.0, 1.0), 1.0, x[1]), [2.0], [20.0]),
+        (x -> logmass(Gamma(x[1], x[2]), 3.0, 4.0), [2.0, 1.0], [2.0, 0.004]),
+        (x -> logmass(seen(x), 3.0, 4.0), [2.0, 1.0], [2.0, 0.003]),
+        (
+            x -> logmass(seen(x), x[3], x[4]), [2.0, 1.0, -1.0, 0.5],
+            [2.0, 0.7, 2.0, 5.0],
+        ),
+    )
+    for (f, a, b) in cases, (recorded, replayed) in ((a, b), (b, a))
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        gradient = similar(replayed)
+        ReverseDiff.gradient!(gradient, tape, replayed)
+        @test gradient ≈ ForwardDiff.gradient(f, replayed) rtol = 1.0e-8
+        @test ReverseDiff.value(tape.tape.output) ≈ f(replayed) rtol = 1.0e-10
+    end
 end
 
 # A package that holds a sum inside its own law puts all of it on the tape.

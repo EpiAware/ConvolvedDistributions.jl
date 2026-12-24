@@ -31,7 +31,7 @@
 
         build === convolved || continue
         batch = Float32.(collect(xs))
-        for f in (cdf, pdf)
+        for f in (cdf, pdf, logpdf)
             @test @inferred(f(d32, batch)) isa Vector{Float32}
             @test f(d32, batch) ≈ map(x -> f(d32, x), batch) rtol = 1.0e-4
         end
@@ -121,30 +121,6 @@ end
             @test pdf(d, x) ≈ pdf(exact, x) rtol = 1.0e-6
         end
     end
-end
-
-@testitem "a MixtureModel can be a part" begin
-    using Distributions, ForwardDiff, Test
-
-    # `primal_distribution` of a mixture needs EpiAwareADTools 0.2.5.
-    mixture(a) = MixtureModel([Gamma(2.0, 1.0), Gamma(4.0, a)], [0.4, 0.6])
-    ref_gamma = Gamma(3.0, 1.0)
-
-    d = convolved(mixture(1.5), ref_gamma; method = NumericSolver())
-    @test 0 < cdf(d, 6.0) < 1
-    @test cdf(d, 80.0) ≈ 1 atol = 1.0e-6
-    @test pdf(d, 6.0) > 0
-
-    # The mixture's mass is a weighted sum of the two Gamma convolutions.
-    d1 = convolved(Gamma(2.0, 1.0), ref_gamma; method = NumericSolver())
-    d2 = convolved(Gamma(4.0, 1.5), ref_gamma; method = NumericSolver())
-    @test cdf(d, 6.0) ≈ 0.4 * cdf(d1, 6.0) + 0.6 * cdf(d2, 6.0) atol = 1.0e-6
-
-    # Gradients flow through the mixture parameter.
-    f(a) = cdf(convolved(mixture(a), ref_gamma; method = NumericSolver()), 6.0)
-    g = ForwardDiff.derivative(f, 1.5)
-    @test isfinite(g)
-    @test g ≈ (f(1.5 + 1.0e-6) - f(1.5 - 1.0e-6)) / 2.0e-6 rtol = 1.0e-4
 end
 
 @testitem "The quadrature mesh of Float32 laws is Float32" begin

@@ -19,7 +19,7 @@ cdf(d, 5.0), cdf(z, 0.0), cdf(w, 5.0), cdf(r, 5.0)
 ```
 
 The function `convolved` accepts two or more components as varargs, a tuple, or a vector.
-The function `product` requires both components to have non-negative support, and sign-crossing supports are future work.
+The function `product` requires both components to have non-negative support.
 The function `ratio` requires only that the denominator carry no probability mass at zero, and either component may otherwise be two-sided.
 The function `compound` builds the random sum `X_1 + ... + X_N` from a count law on the non-negative integers and a non-negative summand law.
 It evaluates the sum exactly, with the Panjer recursion for a lattice summand and a mixture of `convolve_power` closed forms for a `Gamma` or `Exponential` summand.
@@ -35,14 +35,13 @@ mean(c), pdf(c, 4)
 Yes.
 The results are `UnivariateDistribution`s, so the combinations nest across sums, differences, and products.
 A `Convolved` can itself be a component of another `convolved` call, one side of a `difference`, or a factor in a `product` when it has non-negative support.
-A nested convolution evaluates the same integral as its flat equivalent:
+A nested convolution is the same distribution as passing every component to one call:
 
 ```@example faq
 nested = convolved(d, Exponential(2.0))
-flat = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4), Exponential(2.0))
 gap = difference(d, Gamma(2.5, 1.0))
 
-mean(nested) ≈ mean(flat), cdf(nested, 8.0) ≈ cdf(flat, 8.0), mean(gap)
+cdf(nested, 8.0), cdf(gap, 0.0)
 ```
 
 A `Ratio` nests too, but only when both its numerator and its denominator are non-negative.
@@ -122,7 +121,7 @@ For `compound` it means the summand is `Bernoulli` and the count `Poisson`, `Bin
 Otherwise it falls back to Gauss-Legendre quadrature, or to the exact recursion for `compound`.
 The solver `NumericSolver()` forces the quadrature path, or the exact recursion for `compound`, even when a closed form exists.
 Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two.
-The [Getting started](@ref getting-started) page compares them on an example.
+The [Getting started](@ref getting-started) page shows how to choose one.
 
 Both constructors also accept a custom solver payload that the numeric path honours.
 A `NumericSolver(GaussLegendre(; n = 256))`, or `AnalyticalSolver(…)`, raises the nodal accuracy of the quadrature.

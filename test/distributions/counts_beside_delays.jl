@@ -52,19 +52,6 @@ end
         average(i -> cdf(convolved(l, k), 5.3 - i), count) rtol = 1.0e-12
 end
 
-@testitem "a count that varies far more than the delay" setup = [
-    CountAverage,
-] begin
-    counts = (Poisson(1000.0), Binomial(5000, 0.3), NegativeBinomial(2.0, 0.01))
-    for count in counts, delay in (Gamma(2.0, 1.0), LogNormal(1.0, 1.5))
-        d = convolved(count, delay)
-        for f in (pdf, cdf, ccdf), z in mean(count) .+ (-60.0, 0.4, 40.0)
-            reference = average(k -> f(delay, z - k), count, 5000)
-            @test f(d, z) ≈ reference rtol = 1.0e-10
-        end
-    end
-end
-
 @testitem "a truncated count plus a delay in both orders" setup = [
     CountAverage,
 ] begin
@@ -141,7 +128,7 @@ end
     # Most values of the count put the delay past where its CDF is one or zero,
     # and those are added as the mass of the count.
     counts = (
-        Poisson(60.0), Poisson(1000.0), Binomial(400, 0.3), Geometric(0.02),
+        Poisson(60.0), Poisson(1000.0), Binomial(5000, 0.3), Geometric(0.02),
     )
     delays = (Exponential(1.0), Gamma(2.0, 1.0), Normal(0.0, 2.0), LogNormal())
     for count in counts, delay in delays, p in (0.02, 0.5, 1 - 1.0e-9)

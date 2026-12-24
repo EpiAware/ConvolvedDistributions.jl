@@ -40,11 +40,22 @@ end
 @testitem "a batch of points gives what each point gives" begin
     using Distributions, ForwardDiff
 
+    # A law with no `eltype`, which `Base` then gives as `Any`.
+    struct NoEltype end
+    for f in (:pdf, :logpdf, :cdf, :quantile)
+        @eval Distributions.$f(::NoEltype, x::Real) = $f(Gamma(2.0, 1.0), x)
+    end
+    Base.minimum(::NoEltype) = 0.0
+    Base.maximum(::NoEltype) = Inf
+
     x, y = Gamma(2.0, 1.0), LogNormal(0.5, 0.4)
     three = convolved(x, Gamma(1.5, 2.0), y; method = NumericSolver())
     for (d, xs) in (
                 (convolved(x, y), collect(0.5:0.5:20.0)),
                 (three, [2.0, 6.0, 15.0]),
+                (three, Real[2, 6.0]),
+                (convolved(NoEltype(), y), [0.5, 2.0, 6.0]),
+                (convolved(Uniform(), NoEltype()), [0.5, 2.0, 6.0]),
                 # A part with no lower end, and a closed form.
                 (convolved(x, Normal(0.0, 1.0)), [-1.0, 0.5, 2.0, 4.0]),
                 (convolved(Normal(0.0, 1.0), Normal(1.0, 2.0)), [1.0, 3.5]),
@@ -414,5 +425,18 @@ end
             (f([θ[1], θ[2] + h], x) - f([θ[1], θ[2] - h], x)) / 2h,
         ]
         @test grad ≈ fd atol = 1.0e-6
+    end
+end
+
+@testitem "A nested Convolved matches its flat equivalent" begin
+    using Distributions
+
+    a, b, c = Gamma(2.0, 1.0), LogNormal(1.0, 0.5), Exponential(2.0)
+    nested = convolved(convolved(a, b), c)
+    flat = convolved(a, b, c)
+    @test mean(nested) ≈ mean(flat)
+    for x in (1.0, 5.0, 8.0, 20.0)
+        @test pdf(nested, x) ≈ pdf(flat, x) rtol = 1.0e-6
+        @test cdf(nested, x) ≈ cdf(flat, x) rtol = 1.0e-6
     end
 end

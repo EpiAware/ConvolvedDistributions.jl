@@ -28,3 +28,27 @@
         end
     end
 end
+
+# Whether every chain ends, and how many sizes a sum takes, depend on the law.
+@testitem "A compiled tape of chain sizes replays past a mean of one" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: chain_size, occurrence_probability
+    import ForwardDiff, ReverseDiff
+
+    named(x) = NegativeBinomial(x[2], x[2] / (x[1] + x[2]))
+    unnamed(x) = mixed(Poisson, LogNormal(log(x[1]) - x[2]^2 / 2, x[2]))
+    points = ([0.6, 0.5], [1.7, 0.8], [0.3, 0.4])
+    for law in (named, unnamed), f in (
+                x -> logpdf(chain_size(law(x); seeds = 2), 7),
+                x -> logccdf(chain_size(law(x); seeds = 2), 30),
+                x -> occurrence_probability(chain_size(law(x))),
+            ), recorded in points, x in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        gradient = similar(x)
+        ReverseDiff.gradient!(gradient, tape, x)
+        @test gradient ≈ ForwardDiff.gradient(f, x) rtol = 1.0e-8 atol = 1.0e-14
+        @test ReverseDiff.value(tape.tape.output) ≈ f(x) rtol = 1.0e-10
+    end
+end
