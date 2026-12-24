@@ -161,7 +161,7 @@ end
     shared, t, last_sides, F_t, M_t = state
     T = typeof(F_t)
     h0, w0 = _held_end(h), _held_end(w)
-    if primal(w0) < primal(h0) / 100 && 4 * primal(w0) * _slope(L, h0, p) < 1
+    if primal(w0) < primal(h0) / 100 && 40 * primal(w0) * _slope(L, h0, p) < 1
         mid, reach = h - w / 2, w / oftype(w0, sqrt(12))
         sides, v_h, _ = _tails(L, sides, mid + reach, p, shared)
         _, v_l, _ = _tails(L, sides, mid - reach, p, shared)

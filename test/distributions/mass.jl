@@ -114,6 +114,15 @@ end
     logs = [logmass(d, x, x + 1.0) for x in 7000.0:7300.0]
     @test all(<(0.03), abs.(diff(logs) .+ 0.05))
     @test any(<(-360), logs)
+
+    # Far out, against 300 bit values.
+    d = convolved(LogNormal(1.5, 0.5), window)
+    for (day, value) in (
+            (100.0, -24.113545878125812), (200.0, -34.377966662384594),
+            (2000.0, -82.26870156332636),
+        )
+        @test logmass(d, day, day + 1) ≈ value atol = 1.0e-10
+    end
 end
 
 @testitem "the mass up to the end of a law that may never happen" begin
