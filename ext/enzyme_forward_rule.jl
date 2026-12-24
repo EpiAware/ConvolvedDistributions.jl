@@ -1,7 +1,7 @@
 # The Enzyme rules for `_forward_rule`: `src/forward_rule.jl` says what it is.
 
 using ConvolvedDistributions: _forward_call, _forward_batch, _value_and_slopes,
-    _split, _each, _batch_duals, _pulled, _Points, _RuleTag
+    _split, _each, _batch_duals, _pulled, _BatchPoints, _RuleTag
 using Enzyme: Active, Annotation, BatchDuplicated, Const, Duplicated
 using Enzyme.EnzymeRules: AugmentedReturn, FwdConfig, RevConfig, needs_primal,
     needs_shadow, width
@@ -108,9 +108,9 @@ _direction(xs::AbstractVector, i) = xs
 _direction(xs::Tuple, i) = xs[i]
 _by_argument(shares::Vararg{Tuple, W}) where {W} = map(tuple, shares...)
 
-@inline _points(xs::Const) = _Points(xs.val)
-@inline _points(xs::Duplicated) = _Points(xs.val, (xs.dval,))
-@inline _points(xs::BatchDuplicated) = _Points(xs.val, xs.dval)
+@inline _points(xs::Const) = _BatchPoints(xs.val)
+@inline _points(xs::Duplicated) = _BatchPoints(xs.val, (xs.dval,))
+@inline _points(xs::BatchDuplicated) = _BatchPoints(xs.val, xs.dval)
 function EnzymeRules.forward(
         config::FwdConfig, ::Const{typeof(_forward_batch)}, ::Type, f::Const,
         xs::Annotation, args::Vararg{Annotation{T}, N}

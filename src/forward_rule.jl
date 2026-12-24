@@ -27,7 +27,7 @@ _forward_rule(f::F, args::Vararg{Any, N}) where {F, N} = f(args...)
 } = f(a, args...)
 
 _forward_rule(f::F, xs::AbstractVector, args::Vararg{Any, N}) where {F, N} =
-    _each(f, _Points(xs), args...)
+    _each(f, _BatchPoints(xs), args...)
 function _forward_rule(
         f::F, xs::Vector{<:AbstractFloat}, args::Vararg{AbstractFloat, N}
     ) where {F, N}
@@ -42,7 +42,7 @@ _forward_rule(
 ) where {F, N} = _forward_rule(f, float(xs), args...)
 @noinline _forward_batch(
     f::F, xs::Vector{<:AbstractFloat}, a::T, args::Vararg{T, N}
-) where {F, T <: AbstractFloat, N} = _each(f, _Points(xs), a, args...)
+) where {F, T <: AbstractFloat, N} = _each(f, _BatchPoints(xs), a, args...)
 
 function _each(f::F, xs, args::Vararg{Real, N}) where {F, N}
     n = length(xs)
@@ -58,16 +58,16 @@ end
 
 # The points as plain numbers, or as `Dual`s with the derivatives `dxs`: one
 # tuple for every point, or a vector for each direction.
-struct _Points{X, D}
+struct _BatchPoints{X, D}
     xs::X
     dxs::D
 end
-_Points(xs) = _Points(xs, nothing)
-Base.length(p::_Points) = length(p.xs)
-Base.eltype(p::_Points) = eltype(p.xs)
-@inline Base.getindex(p::_Points{<:Any, Nothing}, j) =
+_BatchPoints(xs) = _BatchPoints(xs, nothing)
+Base.length(p::_BatchPoints) = length(p.xs)
+Base.eltype(p::_BatchPoints) = eltype(p.xs)
+@inline Base.getindex(p::_BatchPoints{<:Any, Nothing}, j) =
     p.xs[firstindex(p.xs) + j - 1]
-@inline function Base.getindex(p::_Points, j)
+@inline function Base.getindex(p::_BatchPoints, j)
     i = firstindex(p.xs) + j - 1
     return Dual{_RuleTag}(p.xs[i], Partials(_direction(p.dxs, i)))
 end
@@ -109,7 +109,7 @@ end
 function _batch_duals(
         f::F, xs, args::Tuple{T, Vararg{T}}, active::Val{A}, points::Val{P}
     ) where {F, T, A, P}
-    at = P ? _Points(xs, _unit(T, Val(count(A) + 1))) : _Points(xs)
+    at = P ? _BatchPoints(xs, _unit(T, Val(count(A) + 1))) : _BatchPoints(xs)
     return _each(f, at, _seeded(args, active, Val(Int(P)))...)
 end
 # The derivatives of a batch, each weighted by that of its value and summed.

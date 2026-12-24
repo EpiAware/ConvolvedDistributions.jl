@@ -2,7 +2,7 @@
 # Mooncake does not say which arguments are constant, so every one has a slope.
 
 using ConvolvedDistributions: _forward_call, _forward_batch, _value_and_slopes,
-    _split, _each, _batch_duals, _pulled, _Points, _RuleTag
+    _split, _each, _batch_duals, _pulled, _BatchPoints, _RuleTag
 using ForwardDiff: ForwardDiff, Partials, partials
 using Mooncake: CoDual, NoRData, primal, tangent
 
@@ -57,7 +57,7 @@ function Mooncake.frule!!(
         ::Mooncake.Dual{typeof(_forward_batch)}, f::Mooncake.Dual,
         xs::Mooncake.Dual, args::Vararg{Mooncake.Dual, N}
     ) where {N}
-    points = _Points(primal(xs), (tangent(xs),))
+    points = _BatchPoints(primal(xs), (tangent(xs),))
     ys = _each(primal(f), points, map(_with_derivative, args)...)
     slopes = map(y -> partials(y, 1), ys)
     return Mooncake.Dual(map(ForwardDiff.value, ys), slopes)
