@@ -182,6 +182,9 @@ end
 # ---------------------------------------------------------------------------
 # Public functions
 # ---------------------------------------------------------------------------
+#
+# Each is one call on a ReverseDiff tape, as the form it uses and the number of
+# terms in a series depend on the values.
 
 # Largest relative error a closed form may have.
 const _TILTED_ERROR = 1.0e-11
@@ -265,6 +268,9 @@ function tilted_window_cdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real;
         method::AbstractSolverMethod = AnalyticalSolver()
     )
+    return _replayed(_tilted_cdf, comp, x, pmin, pmax, r, method)
+end
+function _tilted_cdf(comp, x, pmin, pmax, r, method)
     T = _tilted_type(comp, pmin, pmax, r, x)
     isnan(x) && return convert(T, NaN)
     x <= minimum(comp) + pmin && return zero(T)
@@ -305,7 +311,10 @@ function tilted_window_logcdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real;
         method::AbstractSolverMethod = AnalyticalSolver()
     )
-    c = tilted_window_cdf(comp, pmin, pmax, r, x; method = method)
+    return _replayed(_tilted_logcdf, comp, x, pmin, pmax, r, method)
+end
+function _tilted_logcdf(comp, x, pmin, pmax, r, method)
+    c = _tilted_cdf(comp, x, pmin, pmax, r, method)
     T = typeof(c)
     isnan(x) && return convert(T, NaN)
     return c <= 0 ? convert(T, -Inf) : log(c)
@@ -342,6 +351,9 @@ function tilted_window_ccdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real;
         method::AbstractSolverMethod = AnalyticalSolver()
     )
+    return _replayed(_tilted_ccdf, comp, x, pmin, pmax, r, method)
+end
+function _tilted_ccdf(comp, x, pmin, pmax, r, method)
     T = _tilted_type(comp, pmin, pmax, r, x)
     isnan(x) && return convert(T, NaN)
     x <= minimum(comp) + pmin && return one(T)
@@ -387,6 +399,9 @@ function tilted_window_pdf(
         comp, pmin::Real, pmax::Real, r::Real, x::Real;
         method::AbstractSolverMethod = AnalyticalSolver()
     )
+    return _replayed(_tilted_pdf, comp, x, pmin, pmax, r, method)
+end
+function _tilted_pdf(comp, x, pmin, pmax, r, method)
     T = _tilted_type(comp, pmin, pmax, r, x)
     isnan(x) && return convert(T, NaN)
     minimum(comp) + pmin < x < maximum(comp) + pmax || return zero(T)
