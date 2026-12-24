@@ -98,6 +98,40 @@ end
     end
 end
 
+# The form of a tilted window depends on the delay, the tilt and the point: a
+# closed form, a series of as many terms as it needs, or quadrature.
+@testitem "A compiled tape of a tilted window replays anywhere" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_logcdf,
+        tilted_window_ccdf, tilted_window_pdf
+    import ForwardDiff, ReverseDiff
+
+    functions = (
+        tilted_window_cdf, tilted_window_logcdf, tilted_window_ccdf,
+        tilted_window_pdf,
+    )
+    # The parameters of the delay, the tilt, the window's end and the point.
+    points = (
+        [2.0, 1.5, 0.25, 2.0, 3.0], [2.4, 1.1, 0.0, 2.0, 1.2],
+        [0.7, 0.4, -0.9, 1.0, 9.0],
+    )
+    for delay in (Gamma, LogNormal, Weibull, LogLogistic), f in functions
+        g(x) = f(delay(x[1], x[2]), 0.0, x[4], x[3], x[5])
+        for recorded in points, replayed in points
+            recorded === replayed && continue
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(g, recorded))
+            gradient = similar(replayed)
+            ReverseDiff.gradient!(gradient, tape, replayed)
+            fresh = ForwardDiff.gradient(g, replayed)
+            @test gradient ≈ fresh rtol = 1.0e-8 atol = 1.0e-10
+            value = ReverseDiff.value(tape.tape.output)
+            @test value ≈ g(replayed) rtol = 1.0e-10
+        end
+    end
+end
+
 # A package that holds a sum inside its own law puts all of it on the tape.
 @testitem "A sum inside another call replays on a tape" tags = [
     :ad, :reversediff_compiled,

@@ -34,11 +34,16 @@ end
 @testitem "the mass of an interval works for a law of one's own" begin
     using ConvolvedDistributions: mass, logmass
     using Distributions
+    using ForwardDiff: derivative
 
-    struct Waiting <: ContinuousUnivariateDistribution
-        rate::Float64
+    # It gives no `partype`.
+    struct Waiting{T <: Real} <: ContinuousUnivariateDistribution
+        rate::T
     end
-    Distributions.cdf(d::Waiting, x::Real) = x <= 0 ? 0.0 : -expm1(-d.rate * x)
+    function Distributions.cdf(d::Waiting, x::Real)
+        p = -expm1(-d.rate * x)
+        return x <= 0 ? zero(p) : p
+    end
     Distributions.minimum(::Waiting) = 0.0
     Distributions.maximum(::Waiting) = Inf
     Distributions.params(d::Waiting) = (d.rate,)
@@ -46,6 +51,10 @@ end
     @test mass(Waiting(2.0), 1.0, 2.0) ≈ exp(-2) - exp(-4)
     @test logmass(Waiting(2.0), 1.0, 2.0) ≈ log(exp(-2) - exp(-4))
     @test logmass(Waiting(2.0), -3.0, -1.0) == -Inf
+    slope = 2 * exp(-4) - exp(-2)
+    @test derivative(r -> mass(Waiting(r), 1.0, 2.0), 2.0) ≈ slope
+    @test derivative(r -> logmass(Waiting(r), 1.0, 2.0), 2.0) ≈
+        slope / (exp(-2) - exp(-4))
 
     # One that is no `Distribution`.
     struct Wrapped
