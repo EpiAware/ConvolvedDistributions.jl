@@ -79,3 +79,14 @@ let delays = convolved(Gamma(2.0, 1.0), LogNormal())
         )
     end
 end
+
+# The mass of each of 55 days, for a law that is not one of Distributions.jl.
+# Last here, as an old version of the package may not load the fixtures.
+import ADFixtures
+let law = ADFixtures._DailyHazard(0.01 .+ 0.01 .* sin.((1:55) ./ 8))
+    SUITE["Convolved"]["daily hazard"] = BenchmarkGroup()
+    for f in (ConvolvedDistributions.mass, ConvolvedDistributions.logmass)
+        SUITE["Convolved"]["daily hazard"]["$f of 55 days"] =
+            @benchmarkable sum(x -> $f($law, x, x + 1), $(0.0:54.0))
+    end
+end
