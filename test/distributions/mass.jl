@@ -115,3 +115,27 @@ end
     @test all(<(0.03), abs.(diff(logs) .+ 0.05))
     @test any(<(-360), logs)
 end
+
+@testitem "the mass up to the end of a law that may never happen" begin
+    using ConvolvedDistributions: ConvolvedDistributions, mass, logmass
+    using Distributions
+
+    # It happens by time 3 with a chance of 0.7.
+    struct Ending <: ContinuousUnivariateDistribution end
+    Distributions.minimum(::Ending) = 0.0
+    Distributions.maximum(::Ending) = 3.0
+    Distributions.cdf(::Ending, x::Real) = 0.7 * clamp(x / 3, 0, 1)^2
+    Distributions.ccdf(d::Ending, x::Real) = 1 - cdf(d, x)
+    Distributions.partype(::Ending) = Float64
+    ConvolvedDistributions.occurrence_probability(::Ending) = 0.7
+
+    law = Ending()
+    for to in (3.0 - 1.0e-9, 3.0, 3.0 + 1.0e-9, 8.0, Inf)
+        # What never happens is not in the interval.
+        @test mass(law, -1.0, to) ≈ 0.7 rtol = 1.0e-8
+        @test mass(law, 1.5, to) ≈ 0.7 * 3 / 4 rtol = 1.0e-8
+        @test logmass(law, 1.5, to) ≈ log(0.7 * 3 / 4) rtol = 1.0e-8
+    end
+    @test mass(law, 3.0, 8.0) == 0
+    @test logmass(law, 3.0, 8.0) == -Inf
+end
