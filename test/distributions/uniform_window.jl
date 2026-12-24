@@ -984,3 +984,33 @@ end
     end
     @test ForwardDiff.gradient(F, p) ≈ slopes rtol = 1.0e-7
 end
+
+@testitem "the logs of a window are never NaN, however far out" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: logmass
+
+    delays = (
+        (p -> Gamma(p...), ([0.01, 50.0], [1.0e5, 1.0e-4], [1.0e7, 1.0e-6])),
+        (p -> LogNormal(p...), ([1.5, 1.0e-3], [-3.0, 40.0])),
+        (p -> Weibull(p...), ([0.02, 10.0], [60.0, 0.5], [1.0e3, 10.0])),
+        (p -> InverseGamma(p...), ([1.01, 0.5], [1.0e4, 1.0e5])),
+        (p -> LogLogistic(p...), ([10.0, 1.01], [0.5, 1.0e3])),
+        (p -> Pareto(p...), ([0.1, 0.5], [1.0e4, 10.0])),
+        (p -> Beta(p...), ([0.1, 0.1], [1.0e3, 1.0])),
+        (p -> Normal(p...), ([0.0, 1.0e-3], [10.0, 1.0e3])),
+        (p -> Exponential(only(p)), ([0.01], [1.0e3])),
+        (p -> Uniform(p...), ([1.0, 1.01], [-3.0, 7.0])),
+    )
+    points = (1.0e-6, 0.999, 1.0, 6.0, 9.0, 10.5, 12.0, 100.0, 1.0e5, 1.0e9)
+    quantities = (logcdf, logccdf, (d, x) -> logmass(d, x - 1, x))
+    faults = Any[]
+    for (make, laws) in delays, p in laws, w in (1.0e-3, 1.0, 20.0),
+            x in points, f in quantities
+
+        F(p) = f(convolved(make(p), Uniform(0.0, w)), x)
+        value, slopes = F(p), ForwardDiff.gradient(F, p)
+        value <= 1.0e-12 && all(isfinite, slopes) ||
+            push!(faults, (make(p), w, x, value, slopes))
+    end
+    @test faults == []
+end
