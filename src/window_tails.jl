@@ -61,18 +61,20 @@ end
 
 # The tails of gammas of shapes `k` and `k + 1` differ by
 # `y^k e^-y / Γ(k + 1)`. This is that term, and over it the smaller of the two
-# tails: `Q(k, y)` above and `P(k + 1, y)` below. Away from the mean that is a
-# short continued fraction, which has every derivative and costs less than an
-# incomplete gamma.
+# tails: `Q(k, y)` above and `P(k + 1, y)` below. It is a short continued
+# fraction, which has every derivative and costs less than an incomplete gamma,
+# except near the mean of a large shape.
 @inline function _gamma_tails(upper, y, k, log_g)
     term = exp(k * log(y) - y - log_g)
-    if upper
-        primal(y) > max(1.5 * primal(k), 2) && return term, _upper_ratio(y, k)
-        return term, _gamma_tail(true, promote(y, k, term * k / y)...) / term
+    primal(y) > max(1.5 * primal(k), 2) && upper &&
+        return term, _upper_ratio(y, k)
+    low = primal(y) < 0.6 * primal(k + 1)
+    if low || primal(y) < 10
+        r = _lower_ratio(y, k, low ? 6 : 12)
+        return term, upper ? 1 / term - 1 - r : r
     end
-    primal(y) < 0.6 * primal(k + 1) && return term, _lower_ratio(y, k)
-    P = _gamma_tail(false, promote(y, k, term * k / y)...)
-    return term, P / term - 1
+    tail = _gamma_tail(upper, promote(y, k, term * k / y)...) / term
+    return term, upper ? tail : tail - 1
 end
 
 # `Q(k, y)` and `P(k + 1, y)` over `y^k e^-y / Γ(k + 1)`, to 1e-8 where they
@@ -87,11 +89,11 @@ function _upper_ratio(y, k)
     end
     return k * u * q / p
 end
-function _lower_ratio(y, k)
+function _lower_ratio(y, k, terms = 6)
     u = inv(k + 1)
     x, c = y * u, k * u
-    p, q = c + 13 * u, one(c)
-    for i in 6:-1:1
+    p, q = c + (2 * terms + 1) * u, one(c)
+    for i in terms:-1:1
         g = (c + 2i * u) * p - (c + i * u) * x * q
         p, q = (c + (2i - 1) * u) * g + i * u * x * p, g
     end
@@ -236,7 +238,7 @@ function _tails(::Type{Normal}, sides, t, (σ,), _)
     small = primal(z) > 0
     upper = sides === nothing ? small : first(sides)
     e = exp(-z^2 / 2)
-    F = e * erfcx(abs(z) * invsqrt2) / 2
+    F = e * erfcx((small ? z : -z) * invsqrt2) / 2
     M = σ * invsqrt2π * e
     return (upper, upper), upper == small ? F : 1 - F, upper ? M : -M
 end
@@ -495,9 +497,7 @@ function _window_value(::Val{Q}, d, window::Uniform, x) where {Q}
     )
 end
 # The mass of `d` seen through `window` on `(from, to]`, or its log.
-function _window_mass(
-        ::Val{Q}, d::_TailLaw, window::Uniform, from, to
-    ) where {Q}
+function _window_mass(::Val{Q}, d, window::Uniform, from, to) where {Q}
     a, b = params(window)
     o = _origin(d)
     return _forward_rule(
@@ -549,12 +549,19 @@ for (f, Q) in (
         return _window_value($q, _law_and_window(parts)..., x)
     end
 end
-for (f, Q) in ((:mass, :mass), (:logmass, :logmass))
-    q = Val(Q)
+for (f, generic) in ((:mass, :_mass), (:logmass, :_logmass))
+    q = Val(f)
     @eval $f(
         d::Convolved{<:_BesideWindow{<:_TailLaw}, <:AnalyticalSolver},
         from::Real, to::Real
     ) = _window_mass($q, _law_and_window(d.components)..., from, to)
+    @eval function $f(
+            d::Convolved{<:_BesideWindow{<:_MeanTailLaw}, <:AnalyticalSolver},
+            from::Real, to::Real
+        )
+        _has_mean(d.components) || return _replayed($generic, d, from, to)
+        return _window_mass($q, _law_and_window(d.components)..., from, to)
+    end
 end
 # These calls have a gradient rule of their own, so a tape needs no other.
 _has_own_rule(
