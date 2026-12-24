@@ -176,17 +176,16 @@ end
         total >= level && break
         recent = max(p, 0.9 * recent)
         n > peak && 2 * n * recent <= eps() * total && break
-        n - from < _MOST_SIZES || _too_many_sizes()
+        n - from < _MOST_TERMS || _too_many_sizes()
         n += 1
     end
     return n > to ? floor(Int, to) : n
 end
 
 # Where each case causes about one other, the sizes that matter have no limit.
-const _MOST_SIZES = 10^7
 @noinline _too_many_sizes() = throw(
     ArgumentError(
-        "this needs the probabilities of more than $_MOST_SIZES chain " *
+        "this needs the probabilities of more than $_MOST_TERMS chain " *
             "sizes: each case causes about one other, so chains can be of " *
             "almost any size. Ask for a `quantile` further from the largest " *
             "probability, or the `cdf` or `ccdf` of a smaller size; a " *

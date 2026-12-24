@@ -121,10 +121,23 @@ end
     top = Float64(primal(maximum(law)))
     isfinite(top) && return k >= top
     mean = Float64(primal(m))
-    k > mean && iszero(primal(pdf(law, k))) || return false
-    return left <= _TAIL_LEFT * whole || k > mean / _TAIL_LEFT
+    if k > mean && iszero(primal(pdf(law, k))) &&
+            (left <= _TAIL_LEFT * whole || k > mean / _TAIL_LEFT)
+        return true
+    end
+    k < _MOST_TERMS || _too_many_counts()
+    return false
 end
 const _TAIL_LEFT = sqrt(eps())
+
+# The most probabilities a sum over a law goes through before it gives up.
+const _MOST_TERMS = 10^7
+@noinline _too_many_counts() = throw(
+    ArgumentError(
+        "this needs the probabilities of more than $_MOST_TERMS counts, as " *
+            "the law is spread over so many"
+    )
+)
 
 function _positive_mean(law)
     m = float(mean(law))
