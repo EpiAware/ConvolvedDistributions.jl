@@ -41,12 +41,14 @@ function _mass(d, from, to)
     _reaches_end(d, from) && return zero(T)
     starts, ends = _none_below(d, from), _reaches_end(d, to)
     total = occurrence_probability(d)
-    starts && ends && return convert(T, total)
-    ends && return convert(T, ccdf_ad_safe(d, from) - (one(total) - total))
+    starts && ends && return _narrow(T, total)
+    ends && return _narrow(T, ccdf_ad_safe(d, from) - (one(total) - total))
     F = cdf_ad_safe(d, to)
-    starts && return convert(T, F)
-    primal(F) > 0.5 || return convert(T, F - cdf_ad_safe(d, from))
-    return convert(T, ccdf_ad_safe(d, from) - ccdf_ad_safe(d, to))
+    starts && return _narrow(T, F)
+    held = F - cdf_ad_safe(d, from)
+    # The difference of two values near one has lost digits only if it is small.
+    primal(F) > 0.5 && primal(held) < 1.0e-4 || return _narrow(T, held)
+    return _narrow(T, ccdf_ad_safe(d, from) - ccdf_ad_safe(d, to))
 end
 
 @doc raw"""
@@ -79,22 +81,23 @@ logmass(d, from::Real, to::Real) = _replayed(_logmass, d, from, to)
 function _logmass(d, from, to)
     p = mass(d, from, to)
     _underflows(p) || return log(p)
-    nothing_there = oftype(p, -Inf)
+    T = _quad_eltype(d, float(promote(from, to)[1]))
+    nothing_there = T(-Inf)
     primal(from) < primal(to) || return nothing_there
     _reaches_end(d, from) && return nothing_there
     starts, ends = _none_below(d, from), _reaches_end(d, to)
     # The larger log tail, less the smaller. A log at zero has no derivative.
     if starts || primal(cdf_ad_safe(d, to)) <= 0.5
         larger = logcdf_ad_safe(d, to)
-        starts && return convert(typeof(p), larger)
+        starts && return _narrow(T, larger)
         smaller = logcdf_ad_safe(d, from)
     else
         larger = logccdf_ad_safe(d, from)
-        ends && return convert(typeof(p), larger)
+        ends && return _narrow(T, larger)
         smaller = logccdf_ad_safe(d, to)
     end
     primal(smaller) < primal(larger) || return nothing_there
-    return convert(typeof(p), larger + log1mexp(smaller - larger))
+    return _narrow(T, larger + log1mexp(smaller - larger))
 end
 
 _reaches_end(d, x) = primal(x) >= primal(maximum(d))

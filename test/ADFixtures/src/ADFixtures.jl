@@ -17,7 +17,7 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, logmass
+    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, mass, logmass
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
@@ -73,6 +73,12 @@ Distributions.var(d::_DuckLaw) = var(d.law)
 function EpiAwareADTools.map_params(g::G, d::_DuckLaw) where {G}
     return _DuckLaw(EpiAwareADTools.map_params(g, d.law))
 end
+
+# The law of the draws of `count` that are kept, each at the rate `p`.
+struct _Thinned{D}
+    count::D
+end
+(f::_Thinned)(p) = compound(f.count, Bernoulli(p))
 
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
@@ -301,23 +307,22 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
 
     # A delay in a uniform window, by closed form.
     cdf_obs = [0.5, 1.5, 3.0]
-    # Several probabilities of one law for each of several days, from whichever
-    # tail keeps its digits. What Enzyme stores for a day has to stay small.
-    function log_mass(d, x)
-        below = cdf(d, x)
-        mass = below > 0.5 ? ccdf(d, x) - ccdf(d, x + 1) : cdf(d, x + 1) - below
-        mass > 0 && return log(mass)
-        below = logcdf(d, x)
-        below > log(0.5) && return logccdf(d, x) - logccdf(d, x + 1)
-        return logcdf(d, x + 1) - below
-    end
     _push!(
         "Convolved Uniform+gated delay log masses of several days",
         (θ, xs) -> sum(xs) do x
             gated = _GatedExponential(θ[1], θ[2], θ[3])
-            return log_mass(convolved(Uniform(0.0, 1.0), gated), x)
+            return logmass(convolved(Uniform(0.0, 1.0), gated), x, x + 1)
         end,
         [2.0, 1.0, 3.0], [1.5, 2.2]
+    )
+    # The gated law gives no `partype`, as the interface does not ask for one.
+    _push!(
+        "Masses and log masses of a gated delay over several days",
+        (θ, xs) -> sum(xs) do x
+            gated = _GatedExponential(θ[1], θ[2], θ[3])
+            return mass(gated, x, x + θ[4]) + logmass(gated, x, x + θ[4])
+        end,
+        [2.0, 1.0, 3.0, 0.7], [0.8, 1.5, 2.6]
     )
     # The times of the gate move the pieces the integral is taken over.
     _push!(
@@ -356,6 +361,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Convolved Gamma+Gamma equal separate scales logcdf",
         summed(logcdf, θ -> convolved(Gamma(θ[1], θ[2]), Gamma(θ[3], θ[4]))),
         [0.8, 2.0, 1.5, 2.0], cdf_obs
+    )
+    _push!(
+        "Convolved Exponential and count pairs, equal separate parameters",
+        θ -> begin
+            waits = convolved(Exponential(θ[1]), Exponential(θ[2]))
+            counts = convolved(
+                NegativeBinomial(2.0, θ[3]), NegativeBinomial(3.0, θ[4])
+            )
+            trials = convolved(Binomial(5, θ[3]), Binomial(4, θ[4]))
+            logpdf(waits, 2.0) + logcdf(waits, 3.0) + logpdf(counts, 3) +
+                logcdf(counts, 4) + logpdf(trials, 3) + logcdf(trials, 4)
+        end,
+        [1.5, 1.5, 0.3, 0.3]
+    )
+    # A ratio at means of zero, where it has a closed form.
+    _push!(
+        "Ratio Normal/Normal at means of zero",
+        (θ, zs) -> sum(
+            z -> logpdf(ratio(Normal(θ[1], θ[3]), Normal(θ[2], 1.5)), z), zs
+        ),
+        [0.0, 0.0, 1.2], [0.7, -2.0]
     )
     # Delays whose mean is far larger than the points, or overflows.
     _push!(
@@ -444,6 +470,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Convolved Normal+Uniform closed-form logcdf",
         summed(logcdf, θ -> convolved(Normal(θ[1], θ[2]), Uniform(0.0, 2.0))),
         [1.0, 0.5], cdf_obs
+    )
+    # Far above a law of mean zero, and further than its survival can be held.
+    _push!(
+        "Convolved Normal+Uniform logccdf in its far tail",
+        summed(logccdf, θ -> convolved(Normal(θ[1], θ[2]), Uniform(0.0, 1.0))),
+        [0.0, 1.0], [2.0, 15.0, 45.0]
     )
     _push!(
         "Convolved Exponential+Uniform closed-form logcdf",
@@ -941,6 +973,23 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [800.0, 4.0], [400, 150]
     )
+    # Thinned counts, which stay in their family.
+    _push!(
+        "Compound count∘Bernoulli closed-form cdf family",
+        (θ, ks) -> begin
+            counts = (
+                NegativeBinomial(θ[1], θ[2]), Binomial(5, θ[2]), Poisson(θ[1]),
+            )
+            sum(counts) do count
+                d = compound(count, Bernoulli(θ[3]))
+                sum(ks) do k
+                    logpdf(d, k) + cdf(d, k) + ccdf(d, k) + logcdf(d, k) +
+                        logccdf(d, k)
+                end
+            end
+        end,
+        [1.5, 0.3, 0.6], [0, 2]
+    )
     # Nearly every term is present, and then every term.
     _push!(
         "Compound near-certain Binomial cdf family",
@@ -1057,6 +1106,39 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Mixed Binomial Beta probability logpdf",
         summed(logpdf, θ -> mixed(p -> Binomial(6, p), Beta(θ[1], θ[2]))),
         [2.0, 3.0], [0, 1, 2, 4, 6]
+    )
+
+    # The family holds a law with parameters of its own.
+    _push!(
+        "Extinction probability of a count thinned at a random rate",
+        (θ, gs) -> sum(gs) do generations
+            thinned = _Thinned(NegativeBinomial(θ[1], θ[2]))
+            return extinction_probability(
+                mixed(thinned, Beta(θ[3], θ[4])); generations
+            )
+        end,
+        [0.5, 0.1, 2.0, 3.0], [1, 4]
+    )
+
+    # Every function of such a law, with the count, the rate or both fitted.
+    _push!(
+        "All functions of a count thinned at a random rate",
+        (θ, ns) -> begin
+            count, rate = NegativeBinomial(θ[1], θ[2]), Beta(θ[3], θ[4])
+            laws = (
+                mixed(_Thinned(count), rate),
+                mixed(_Thinned(count), Beta(2.0, 3.0)),
+                mixed(_Thinned(NegativeBinomial(0.5, 0.1)), rate),
+            )
+            sum(laws) do d
+                mean(d) + var(d) + sum(ns) do n
+                    pdf(d, n) + logpdf(d, n) + cdf(d, n) + ccdf(d, n) +
+                        logcdf(d, n) + logccdf(d, n) + mass(d, n, n + 2) +
+                        logmass(d, n, n + 2) + pgf(d, n / 5)
+                end
+            end
+        end,
+        [0.5, 0.1, 2.0, 3.0], [1, 3]
     )
 
     # A rule built outside the function that is differentiated.

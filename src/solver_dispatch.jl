@@ -1415,9 +1415,8 @@ ratio_pair(x, y) = nothing
 # Normal(0, σx) / Normal(0, σy) ~ Cauchy(0, σx / σy). Only the zero-mean
 # case is analytic: the general Marsaglia-Hinkley density has no
 # elementary closed form and no `Distributions.jl` type, so non-zero
-# means stay on the numeric path. Branching on `iszero(μ)` is
-# parameter-value dependent; see the `Ratio` docstring for the resulting
-# AD hazard exactly at zero means.
+# means stay on the numeric path. The gradient in a mean is zero there by
+# symmetry; the `Ratio` docstring has what that leaves out.
 function ratio_pair(x::Normal, y::Normal)
     μx, σx = params(x)
     μy, σy = params(y)
@@ -1812,7 +1811,9 @@ function compound_cdf(
         d::Compound, components::Tuple,
         z::_Points, method::AnalyticalSolver
     )
-    return _compound_analytic_arm(compound_cdf, cdf, d, components, z, method)
+    return _compound_analytic_arm(
+        compound_cdf, cdf_ad_safe, d, components, z, method
+    )
 end
 
 function compound_cdf(
@@ -1839,7 +1840,7 @@ function compound_logcdf(
         z::Real, method::AnalyticalSolver
     )
     return _compound_analytic_arm(
-        compound_logcdf, logcdf, d, components, z,
+        compound_logcdf, logcdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1869,7 +1870,7 @@ function compound_ccdf(
         z::Real, method::AnalyticalSolver
     )
     return _compound_analytic_arm(
-        compound_ccdf, ccdf, d, components, z,
+        compound_ccdf, ccdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1901,7 +1902,7 @@ function compound_logccdf(
         z::Real, method::AnalyticalSolver
     )
     return _compound_analytic_arm(
-        compound_logccdf, logccdf, d, components, z,
+        compound_logccdf, logccdf_ad_safe, d, components, z,
         method
     )
 end
@@ -1930,7 +1931,9 @@ function compound_pdf(
         d::Compound, components::Tuple,
         z::_Points, method::AnalyticalSolver
     )
-    return _compound_analytic_arm(compound_pdf, pdf, d, components, z, method)
+    return _compound_analytic_arm(
+        compound_pdf, pdf_ad_safe, d, components, z, method
+    )
 end
 
 function compound_pdf(

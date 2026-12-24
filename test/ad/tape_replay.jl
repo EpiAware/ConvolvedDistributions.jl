@@ -98,6 +98,40 @@ end
     end
 end
 
+# The form of a tilted window depends on the delay, the tilt and the point: a
+# closed form, a series of as many terms as it needs, or quadrature.
+@testitem "A compiled tape of a tilted window replays anywhere" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_logcdf,
+        tilted_window_ccdf, tilted_window_pdf
+    import ForwardDiff, ReverseDiff
+
+    functions = (
+        tilted_window_cdf, tilted_window_logcdf, tilted_window_ccdf,
+        tilted_window_pdf,
+    )
+    # The parameters of the delay, the tilt, the window's end and the point.
+    points = (
+        [2.0, 1.5, 0.25, 2.0, 3.0], [2.4, 1.1, 0.0, 2.0, 1.2],
+        [0.7, 0.4, -0.9, 1.0, 9.0],
+    )
+    for delay in (Gamma, LogNormal, Weibull, LogLogistic), f in functions
+        g(x) = f(delay(x[1], x[2]), 0.0, x[4], x[3], x[5])
+        for recorded in points, replayed in points
+            recorded === replayed && continue
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(g, recorded))
+            gradient = similar(replayed)
+            ReverseDiff.gradient!(gradient, tape, replayed)
+            fresh = ForwardDiff.gradient(g, replayed)
+            @test gradient ≈ fresh rtol = 1.0e-8 atol = 1.0e-10
+            value = ReverseDiff.value(tape.tape.output)
+            @test value ≈ g(replayed) rtol = 1.0e-10
+        end
+    end
+end
+
 # A package that holds a sum inside its own law puts all of it on the tape.
 @testitem "A sum inside another call replays on a tape" tags = [
     :ad, :reversediff_compiled,
@@ -174,4 +208,116 @@ end
     @test_throws ArgumentError ReverseDiff.gradient!(
         zeros(3), tape, [1.5, 1.2, 2.0]
     )
+end
+
+# Each function of a mixed law, where its family, its law or both are fitted.
+@testitem "Every function of a mixed law replays on a tape" tags = [
+    :ad, :reversediff, :reversediff_compiled,
+] begin
+    using ADFixtures: _Thinned
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: mass, logmass, pgf
+    import ForwardDiff, ReverseDiff
+
+    struct Spread{T}
+        width::T
+    end
+    (f::Spread)(m) = Normal(m, f.width)
+
+    thinned(x) = _Thinned(NegativeBinomial(x[1], x[2]))
+    count = _Thinned(NegativeBinomial(1.5, 0.3))
+    laws = (
+        x -> mixed(thinned(x), Beta(x[3], x[4])),
+        x -> mixed(thinned(x), Beta(2.0, 3.0)),
+        x -> mixed(count, Beta(x[3], x[4])),
+        x -> mixed(Spread(x[1]), Gamma(x[3], x[4])),
+        x -> mixed(Spread(x[1]), Gamma(2.0, 1.0)),
+        x -> mixed(Spread(1.5), Gamma(x[3], x[4])),
+    )
+    at_a_point = map(
+        f -> d -> f(d, 2), (pdf, logpdf, cdf, ccdf, logcdf, logccdf)
+    )
+    functions = (
+        at_a_point..., mean, var, d -> quantile(d, 0.7),
+        d -> mass(d, 1, 3), d -> logmass(d, 1, 3),
+    )
+    points = ([1.5, 0.3, 2.0, 3.0], [0.6, 0.7, 1.2, 0.9])
+    function check(g, recorded, replayed)
+        fresh = ForwardDiff.gradient(g, replayed)
+        @test ReverseDiff.gradient(g, replayed) ≈ fresh rtol = 1.0e-6 atol =
+            1.0e-10
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(g, recorded))
+        gradient = ReverseDiff.gradient!(zeros(4), tape, replayed)
+        @test gradient ≈ fresh rtol = 1.0e-6 atol = 1.0e-10
+        @test ReverseDiff.value(tape.tape.output) ≈ g(replayed) rtol = 1.0e-10
+        return nothing
+    end
+    for law in laws, f in functions
+        check(x -> f(law(x)), points...)
+        check(x -> f(law(x)), reverse(points)...)
+    end
+    for law in laws[1:3]
+        check(x -> pgf(law(x), 0.4), points...)
+    end
+end
+
+# The fields of a callable struct are rebuilt with the law that holds it.
+@testitem "A tape rebuilds the family of a mixed law from its fields" tags = [
+    :ad, :reversediff, :reversediff_compiled,
+] begin
+    using ADFixtures: _Thinned
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: extinction_probability
+    import ForwardDiff, ReverseDiff
+
+    struct Spread{T, W}
+        half::T
+        widths::W
+        scale::Int
+    end
+    (f::Spread)(m) = Normal(m, f.scale * f.half + sum(f.widths))
+    # No field can hold a number that is differentiated.
+    struct Fixed
+        width::Float64
+        unit::Symbol
+    end
+    (f::Fixed)(m) = Normal(m, f.width)
+
+    extinct(d) = extinction_probability(d; generations = 20)
+    count = NegativeBinomial(0.5, 0.1)
+    cases = (
+        # The parameters of the law alone, of the count alone and of both.
+        x -> extinct(mixed(_Thinned(count), Beta(x[1], x[2]))),
+        x -> extinct(
+            mixed(_Thinned(NegativeBinomial(x[1], x[3])), Beta(2.0, 3.0))
+        ),
+        x -> extinct(
+            mixed(_Thinned(NegativeBinomial(x[1], x[3])), Beta(x[2], 3.0))
+        ),
+        # Numbers and a tuple, in a family of continuous laws.
+        x -> cdf(
+            convolved(
+                mixed(Spread(x[3], (x[1], 0.2), 2), Gamma(x[1], x[2])),
+                Exponential(1.0)
+            ), 3.4
+        ),
+        x -> cdf(
+            convolved(
+                mixed(Fixed(1.5, :day), Gamma(x[1], x[2])), Exponential(x[3])
+            ), 3.4
+        ),
+    )
+    points = ([2.0, 1.0, 0.1], [0.6, 2.5, 0.7], [5.0, 0.4, 0.3])
+    for f in cases, recorded in points
+        @test ReverseDiff.gradient(f, recorded) ≈
+            ForwardDiff.gradient(f, recorded) rtol = 1.0e-8 atol = 1.0e-12
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        for replayed in points
+            gradient = ReverseDiff.gradient!(zeros(3), tape, replayed)
+            fresh = ForwardDiff.gradient(f, replayed)
+            @test gradient ≈ fresh rtol = 1.0e-8 atol = 1.0e-12
+            value = ReverseDiff.value(tape.tape.output)
+            @test value ≈ f(replayed) rtol = 1.0e-10
+        end
+    end
 end

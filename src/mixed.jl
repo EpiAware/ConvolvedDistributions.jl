@@ -64,8 +64,10 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
   or `p -> Binomial(10, p)`.
-  If it captures a fitted parameter, such as `σ` in `m -> Normal(m, σ)`, a
-  compiled ReverseDiff tape gives an error when it is replayed.
+  If it is a function that captures a value, such as `σ` in
+  `m -> Normal(m, σ)`, a compiled ReverseDiff tape gives an error when it is
+  replayed. A callable struct that holds the value in a field does not, if the
+  field can hold any type of number.
 - `law`: A continuous law of the parameter, with support inside the
   parameters `family` accepts. It need not subtype `Distribution`: it needs
   `pdf`, `cdf`, `minimum` and `maximum`, plus `mean` and `var` for the
@@ -102,10 +104,11 @@ true
 function mixed(family, law)
     _check_parameter_support(family, law)
     S = _component_support(typeof(family(_median_parameter(law))))
-    # A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
-    F = family isa Type ? Type{family} : typeof(family)
-    return Mixed{F, typeof(law), S}(family, law)
+    return Mixed{_family_type(family), typeof(law), S}(family, law)
 end
+# A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
+_family_type(family) = typeof(family)
+_family_type(::Type{T}) where {T} = Type{T}
 
 # The parameter window the quadrature integrates over must lie inside the
 # parameters `family` accepts, so a bad pairing fails at construction.
@@ -194,7 +197,8 @@ end
     return _mesh_points(Gamma(k + 1, 1.0), Float64)
 end
 @noinline function _family_points(d::Mixed, x)
-    at = primal(x)
+    # The `cdf` of a family's law may take plain numbers alone.
+    d, at = _primal_law(d), primal(x)
     lo, hi = _fourier_leaf_bounds(d.law)
     applicable(cdf, d.family(lo), at) || return _NO_POINTS
     # At the largest count the CDF is one whatever the parameter, and its mass
@@ -249,29 +253,40 @@ const _FAMILY_APART = 1.0e-5
 _representative(d::Mixed) = d.family(_median_parameter(d.law))
 
 Distributions.params(d::Mixed) = (d.law,)
-EpiAwareADTools.safe_partype(d::Mixed) = safe_partype(d.law)
+# The family may hold parameters too, so its type counts. It is read without a
+# call where the compiler can tell it.
+function EpiAwareADTools.safe_partype(d::Mixed{F}) where {F}
+    P = safe_partype(d.law)
+    T = Base.promote_op(_zero_at, F, float(P))
+    T <: Real && isconcretetype(T) || (T = typeof(_zero_of(_representative(d))))
+    return promote_type(P, T)
+end
+_zero_at(family, p) = _zero_of(family(p))
+_zero_of(law) = zero(safe_partype(law))
 Base.minimum(d::Mixed) = minimum(_representative(d))
 Base.maximum(d::Mixed) = maximum(_representative(d))
 Distributions.insupport(d::Mixed, x::Real) = insupport(_representative(d), x)
 Base.eltype(::Type{<:Mixed{F, D, Discrete}}) where {F, D} = Int
 Base.eltype(::Type{<:Mixed{F, D, Continuous}}) where {F, D} = Float64
 
-Distributions.mean(d::Mixed) = _mix(mean, d)
-function Distributions.var(d::Mixed)
+Distributions.mean(d::Mixed) = _replayed(_mix_mean, d, 1)
+_mix_mean(d, _) = _mix(mean, d)
+Distributions.var(d::Mixed) = _replayed(_mix_var, d, 1)
+function _mix_var(d, _)
     second_moment = _mix(m -> var(m) + mean(m)^2, d)
-    return second_moment - mean(d)^2
+    return second_moment - _mix_mean(d, 1)^2
 end
 Distributions.mean(d::_MixedPoisson) = mean(d.law)
 Distributions.var(d::_MixedPoisson) = mean(d.law) + var(d.law)
 
 Distributions.pdf(d::Mixed, x::Real) = _replayed(_mix_pdf, d, x)
 function _mix_pdf(d, x)
-    insupport(d, x) || return zero(float(safe_partype(d.law)))
-    return max(_mix(m -> pdf(m, x), d, x), zero(float(safe_partype(d.law))))
+    insupport(d, x) || return zero(float(safe_partype(d)))
+    return max(_mix(m -> pdf(m, x), d, x), zero(float(safe_partype(d))))
 end
 Distributions.logpdf(d::Mixed, x::Real) = _replayed(_mix_logpdf, d, x)
 function _mix_logpdf(d, x)
-    insupport(d, x) || return float(safe_partype(d.law))(-Inf)
+    insupport(d, x) || return float(safe_partype(d))(-Inf)
     return log(_mix_pdf(d, x))
 end
 # A `Poisson` with a `Gamma` rate is a `NegativeBinomial`.
@@ -287,7 +302,7 @@ Distributions.logpdf(d::_GammaPoisson, x::Real) =
     logpdf_ad_safe(_count_law(d), x)
 Distributions.cdf(d::Mixed, x::Real) = _replayed(_mix_cdf, d, x)
 function _mix_cdf(d, x)
-    one_ = one(float(safe_partype(d.law)))
+    one_ = one(float(safe_partype(d)))
     return clamp(_mix(m -> cdf(m, x), d, x), zero(one_), one_)
 end
 
@@ -306,17 +321,30 @@ function _mixed_quantile(d, p)
     return _numeric_quantile(d, p)
 end
 
-# The family is a function, whose own parameters cannot be reached.
-function EpiAwareADTools.map_params(
-        g::G, d::Mixed{F, D, S}
-    ) where {G, F, D, S}
-    law = map_params(g, d.law)
-    return Mixed{F, typeof(law), S}(d.family, law)
+EpiAwareADTools.map_params(g::G, d::Mixed) where {G} =
+    _rebuild(part -> map_params(g, part), g, d)
+EpiAwareADTools.primal_distribution(d::Mixed) =
+    _rebuild(primal_distribution, primal, d)
+function _rebuild(f::F, g::G, d::Mixed{<:Any, <:Any, S}) where {F, G, S}
+    family, law = _rebuild_family(f, g, d.family), f(d.law)
+    return Mixed{_family_type(family), typeof(law), S}(family, law)
 end
-function EpiAwareADTools.primal_distribution(d::Mixed{F, D, S}) where {F, D, S}
-    law = primal_distribution(d.law)
-    return Mixed{F, typeof(law), S}(d.family, law)
+
+# The parameters a function captures cannot be reached. Those a callable struct
+# holds, as numbers or in laws, are in its fields, unless its type fixes theirs.
+_rebuild_family(f, g, family::Union{Function, Type}) = family
+function _rebuild_family(f::F, g::G, family::T) where {F, G, T}
+    T.name.wrapper === T && all(isconcretetype, fieldtypes(T)) && return family
+    fields = ntuple(i -> getfield(family, i), Val(fieldcount(T)))
+    return T.name.wrapper(map(x -> _rebuild_field(f, g, x), fields)...)
 end
+_rebuild_field(
+    f, g, x::Union{Function, Type, Integer, Nothing, Symbol, AbstractString}
+) = x
+_rebuild_field(f, g::G, x::Real) where {G} = g(x)
+_rebuild_field(f, g::G, x::Union{Tuple, AbstractArray}) where {G} =
+    map(v -> _rebuild_field(f, g, v), x)
+_rebuild_field(f::F, g, x) where {F} = f(x)
 
 # `pgf(s) = E[pgf_family(p)(s)]`; for a mixed Poisson law it is the mgf of
 # the rate law at `s - 1`.
