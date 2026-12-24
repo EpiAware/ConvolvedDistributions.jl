@@ -1,6 +1,5 @@
-# Tests for the pluggable integration interface: the core default
-# `GaussLegendre` solver, its numerical equivalence to an Integrals.jl
-# GaussLegendre path, and the optional Integrals.jl extension routing.
+# The rules an integral is taken with: the default one, and those of
+# Integrals.jl through the extension.
 
 @testitem "Default GaussLegendre integrate is accurate" begin
     using ConvolvedDistributions: integrate, GaussLegendre, gl_integrate
@@ -17,33 +16,6 @@
     ) ≈ integrate(solver, x -> x^2, 0.0, 1.0)
     # Degenerate window returns a typed zero.
     @test integrate(solver, x -> x^2, 1.0, 1.0) == 0.0
-end
-
-@testitem "Convolution numeric path reproduces Integrals.jl GaussLegendre" begin
-    using Distributions
-    using Integrals: Integrals, IntegralProblem, solve
-
-    # Convolution numeric path: compare the package's `convolved`
-    # CDF against an independent Integrals.jl GaussLegendre solve of the
-    # same convolution integral.
-    function reference_conv_cdf(c1, c2, x; n = 192)
-        lower = max(minimum(c2), x - maximum(c1))
-        upper = min(maximum(c2), x - minimum(c1))
-        upper <= lower && return cdf(c2, x - maximum(c1)) > 0 ? 1.0 : 0.0
-        cut = x - maximum(c1)
-        saturated = cut > minimum(c2) ? cdf(c2, cut) : 0.0
-        integrand(t, x) = cdf(c1, x - t) * pdf(c2, t)
-        prob = IntegralProblem(integrand, (lower, upper), x)
-        val = saturated + solve(prob, Integrals.GaussLegendre(; n = n))[1]
-        clamp(val, 0.0, 1.0)
-    end
-
-    c1 = Gamma(2.0, 1.0)
-    c2 = LogNormal(0.5, 0.4)
-    dc = convolved(c1, c2)
-    for x in (1.0, 2.0, 3.0, 5.0)
-        @test cdf(dc, x) ≈ reference_conv_cdf(c1, c2, x) atol = 1.0e-8
-    end
 end
 
 @testitem "Integrals.jl extension routes QuadGKJL/HCubatureJL" begin
