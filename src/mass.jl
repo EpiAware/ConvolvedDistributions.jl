@@ -104,7 +104,8 @@ function _none_below(d, x)
     return primal(x) < lo || (primal(x) == lo && !_starts_with_mass(d))
 end
 function _starts_with_mass(d)
-    Distributions.value_support(typeof(d)) === Discrete && return true
+    d isa Distributions.Distribution &&
+        Distributions.value_support(typeof(d)) === Discrete && return true
     return any(((x, _),) -> primal(x) == primal(minimum(d)), _masses(d))
 end
 # The count may be zero.

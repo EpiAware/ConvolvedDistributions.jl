@@ -594,6 +594,39 @@ end
     end
 end
 
+# The expected logs come from 77 digit arithmetic, on both sides of where a tail
+# is too small to square.
+@testitem "the log of a window has no step where its tail underflows" begin
+    using Distributions, ForwardDiff
+
+    window = Uniform(0.0, 1.0)
+    for (delay, f, x, expected) in (
+            (Gamma(2.0, 1.5), logccdf, 520.0, -340.4647038449546),
+            (Gamma(2.0, 1.5), logccdf, 600.0, -393.6551781941384),
+            (LogNormal(1.5, 0.1), logccdf, 60.0, -337.84150208516786),
+            (LogNormal(1.5, 0.1), logccdf, 65.0, -359.1232615179462),
+            (Gamma(1.0e4, 1.0e-3), logccdf, 14.0, -386.1228993512923),
+            (Gamma(1.0e4, 1.0e-3), logcdf, 7.0, -577.1326995458688),
+            (Gamma(50.0, 1.0), logcdf, 0.01, -387.2828874196125),
+            (LogNormal(1.5, 0.1), logcdf, 0.3, -376.60131730215306),
+        )
+        @test f(convolved(delay, window), x) ≈ expected atol = 1.0e-5
+    end
+
+    # Near a bound, what a truncated law has cut off counts. Far enough out, all
+    # that it keeps underflows.
+    for (lo, hi, x, expected) in (
+            (0.0, 700.0, 700.5, -462.8919674865762),
+            (500.0, Inf, 510.0, -6.296224867466513),
+            (1300.0, Inf, 1310.0, -6.307652229470778),
+        )
+        d = convolved(truncated(Gamma(2.0, 1.5), lo, hi), window)
+        @test logccdf(d, x) ≈ expected atol = 1.0e-5
+        slope = (logccdf(d, x + 1.0e-4) - logccdf(d, x - 1.0e-4)) / 2.0e-4
+        @test ForwardDiff.derivative(t -> logccdf(d, t), x) ≈ slope rtol = 1.0e-4
+    end
+end
+
 @testitem "a window far narrower than the delay stays accurate" begin
     using Distributions
 

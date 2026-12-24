@@ -59,11 +59,22 @@ function _tails(::Type{Gamma}, sides, t, (k, θ), (mean, log_g))
     G = _gamma_tail(false, promote(y, k + 1)...)
     return (false, false), G + term, mean * G
 end
-# The first term of the tail.
+# A few terms of the continued fraction of each tail, enough far from the mean.
 function _logtail(::Type{Gamma}, upper, t, (k, θ))
     y = t / θ
     log_term = k * log(y) - y - loggamma(k + 1)
-    return log_term + (upper ? log(k / (y - k + 1)) : -log1p(-y / (k + 1)))
+    if upper
+        f = y - k + 9
+        for i in 4:-1:1
+            f = y - k + 2i - 1 + i * (k - i) / f
+        end
+        return log_term + log(k / f)
+    end
+    f = k + 9
+    for i in 4:-1:1
+        f = k + 2i - 1 + i * y / (k + 2i - (k + i) * y / f)
+    end
+    return log_term - log1p(-y / f)
 end
 
 _gamma_tail(upper, y::T, k::T) where {T <: AbstractFloat} =
@@ -156,14 +167,25 @@ end
     v = _moved(_moved(v, (F_h - F_l) / w0, h), (F_l - v) / w0, w)
     return sides, T(v), (shared, h0, sides, T(F_h), T(M_h))
 end
-# About the log of that mean where it underflows: that of the larger tail, and
-# for a window that starts below the support, how much of it is above.
+# The log of that mean where it underflows. The tail falls so fast that only the
+# part of the window by its larger end counts, so that is what is averaged.
 function _log_mean_tail(::Type{L}, upper, h, w, p) where {L}
     l = h - w
-    upper && return _logtail(L, true, primal(l) > 0 ? l : h, p)
-    part = primal(l) > 0 ? zero(h) : log(h / w)
-    return _logtail(L, false, h, p) + part
+    upper && primal(l) <= 0 && return _logtail(L, true, h, p)
+    near, side = upper ? (l, 1) : (h, -1)
+    across = upper || primal(l) > 0 ? w : h
+    top = _logtail(L, upper, near, p)
+    p0 = map(primal, p)
+    log_tail(t) = _logtail(L, upper, t, p0)
+    fall = abs(ForwardDiff.derivative(log_tail, primal(near)))
+    reach = primal(across) * fall > 14 ? oftype(across, 14 / fall) : across
+    mean_ = gl_integrate(zero(primal(near)), one(primal(near)), _PANEL_GL) do u
+        exp(_logtail(L, upper, near + side * reach * u, p) - top)
+    end
+    return top + log(reach / w * mean_)
 end
+_log_mean(::Type{L}, v, upper, h, w, p) where {L} =
+    _underflows(v) ? _log_mean_tail(L, upper, h, w, p) : log(v)
 
 struct _Window{Q, L} end
 (f::_Window)(x, a, b, p::Vararg{Real, N}) where {N} =
@@ -208,16 +230,18 @@ function (::_WindowMass{Q, L})(
     mass = max(upper ? v_l - v_h : v_h - v_l, zero_)
     Q === :logmass || return mass
     _underflows(mass) || return log(mass)
-    larger = _log_mean_tail(L, upper, upper ? l : h, w, p)
+    ends = ((v_l, l), (v_h, h))
+    (v, t), (v_far, t_far) = upper ? ends : reverse(ends)
+    larger = _log_mean(L, v, upper, t, w, p)
     primal(l) > 0 || return T(larger)
-    smaller = _log_mean_tail(L, upper, upper ? h : l, w, p)
-    return T(larger + log1mexp(smaller - larger))
+    smaller = _log_mean(L, v_far, upper, t_far, w, p)
+    return T(_log_less(larger, smaller))
 end
 
 # A law truncated to `[lo, hi]`, or censored at its ends. Inside them its tail
 # is that of the law, less what is cut off and over what is kept if it is
-# truncated. So a window is the mean above over the part inside, and 0 or 1 on
-# the rest.
+# truncated, on a log scale where those underflow. So a window is
+# the mean above over the part inside, and 0 or 1 on the rest.
 struct _BoundedWindow{Q, L, Cut} end
 (f::_BoundedWindow)(x, a, b, p::Vararg{Real, N}) where {N} =
     first(_visit(f, _carry(f, x, a, b, p...), x, a, b, p...))
@@ -239,23 +263,46 @@ function _visit(
     primal(l) < primal(hi) || return _at_end(q, true, T), state
     above = primal(h) > primal(hi) ? h - hi : zero(h - hi)
     below = primal(l) < primal(lo) ? lo - l : zero(lo - l)
-    top = primal(h) > primal(hi) ? hi : h
+    top = first(primal(h) > primal(hi) ? promote(hi, h) : promote(h, hi))
     inside = w - above - below
     sides, v, state = _mean_tail(L, state, top, inside, p)
     upper = first(sides)
-    cut, kept = Cut ? _cut_off(L, sides, lo, hi, p, first(state)) :
-        (zero(T), one(T))
-    v = (v - cut) / kept
-    mean_ = T((v * inside + (upper ? below : above)) / w)
-    log_v() = _log_mean_tail(L, upper, top, inside, p) + log(inside / w / kept)
-    return T(_from_tail(q, upper, mean_, log_v)), state
+    near, far = upper ? promote(lo, hi) : promote(hi, lo)
+    whole, cut = Cut ? _at_bounds(T, L, upper, near, far, p, first(state)) :
+        (one(T), zero(T))
+    log_v() = log(inside / w) + (
+        Cut ? _log_kept(L, (v, whole, cut), upper, top, inside, near, far, p) :
+            _log_mean(L, v, upper, top, inside, p)
+    )
+    kept, rest = whole - cut, (upper ? below : above) / w
+    mean_ = _underflows(kept) ? exp(log_v()) + rest :
+        (v - cut) / kept * inside / w + rest
+    return T(_from_tail(q, upper, T(mean_), log_v)), state
 end
-# The tail a truncated law loses beyond its far bound, and what it keeps.
-function _cut_off(::Type{L}, sides, lo, hi, p, shared) where {L}
-    T, upper = typeof(float(+(lo, p...))), first(sides)
-    above = primal(hi) < Inf ? _tails(L, sides, hi, p, shared)[2] : T(!upper)
-    below = primal(lo) > 0 ? _tails(L, sides, lo, p, shared)[2] : T(upper)
-    return upper ? (above, below - above) : (below, above - below)
+# The log of the mean of a truncated tail.
+@noinline function _log_kept(
+        ::Type{L}, (v, whole, cut), upper, h, w, near, far, p
+    ) where {L}
+    log_cut = _log_tail(L, cut, upper, far, p)
+    log_whole = _log_tail(L, whole, upper, near, p)
+    log_v = _log_mean(L, v, upper, h, w, p)
+    return _log_less(log_v, log_cut) - _log_less(log_whole, log_cut)
+end
+# The tail at the bound where it is larger, and at the one where it is smaller.
+function _at_bounds(
+        ::Type{T}, ::Type{L}, upper, near, far, p, shared
+    ) where {T, L}
+    sides = (upper, upper)
+    at_end(t) = !(0 < primal(t) < Inf)
+    return at_end(near) ? one(T) : T(_tails(L, sides, near, p, shared)[2]),
+        at_end(far) ? zero(T) : T(_tails(L, sides, far, p, shared)[2])
+end
+_log_tail(::Type{L}, F, upper, t, p) where {L} =
+    0 < primal(t) < Inf && _underflows(F) ? _logtail(L, upper, t, p) : log(F)
+# `log(exp(a) - exp(b))`. A log of zero has no derivative.
+function _log_less(a, b)
+    primal(b) == -Inf && return a + zero(b)
+    return primal(b) < primal(a) ? a + log1mexp(b - a) : oftype(a + b, -Inf)
 end
 
 # The laws that take this route, as a family and its numbers.

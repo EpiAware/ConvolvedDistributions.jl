@@ -46,6 +46,19 @@ end
     @test mass(Waiting(2.0), 1.0, 2.0) ≈ exp(-2) - exp(-4)
     @test logmass(Waiting(2.0), 1.0, 2.0) ≈ log(exp(-2) - exp(-4))
     @test logmass(Waiting(2.0), -3.0, -1.0) == -Inf
+
+    # One that is no `Distribution`.
+    struct Wrapped
+        law::Gamma{Float64}
+    end
+    for f in (:cdf, :ccdf)
+        @eval Distributions.$f(d::Wrapped, x::Real) = $f(d.law, x)
+    end
+    Base.minimum(::Wrapped) = 0.0
+    Base.maximum(::Wrapped) = Inf
+    law = Gamma(2.0, 1.5)
+    @test mass(Wrapped(law), 0.0, 2.0) ≈ mass(law, 0.0, 2.0)
+    @test logmass(Wrapped(law), 1.0, 2.0) ≈ logmass(law, 1.0, 2.0)
 end
 
 @testitem "the mass of a delay seen through a window" begin
