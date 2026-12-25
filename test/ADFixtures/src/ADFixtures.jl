@@ -17,13 +17,15 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, mass, logmass
+    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, mass, logmass,
+    partial_expectation, upper_partial_expectation, uniform_window_cdf,
+    uniform_window_ccdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
     LogNormal, NegativeBinomial, Normal, Poisson,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
-    quantile, truncated, censored, MixtureModel
+    loglikelihood, quantile, truncated, censored, MixtureModel
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -114,6 +116,22 @@ Distributions.cdf(d::_DailyHazard, x::Real) = -expm1(-_summed_hazard(d, x))
 Distributions.ccdf(d::_DailyHazard, x::Real) = exp(-_summed_hazard(d, x))
 Distributions.logccdf(d::_DailyHazard, x::Real) = -_summed_hazard(d, x)
 
+# An exponential delay as a user would write it, with no `pdf` or `quantile`, so
+# that only its partial means can answer.
+struct _OwnWaiting{T <: Real} <: ContinuousUnivariateDistribution
+    scale::T
+end
+Distributions.params(d::_OwnWaiting) = (d.scale,)
+Distributions.partype(::_OwnWaiting{T}) where {T} = T
+Distributions.minimum(::_OwnWaiting) = 0.0
+Distributions.maximum(::_OwnWaiting) = Inf
+Distributions.cdf(d::_OwnWaiting, t::Real) = -expm1(-t / d.scale)
+Distributions.ccdf(d::_OwnWaiting, t::Real) = exp(-t / d.scale)
+ConvolvedDistributions.partial_expectation(d::_OwnWaiting) =
+    t -> d.scale - (t + d.scale) * exp(-t / d.scale)
+ConvolvedDistributions.upper_partial_expectation(d::_OwnWaiting) =
+    t -> (t + d.scale) * exp(-t / d.scale)
+
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
 struct _GatedExponential{T <: Real} <: ContinuousUnivariateDistribution
@@ -194,6 +212,28 @@ broken_scenario_names() = String[]
 
 "Per-backend broken scenario names (`Dict{String, Set{String}}`)."
 backend_broken_scenarios() = Dict{String, Set{String}}()
+
+# The harness's own points put a truncation outside these laws, or a probability
+# at exactly 1, where Distributions gives no gradient.
+"Points at which a compiled tape is replayed, by scenario name."
+replay_points() = Dict(
+    "Convolved truncated LogNormal+Weibull batch numerical" => [
+        [0.3, 0.4, 0.1, 6.0, 1.2, 1.5], [0.9, 0.9, 0.8, 14.0, 2.5, 3.0],
+        [1.2, 0.5, 1.5, 7.0, 0.8, 4.0],
+    ],
+    "Convolved truncated and censored delay+Uniform logccdf" => [
+        [1.4, 0.8, 0.3, 6.5], [0.6, 0.4, 1.1, 12.0], [1.8, 1.0, 0.5, 9.0],
+    ],
+    "Compound count∘Bernoulli closed-form cdf family" => [
+        [0.4, 0.8, 0.95], [6.0, 0.1, 0.2], [2.5, 0.6, 0.05],
+    ],
+    "Compound Binomial batch of counts" => [
+        [0.05, 0.3], [0.95, 4.0], [0.3, 9.0],
+    ],
+    "Extinction probability of a count thinned at a random rate" => [
+        [0.2, 0.02, 0.6, 5.0], [3.0, 0.7, 6.0, 0.8], [1.0, 0.3, 9.0, 9.0],
+    ],
+)
 
 "Per-backend scenario names too unstable to run at all."
 backend_skip_scenarios() = Dict{String, Set{String}}()
@@ -474,6 +514,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(d -> sum(x -> logccdf(convolved(d, window), x), xs), delays)
         end,
         [1.5, 9.0, 0.05, 1.2], [3.0, 20.0, 1.0e4]
+    )
+    # A delay of one's own, whose partial means give its closed form.
+    _push!(
+        "User delay+Uniform closed-form cdf and ccdf",
+        (θ, xs) -> begin
+            delay = _OwnWaiting(θ[1])
+            window = Uniform(0.0, θ[2])
+            below = partial_expectation(delay)
+            above = upper_partial_expectation(delay)
+            sum(uniform_window_cdf(delay, window, xs, below)) +
+                sum(x -> uniform_window_cdf(delay, window, x, below), xs) +
+                sum(abs2, uniform_window_ccdf(delay, window, xs, below, above))
+        end,
+        [1.5, 1.0], [0.5, 1.5, 2.5, 8.0, 30.0]
     )
     # The mass of a delay with no closed form in a window, at zero and beyond.
     _push!(
@@ -945,7 +999,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Compound Poisson∘Gamma power mixture",
         (θ, zs) -> begin
             d = compound(Poisson(θ[1]), Gamma(θ[2], θ[3]))
-            return sum(z -> logpdf(d, z) + logccdf(d, z), zs)
+            return sum(logpdf(d, zs)) + sum(z -> logccdf(d, z), zs)
         end,
         [3.0, 2.0, 1.0], [0.5, 5.0, 12.0]
     )
@@ -1303,6 +1357,13 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 cdf(d, 6)
         end,
         [0.3, 0.6], [2, 4, 9]
+    )
+    _push!(
+        "Chain sizes with each case seen by chance",
+        (θ, ks) -> loglikelihood(
+            compound(chain_size(offspring(θ)), Bernoulli(θ[3])), ks
+        ),
+        [log(0.6), log(0.5), 0.7], [0, 2, 5, 2]
     )
     _push!(
         "Top share and top fraction of a NegativeBinomial",

@@ -115,6 +115,7 @@ _family_type(::Type{T}) where {T} = Type{T}
 function _check_parameter_support(family, law)
     _check_law_methods(law, "mixed(family, law)")
     _check_continuous_law(law)
+    _check_spread(law, x -> "family($x)")
     lo, hi = _fourier_leaf_bounds(law)
     try
         family(lo)

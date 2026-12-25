@@ -586,3 +586,28 @@ end
     @test _window_quantile(d, 0.9) == n * _window_quantile(atoms, 0.9)
     @test _window_quantile(compound(Poisson(1.0e-3), atoms), 0.5) == 0.0
 end
+
+@testitem "a mixture of counts is a count" begin
+    using Distributions
+
+    groups = MixtureModel([Poisson(2.0), Poisson(8.0)], [0.4, 0.6])
+    seen = compound(groups, Bernoulli(0.3))
+    expected = MixtureModel([Poisson(0.6), Poisson(2.4)], [0.4, 0.6])
+    ks = 0:12
+    @test pdf(seen, ks) ≈ pdf.(expected, ks) rtol = 1.0e-7
+    @test cdf(seen, ks) ≈ cdf.(expected, ks) rtol = 1.0e-7
+end
+
+@testitem "a batch of a compound sum is each of its points" begin
+    using Distributions
+
+    for (d, zs) in (
+            (compound(Poisson(3.0), Geometric(0.4)), [4, 0, -1, 9, 4]),
+            (compound(Poisson(3.0), Gamma(2.0, 1.0)), [4.0, 0.0, -1.0, 9.5]),
+        )
+        @test logpdf(d, zs) ≈ logpdf.(d, zs)
+        @test logpdf(d, [NaN]) == [-Inf]
+        seen = filter(>=(0), zs)
+        @test loglikelihood(d, seen) ≈ sum(z -> logpdf(d, z), seen)
+    end
+end

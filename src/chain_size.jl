@@ -200,6 +200,8 @@ function Distributions.quantile(d::ChainSize, p::Real)
     level < occurrence_probability(_primal_law(d)) || return Inf
     return _last_size(d, d.seeds, Inf, level)
 end
+# That is one pass over the sizes, where a search of the `cdf` takes many.
+_asks_quantile(::ChainSize) = true
 
 # The probability that every chain ends: that for one, `q`, is the smallest root
 # of `q = pgf(law, q)`.

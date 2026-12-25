@@ -747,8 +747,7 @@ end
 
 function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
     collapses = _fully_collapse(components) !== nothing
-    cdf_ok = length(components) != 2 ||
-        _uniform_window_cdf_supported(components[1], components[2])
+    cdf_ok = _uniform_window_cdf_supported(components)
     flags = map(_CONVOLVED_QUANTITY_KEYS, _CONVOLVED_QUANTITY_GENERICS) do k, g
         is_cdf_q = k === :cdf || k === :logcdf || k === :ccdf || k === :logccdf
         collapses ||
@@ -1970,9 +1969,7 @@ function compound_logpdf(
         d::Compound, components::Tuple,
         z::_Points, method::NumericSolver
     )
-    return map(z, _pdf_route(d, z)) do zi, p
-        insupport(d, zi) && p > 0 ? log(p) : oftype(p, -Inf)
-    end
+    return map(p -> p > 0 ? log(p) : oftype(p, -Inf), _pdf_route(d, z))
 end
 
 @doc "

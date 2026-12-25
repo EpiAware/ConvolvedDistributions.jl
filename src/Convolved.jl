@@ -517,6 +517,8 @@ _asks_quantile(d::Distributions.Censored) = _asks_quantile(d.uncensored)
 _asks_quantile(d::Distributions.AffineDistribution) = _asks_quantile(d.ρ)
 _asks_quantile(d::UnivariateMixture) =
     all(_asks_quantile, Distributions.components(d))
+# Distributions.jl has no quantile of a mixture of counts.
+_asks_quantile(::UnivariateMixture{Discrete}) = false
 
 # Finite window bound from a primal quantile `q` at probability `p`.
 function _window_bound(q, p::Real, ::Type{T}) where {T}
