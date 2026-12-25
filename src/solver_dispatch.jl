@@ -234,6 +234,8 @@ function _convolved_analytic_arm(
     }
     length(components) == 1 &&
         return _evaluate(direct, d, components[1], x)
+    x isa AbstractVector && _has_point_form(generic, d, components, method) &&
+        return _at_each(_by_point_form, d, x, generic, components, method)
     terms = _sum_terms(components...)
     if length(terms) > length(components)
         return generic(Convolved(terms, method), terms, x, method)
@@ -260,6 +262,19 @@ function _convolved_analytic_arm(
     return generic(d2, reduced, x, method)
 end
 
+# Whether `generic` has a method of its own for one point of `components`. For
+# this marker of a point the general method gives `nothing`, and a method of its
+# own does not. It is settled when compiling.
+struct _AnyPoint <: Real end
+_convolved_analytic_arm(
+    generic::F, direct::G, d::Convolved, components::Tuple, x::_AnyPoint,
+    method::AnalyticalSolver
+) where {F, G} = nothing
+_has_point_form(generic::F, d::D, components::C, method::M) where {F, D, C, M} =
+    Base.promote_op(generic, D, C, _AnyPoint, M) !== Nothing
+_by_point_form(d, x, generic::F, components, method) where {F} =
+    generic(d, components, x, method)
+
 @doc "
     convolved_cdf(d, components, x, method)
 
@@ -271,6 +286,8 @@ siblings, so a downstream package adds its own analytic pair by
 defining a method on a two-element tuple TYPE more specific than
 `(Convolved, Tuple, Real, AnalyticalSolver)` -- no registration call
 needed, plain dispatch picks it up.
+A vector of points uses that method at each point. A second method for
+`x::AbstractVector{<:Real}` is needed only to share work between them.
 
 # Examples
 ```jldoctest

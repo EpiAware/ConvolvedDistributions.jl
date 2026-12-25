@@ -47,15 +47,24 @@ _density_at(f::F, component, window, x::Real) where {F} =
     f(component, x, window)
 _density_at(f::F, component, window, xs) where {F} =
     _at_each(f, component, xs, window)
-_window_density(f, component, window, x) = _density_at(f, component, window, x)
-_window_density(f, d::Union{_WindowedLaw, _MeanTailLaw}, window, x) =
-    _widened(_density_at, f, d, window, x)
 for (f, density) in (
-            (:convolved_pdf, :_uniform_window_pdf),
-            (:convolved_logpdf, :_uniform_window_logpdf),
-        ), X in (:Real, :(AbstractVector{<:Real}))
+        (:convolved_pdf, :_uniform_window_pdf),
+        (:convolved_logpdf, :_uniform_window_logpdf),
+    )
     @eval $f(
-        ::Convolved, parts::_BesideWindow{<:UnivariateDistribution}, x::$X,
+        ::Convolved, parts::_BesideWindow{<:UnivariateDistribution}, x::Real,
         ::AnalyticalSolver
-    ) = _window_density($density, _law_and_window(parts)..., x)
+    ) = $density(first(_law_and_window(parts)), x, last(_law_and_window(parts)))
+    # Through the method for one point, which a law may have of its own.
+    @eval $f(
+        d::Convolved, parts::_BesideWindow{<:UnivariateDistribution},
+        xs::AbstractVector{<:Real}, m::AnalyticalSolver
+    ) = _at_each(_by_point_form, d, xs, $f, parts, m)
+    for X in (:Real, :(AbstractVector{<:Real}))
+        @eval $f(
+            ::Convolved,
+            parts::_BesideWindow{<:Union{_WindowedLaw, _MeanTailLaw}}, x::$X,
+            ::AnalyticalSolver
+        ) = _widened(_density_at, $density, _law_and_window(parts)..., x)
+    end
 end
