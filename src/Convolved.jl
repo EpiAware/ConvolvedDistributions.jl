@@ -459,13 +459,18 @@ const _CONVOLVED_TAIL = 1.0e-8
     level = _window_level(T, occ == 1 ? p : p * occ)
     _asks_quantile(comp) ||
         return _window_bound(cdf_bracket_quantile(pd, level), p, T)
+    # That of a `Beta` never returns for a parameter that is `NaN`.
     q = try
-        _float_quantile(pd, level)
+        _has_nan(pd) ? NaN : _float_quantile(pd, level)
     catch e
         e isa DomainError ? NaN : rethrow()
     end
     return _window_bound(q, p, T)
 end
+
+_has_nan(x::Real) = isnan(x)
+_has_nan(d::UnivariateDistribution) = any(_has_nan, params(d))
+_has_nan(_) = false
 
 # `Distributions` rounds the ends of a truncated count to `Int`, which an open
 # upper end refuses.

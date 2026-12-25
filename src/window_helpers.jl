@@ -245,8 +245,10 @@ upper_partial_expectation(component::Union{_TailLaw, _MeanTailLaw}) =
     _partial_mean(component, true)
 
 function _partial_mean(d, upper)
+    # An unknown parameter gives `NaN`, as it does in a CDF.
+    known = !any(isnan ∘ primal, params(d))
     has_mean = d isa _MeanTailLaw ? _has_mean(d) : isfinite(primal(mean(d)))
-    has_mean ||
+    known && !has_mean &&
         throw(DomainError(d, "a partial mean needs a finite mean"))
     return t -> _partial_mean(d, upper, t)
 end

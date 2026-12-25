@@ -51,7 +51,8 @@ See also: [`convolve_power`](@ref)
 "
 convolve_pair(a, b) = nothing
 
-convolve_pair(a::Normal, b::Normal) = Distributions.convolve(a, b)
+convolve_pair(a::Normal, b::Normal) =
+    Normal(a.μ + b.μ, sqrt(a.σ^2 + b.σ^2); check_args = false)
 
 # Two laws whose scales, or success probabilities, agree sum to one with that
 # parameter. When they are separate parameters that only happen to agree, each
@@ -71,7 +72,8 @@ function convolve_pair(a::Gamma, b::Gamma)
     return Gamma(shape(a) + shape(b), θ; check_args = false)
 end
 
-convolve_pair(a::Poisson, b::Poisson) = Distributions.convolve(a, b)
+convolve_pair(a::Poisson, b::Poisson) =
+    Poisson(a.λ + b.λ; check_args = false)
 
 function convolve_pair(a::Binomial, b::Binomial)
     succprob(a) ≈ succprob(b) || return nothing
@@ -123,30 +125,34 @@ convolve_power(d::UnivariateDistribution, k::Integer) = nothing
 
 function convolve_power(d::Normal, k::Integer)
     μ, σ = params(d)
-    return Normal(k * μ, sqrt(k) * σ)
+    return Normal(k * μ, sqrt(k) * σ; check_args = false)
 end
 
-convolve_power(d::Exponential, k::Integer) = Gamma(k, scale(d))
+convolve_power(d::Exponential, k::Integer) =
+    Gamma(k, scale(d); check_args = false)
 
 function convolve_power(d::Gamma, k::Integer)
     α, θ = params(d)
-    return Gamma(k * α, θ)
+    return Gamma(k * α, θ; check_args = false)
 end
 
-convolve_power(d::Poisson, k::Integer) = Poisson(k * params(d)[1])
+convolve_power(d::Poisson, k::Integer) =
+    Poisson(k * params(d)[1]; check_args = false)
 
 function convolve_power(d::Binomial, k::Integer)
     n, p = params(d)
-    return Binomial(k * n, p)
+    return Binomial(k * n, p; check_args = false)
 end
 
 function convolve_power(d::NegativeBinomial, k::Integer)
     r, p = params(d)
-    return NegativeBinomial(k * r, p)
+    return NegativeBinomial(k * r, p; check_args = false)
 end
 
-convolve_power(d::Geometric, k::Integer) = NegativeBinomial(k, succprob(d))
-convolve_power(d::Bernoulli, k::Integer) = Binomial(k, succprob(d))
+convolve_power(d::Geometric, k::Integer) =
+    NegativeBinomial(k, succprob(d); check_args = false)
+convolve_power(d::Bernoulli, k::Integer) =
+    Binomial(k, succprob(d); check_args = false)
 
 # ---------------------------------------------------------------------------
 # Pairwise analytic collapse: the n-component fold
@@ -806,7 +812,9 @@ See also: [`convolve_pair`](@ref)
 difference_pair(x, y) = nothing
 
 function difference_pair(x::Normal, y::Normal)
-    return Normal(mean(x) - mean(y), sqrt(var(x) + var(y)))
+    return Normal(
+        mean(x) - mean(y), sqrt(var(x) + var(y)); check_args = false
+    )
 end
 
 @doc "
@@ -1137,7 +1145,7 @@ product_pair(x, y) = nothing
 function product_pair(x::LogNormal, y::LogNormal)
     μx, σx = params(x)
     μy, σy = params(y)
-    return LogNormal(μx + μy, sqrt(σx^2 + σy^2))
+    return LogNormal(μx + μy, sqrt(σx^2 + σy^2); check_args = false)
 end
 
 @doc "
