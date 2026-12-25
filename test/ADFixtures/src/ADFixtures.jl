@@ -17,7 +17,9 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, mass, logmass
+    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, mass, logmass,
+    partial_expectation, upper_partial_expectation, uniform_window_cdf,
+    uniform_window_ccdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
@@ -113,6 +115,22 @@ end
 Distributions.cdf(d::_DailyHazard, x::Real) = -expm1(-_summed_hazard(d, x))
 Distributions.ccdf(d::_DailyHazard, x::Real) = exp(-_summed_hazard(d, x))
 Distributions.logccdf(d::_DailyHazard, x::Real) = -_summed_hazard(d, x)
+
+# An exponential delay as a user would write it, with no `pdf` or `quantile`, so
+# that only its partial means can answer.
+struct _OwnWaiting{T <: Real} <: ContinuousUnivariateDistribution
+    scale::T
+end
+Distributions.params(d::_OwnWaiting) = (d.scale,)
+Distributions.partype(::_OwnWaiting{T}) where {T} = T
+Distributions.minimum(::_OwnWaiting) = 0.0
+Distributions.maximum(::_OwnWaiting) = Inf
+Distributions.cdf(d::_OwnWaiting, t::Real) = -expm1(-t / d.scale)
+Distributions.ccdf(d::_OwnWaiting, t::Real) = exp(-t / d.scale)
+ConvolvedDistributions.partial_expectation(d::_OwnWaiting) =
+    t -> d.scale - (t + d.scale) * exp(-t / d.scale)
+ConvolvedDistributions.upper_partial_expectation(d::_OwnWaiting) =
+    t -> (t + d.scale) * exp(-t / d.scale)
 
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
@@ -475,13 +493,33 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [1.5, 9.0, 0.05, 1.2], [3.0, 20.0, 1.0e4]
     )
+    # A delay of one's own, whose partial means give its closed form.
+    _push!(
+        "User delay+Uniform closed-form cdf and ccdf",
+        (θ, xs) -> begin
+            delay = _OwnWaiting(θ[1])
+            window = Uniform(0.0, θ[2])
+            below = partial_expectation(delay)
+            above = upper_partial_expectation(delay)
+            sum(uniform_window_cdf(delay, window, xs, below)) +
+                sum(x -> uniform_window_cdf(delay, window, x, below), xs) +
+                sum(abs2, uniform_window_ccdf(delay, window, xs, below, above))
+        end,
+        [1.5, 1.0], [0.5, 1.5, 2.5, 8.0, 30.0]
+    )
     # The mass of a delay with no closed form in a window, at zero and beyond.
     _push!(
         "Uniform-window cdf of a Convolved Gamma+LogNormal delay",
-        (θ, xs) -> begin
-            c = convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.5))
-            d = convolved(c, Uniform(0.0, 1.0))
-            sum(x -> cdf(d, x), xs)
+        (θ, xs) -> let c = convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.5))
+            sum(
+                x -> ConvolvedDistributions.uniform_window_cdf(
+                    c, Uniform(0.0, 1.0), x,
+                    t -> ConvolvedDistributions.gl_integrate(
+                        u -> u * pdf(c, u), zero(t), t
+                    )
+                ),
+                xs
+            )
         end,
         [2.0, 0.3], [0.0, 0.5, 3.0]
     )

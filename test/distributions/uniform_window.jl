@@ -1009,6 +1009,61 @@ end
     @test ForwardDiff.gradient(F, p) ≈ slopes rtol = 1.0e-7
 end
 
+@testitem "a delay of one's own is answered by its partial means" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: ConvolvedDistributions, partial_expectation,
+        uniform_window_ccdf, uniform_window_cdf, upper_partial_expectation
+
+    # It has no `pdf` or `quantile`, so quadrature would throw.
+    struct OwnWaiting{T <: Real} <: ContinuousUnivariateDistribution
+        scale::T
+    end
+    Distributions.partype(::OwnWaiting{T}) where {T} = T
+    Base.minimum(::OwnWaiting) = 0.0
+    Base.maximum(::OwnWaiting) = Inf
+    Distributions.cdf(d::OwnWaiting, t::Real) = -expm1(-t / d.scale)
+    Distributions.ccdf(d::OwnWaiting, t::Real) = exp(-t / d.scale)
+    below(d) = t -> d.scale - (t + d.scale) * exp(-t / d.scale)
+    above(d) = t -> (t + d.scale) * exp(-t / d.scale)
+
+    points = [-1.0, 0.0, 0.5, 1.5, 2.5, 3.0, 40.0, 3.0, 1.0e8, Inf]
+    for scale in (0.05, 2.0, 1.0f0), window in (
+                Uniform(0.0, 1.0), Uniform(-1.0, 2.5), Uniform(2.0, 2.01),
+            )
+
+        own, law = OwnWaiting(scale), convolved(Exponential(scale), window)
+        F(x) = uniform_window_cdf(own, window, x, below(own))
+        S(x) = uniform_window_ccdf(own, window, x, below(own), above(own))
+        @test F(points) ≈ cdf(law, points) rtol = 1.0e-7
+        @test S(points) ≈ map(x -> ccdf(law, x), points) rtol = 1.0e-7
+        @test F(points) == map(F, points)
+        @test S(points) == map(S, points)
+    end
+    window = Uniform(0.0, 1.0)
+    # A small survival keeps its digits.
+    own = OwnWaiting(2.0)
+    @test uniform_window_ccdf(own, window, 200.0, below(own), above(own)) ≈
+        ccdf(convolved(Exponential(2.0), window), 200.0) rtol = 1.0e-10
+    @inferred uniform_window_cdf(own, window, 3.0, below(own))
+    @inferred uniform_window_ccdf(own, window, points, below(own), above(own))
+
+    slope(f) = ForwardDiff.derivative(f, 2.0)
+    @test slope(
+        s -> uniform_window_cdf(
+            OwnWaiting(s), window, 3.0, below(OwnWaiting(s))
+        )
+    ) ≈ slope(s -> cdf(convolved(Exponential(s), window), 3.0))
+
+    # Methods for the partial means serve calls that do not pass them.
+    @test_throws MethodError uniform_window_cdf(own, window, 3.0)
+    ConvolvedDistributions.partial_expectation(d::OwnWaiting) = below(d)
+    ConvolvedDistributions.upper_partial_expectation(d::OwnWaiting) = above(d)
+    @test Base.invokelatest(uniform_window_cdf, own, window, points) ==
+        uniform_window_cdf(own, window, points, below(own))
+    @test Base.invokelatest(uniform_window_ccdf, own, window, points) ==
+        uniform_window_ccdf(own, window, points, below(own), above(own))
+end
+
 @testitem "the logs of a window are never NaN, however far out" begin
     using Distributions, ForwardDiff
     using ConvolvedDistributions: logmass
