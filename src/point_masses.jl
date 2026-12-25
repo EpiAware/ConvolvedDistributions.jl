@@ -59,7 +59,7 @@ _has_nan(d::_Between) = _has_nan(d.inner)
 # Where the CDF reaches `p`, which it does up to the mass of the law.
 function Distributions.quantile(d::_Between, p::Real)
     F = cdf(d.inner, d.lo) + p
-    return clamp(quantile(d.inner, min(F, one(F))), d.lo, d.hi)
+    return clamp(_float_quantile(d.inner, min(F, one(F))), d.lo, d.hi)
 end
 _primal_law(d::_Between) =
     _Between(_primal_law(d.inner), primal(d.lo), primal(d.hi))
