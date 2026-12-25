@@ -59,6 +59,57 @@ end
     end
 end
 
+@testitem "A compiled tape of a delay of one's own crosses its start" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: ConvolvedDistributions, partial_expectation,
+        uniform_window_ccdf, uniform_window_cdf, upper_partial_expectation
+    import ForwardDiff, ReverseDiff
+
+    # A log normal delay, whose partial means have no slope at zero.
+    struct OwnDelay{T <: Real} <: ContinuousUnivariateDistribution
+        μ::T
+        σ::T
+    end
+    law(d) = LogNormal(d.μ, d.σ)
+    Distributions.partype(::OwnDelay{T}) where {T} = T
+    Base.minimum(::OwnDelay) = 0.0
+    Base.maximum(::OwnDelay) = Inf
+    Distributions.cdf(d::OwnDelay, t::Real) = cdf(law(d), t)
+    Distributions.ccdf(d::OwnDelay, t::Real) = ccdf(law(d), t)
+    z(d, t) = (log(t) - d.μ - d.σ^2) / d.σ
+    ConvolvedDistributions.partial_expectation(d::OwnDelay) =
+        t -> mean(law(d)) * cdf(Normal(), z(d, t))
+    ConvolvedDistributions.upper_partial_expectation(d::OwnDelay) =
+        t -> mean(law(d)) * ccdf(Normal(), z(d, t))
+
+    # Each is `[μ, σ, x, a, b]`. The window starts past the start of the delay,
+    # over it, before it, and far out.
+    points = (
+        [0.5, 0.8, 3.0, 0.2, 1.3], [0.5, 0.8, 1.0, 0.2, 1.3],
+        [0.5, 0.8, 0.1, 0.2, 1.3], [0.5, 0.8, 12.0, 0.2, 1.3],
+    )
+    delay(z) = OwnDelay(z[1], z[2])
+    window(z) = Uniform(z[4], z[5])
+    quantities = (
+        z -> uniform_window_cdf(delay(z), window(z), z[3]),
+        z -> uniform_window_ccdf(delay(z), window(z), z[3]),
+        z -> sum(abs2, uniform_window_cdf(delay(z), window(z), [1.0, z[3]])),
+        z -> sum(abs2, uniform_window_ccdf(delay(z), window(z), [1.0, z[3]])),
+    )
+    for f in quantities, recorded in points
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+        for z in points
+            gradient = ReverseDiff.gradient!(tape, z)
+            @test gradient ≈ ForwardDiff.gradient(f, z) rtol = 1.0e-6 atol =
+                1.0e-12
+            value = ReverseDiff.value(tape.tape.output)
+            @test value ≈ f(z) rtol = 1.0e-9 atol = 1.0e-12
+        end
+    end
+end
+
 # The pieces of the integral move with the jumps, so a tape holds while each
 # jump stays on the side of the point where it was recorded.
 @testitem "A compiled tape follows a jump in a density" tags = [
