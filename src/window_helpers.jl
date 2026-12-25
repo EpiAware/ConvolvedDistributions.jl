@@ -36,7 +36,9 @@ ConvolvedDistributions.uniform_window_cdf(
 true
 ```
 "
-uniform_window_cdf(component::_KnownWindowLaw, window::Uniform, x, _...) =
+uniform_window_cdf(
+    component::_KnownWindowLaw, window::Uniform, x, ::F = nothing
+) where {F} =
     _answer(convolved_cdf, convolved(component, window), x)
 uniform_window_cdf(
     component::UnivariateDistribution, window::Uniform, x,
@@ -76,7 +78,9 @@ ConvolvedDistributions.uniform_window_ccdf(
 true
 ```
 "
-uniform_window_ccdf(component::_KnownWindowLaw, window::Uniform, x, _...) =
+uniform_window_ccdf(
+    component::_KnownWindowLaw, window::Uniform, x, ::F = nothing, ::G = nothing
+) where {F, G} =
     _answer(convolved_ccdf, convolved(component, window), x)
 uniform_window_ccdf(
     component::UnivariateDistribution, window::Uniform, x,
@@ -241,12 +245,13 @@ upper_partial_expectation(component::Union{_TailLaw, _MeanTailLaw}) =
     _partial_mean(component, true)
 
 function _partial_mean(d, upper)
-    isfinite(primal(mean(d))) ||
+    has_mean = d isa _MeanTailLaw ? _has_mean(d) : isfinite(primal(mean(d)))
+    has_mean ||
         throw(DomainError(d, "a partial mean needs a finite mean"))
+    return t -> _partial_mean(d, upper, t)
+end
+function _partial_mean(d, upper, t)
     L, p, o = _family(d), _numbers(d), _origin(d)
-    shared = _setup(L, p...)
-    return function (t)
-        _, F, M = _tails_at(L, (upper, upper), float(t - o), p, shared)
-        return M + o * F
-    end
+    _, F, M = _tails_at(L, (upper, upper), float(t - o), p, _setup(L, p...))
+    return M + o * F
 end

@@ -179,6 +179,43 @@ end
     end
 end
 
+@testitem "the mean of a delay below and above a point" begin
+    using ConvolvedDistributions: partial_expectation, upper_partial_expectation
+    using Distributions
+
+    for delay in (
+            Gamma(2.0, 1.5), Gamma(0.5, 3.0), Gamma(10.0, 0.2),
+            LogNormal(1.5, 0.5), LogNormal(1.5, 9.0), Weibull(2.0, 1.5),
+            Weibull(1.5, 2.0), Weibull(0.7, 3.0),
+        )
+        below = partial_expectation(delay)
+        above = upper_partial_expectation(delay)
+        for t in (0.5, 2.0, 8.0)
+            @test below(t) + above(t) ≈ mean(delay) rtol = 1.0e-10
+        end
+        @test below(0.0) == 0.0
+        @test above(0.0) ≈ mean(delay) rtol = 1.0e-14
+        for t in (-1.0e-12, -1.0)
+            @test below(t) == 0.0
+            @test above(t) ≈ mean(delay) rtol = 1.0e-14
+        end
+    end
+
+    # The mean is infinite.
+    @test_throws DomainError partial_expectation(LogLogistic(2.0, 1.0))
+    @test_throws DomainError upper_partial_expectation(LogLogistic(2.0, 0.8))
+
+    # All of the mass is far above these points.
+    for shape in (1.0097410503568854e32, 5.363748528908569e195)
+        delay = Gamma(shape, 1.0)
+        for t in (0.5, 1.0, 4.0, 100.0)
+            @test partial_expectation(delay)(t) ≈ 0.0 atol = 1.0e-6
+            @test upper_partial_expectation(delay)(t) ≈ mean(delay) rtol =
+                1.0e-6
+        end
+    end
+end
+
 @testitem "the two tails and partial means of a law add up" begin
     using ConvolvedDistributions: _family, _numbers, _origin, _setup, _tails_at
     using Distributions
@@ -713,6 +750,7 @@ end
 
 @testitem "a batch through a window matches one point at a time" begin
     using Distributions
+    using ConvolvedDistributions: uniform_window_ccdf, uniform_window_cdf
 
     # A regular grid spaced by the window width shares the component CDF
     # between adjacent windows; the other grids cover points below the
@@ -734,6 +772,10 @@ end
         @test isequal(
             cdf(d, xs),
             [cdf(d, x) for x in xs]
+        )
+        @test isequal(uniform_window_cdf(c, w, xs), cdf(d, xs))
+        @test isequal(
+            uniform_window_ccdf(c, w, xs), [ccdf(d, x) for x in xs]
         )
         @test isequal(
             convolved_ccdf(d, d.components, xs, d.method),
@@ -1007,6 +1049,20 @@ end
         (F(p + e) - F(p - e)) / 2.0e-5
     end
     @test ForwardDiff.gradient(F, p) ≈ slopes rtol = 1.0e-7
+end
+
+@testitem "a partial mean may be passed for a law the package knows" begin
+    using Distributions
+    using ConvolvedDistributions: uniform_window_cdf
+
+    delay = Gamma(3.0, 1.2)
+    window = Uniform(0.0, 2.0)
+    k, θ = shape(delay), scale(delay)
+    below = t -> k * θ * cdf(Gamma(k + 1, θ), t)
+    for x in (0.2, 0.7, 1.2, 1.9)
+        @test cdf(convolved(delay, window), x) ≈
+            uniform_window_cdf(delay, window, x, below) rtol = 1.0e-9
+    end
 end
 
 @testitem "a delay of one's own is answered by its partial means" begin
