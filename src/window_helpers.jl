@@ -89,8 +89,8 @@ uniform_window_ccdf(
 function _by_parts(d, window, x::Real, below::F, above::G) where {F, G}
     T, h = _parts_type(d, window, x), x - minimum(window)
     minimum(d) < h < Inf || return _outside(T, d, h, above)
-    seen = _to_point(d, h, below)
-    p = _window_by_parts(d, window, h, seen, seen, below, above)
+    top = _to_point(d, h, below)
+    p = _window_by_parts(d, window, h, top, nothing, below, above)
     return convert(T, p)
 end
 function _by_parts(
@@ -104,7 +104,7 @@ function _by_parts(
         i += 1
     end
     i > lastindex(xs) && return out
-    seen = _to_point(d, xs[i] - a, below)
+    seen = _to_point(d, _held(xs[i] - a), below)
     for j in i:lastindex(xs)
         h = xs[j] - a
         minimum(d) < h < Inf || continue
@@ -120,13 +120,15 @@ _outside(::Type{T}, d, h, above) where {T} =
     (h <= minimum(d)) == (above === nothing) ? zero(T) : one(T)
 
 # A point with the CDF and the partial mean below it. Two windows of a batch
-# share it where they meet. A density term in the point cancels between the two,
-# so both are taken at a held point, and sharing loses no derivative. A point
-# that carries its derivative in its type is neither held nor shared.
-_to_point(d, t, below::F) where {F} =
-    (primal(t), cdf_ad_safe(d, _held(t)), below(_held(t)))
+# share it where they meet, and `seen` is the last one, or `nothing` for a
+# single `x`. A density term in the point cancels between the two, so a batch
+# takes both at a held point, and sharing loses no first derivative. A point that
+# carries its derivative in its type is neither held nor shared.
+_to_point(d, t, below::F) where {F} = (primal(t), cdf_ad_safe(d, t), below(t))
+_to_point(d, t, below::F, ::Nothing) where {F} = _to_point(d, t, below)
 _to_point(d, t, below::F, seen) where {F} =
-    t isa AbstractFloat && t == first(seen) ? seen : _to_point(d, t, below)
+    t isa AbstractFloat && t == first(seen) ? seen :
+    _to_point(d, _held(t), below)
 _held(t) = t
 _held(t::AbstractFloat) = _fixed(t)
 
@@ -153,7 +155,7 @@ function _window_by_parts(
         return above === nothing ? p : 1 - p
     end
     _, F_l, M_l = _to_point(d, l, below, seen)
-    t, s = _held(h), _held(l)
+    t, s = seen === nothing ? (h, l) : (_held(h), _held(l))
     N, N_l = _held_finite(above(t)), _held_finite(above(s))
     # The part of the mean in the window, from whichever side has the smaller
     # terms. Those above are about the size of the mean for a heavy tail, and
