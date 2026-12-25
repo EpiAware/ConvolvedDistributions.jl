@@ -1,17 +1,27 @@
-# The parts of a window by name.
+# The parts of a window by name, and the window of a law with a partial mean of
+# its own.
+
+const _KnownWindowLaw = Union{_WindowedLaw, _MeanTailLaw}
 
 @doc raw"
 
-    uniform_window_cdf(component, window, x, partial_expectation)
+    uniform_window_cdf(component, window, x,
+        partial_expectation = partial_expectation(component))
 
 The CDF of `component + window` at `x`, a point or a vector of points, for a
 `Uniform` `window`.
+
+A delay of your own needs only its `cdf`, `minimum` and partial expectation:
+with ``H(t) = t F(t) - \int_{-\infty}^t u f(u) \, \mathrm{d}u``, the CDF over a
+window ``[a, b]`` is ``(H(x - a) - H(x - b)) / (b - a)``.
 
 # Arguments
 - `component`: The distribution beside the window.
 - `window`: The `Uniform` window distribution.
 - `x`: A point, or a vector of them.
-- `partial_expectation`: Not needed, and not used.
+- `partial_expectation`: A function of `t` as
+  [`partial_expectation`](@ref)`(component)` gives. It is not used for a law
+  that this package has its own form for.
 
 # Examples
 ```jldoctest
@@ -26,22 +36,33 @@ ConvolvedDistributions.uniform_window_cdf(
 true
 ```
 "
-uniform_window_cdf(component, window::Uniform, x, _...) =
-    _through_window(convolved_cdf, component, window, x)
+uniform_window_cdf(component::_KnownWindowLaw, window::Uniform, x, _...) =
+    _answer(convolved_cdf, convolved(component, window), x)
+uniform_window_cdf(
+    component::UnivariateDistribution, window::Uniform, x,
+    below::F = partial_expectation(component)
+) where {F} = _by_parts(component, window, x, below, nothing)
 
 @doc raw"
 
-    uniform_window_ccdf(component, window, x, partial_expectation,
-        upper_partial_expectation)
+    uniform_window_ccdf(component, window, x,
+        partial_expectation = partial_expectation(component),
+        upper_partial_expectation = upper_partial_expectation(component))
 
 The survival of `component + window` at `x`, a point or a vector of points, for
 a `Uniform` `window`.
+
+A delay of your own needs its `cdf`, `ccdf`, `minimum` and both partial
+expectations, which keep the digits of a small survival.
 
 # Arguments
 - `component`: The distribution beside the window.
 - `window`: The `Uniform` window distribution.
 - `x`: A point, or a vector of them.
-- `partial_expectation`, `upper_partial_expectation`: Not needed, and not used.
+- `partial_expectation`, `upper_partial_expectation`: Functions of `t` as
+  [`partial_expectation`](@ref)`(component)` and
+  [`upper_partial_expectation`](@ref)`(component)` give. They are not used for a
+  law that this package has its own form for.
 
 # Examples
 ```jldoctest
@@ -55,15 +76,98 @@ ConvolvedDistributions.uniform_window_ccdf(
 true
 ```
 "
-uniform_window_ccdf(component, window::Uniform, x, _...) =
-    _through_window(convolved_ccdf, component, window, x)
+uniform_window_ccdf(component::_KnownWindowLaw, window::Uniform, x, _...) =
+    _answer(convolved_ccdf, convolved(component, window), x)
+uniform_window_ccdf(
+    component::UnivariateDistribution, window::Uniform, x,
+    below::F = partial_expectation(component),
+    above::G = upper_partial_expectation(component)
+) where {F, G} = _by_parts(component, window, x, below, above)
 
-# A family of one's own may call these from its own method, so it is integrated.
-function _through_window(f::F, component, window, x) where {F}
-    known = component isa Union{_WindowedLaw, _MeanTailLaw}
-    method = known ? AnalyticalSolver() : NumericSolver()
-    return _answer(f, convolved(component, window; method), x)
+# The window of a law from its partial means below and above a point, or for the
+# CDF `nothing` for the one above.
+function _by_parts(d, window, x::Real, below::F, above::G) where {F, G}
+    T, h = _parts_type(d, window, x), x - minimum(window)
+    minimum(d) < h < Inf || return _outside(T, d, h, above)
+    seen = _to_point(d, h, below)
+    p = _window_by_parts(d, window, h, seen, seen, below, above)
+    return convert(T, p)
 end
+function _by_parts(
+        d, window, xs::AbstractVector, below::F, above::G
+    ) where {F, G}
+    T, a = _parts_type(d, window, xs), minimum(window)
+    out = T[_outside(T, d, x - a, above) for x in xs]
+    # The first point inside the support gives `seen` its type.
+    i = firstindex(xs)
+    while i <= lastindex(xs) && !(minimum(d) < xs[i] - a < Inf)
+        i += 1
+    end
+    i > lastindex(xs) && return out
+    seen = _to_point(d, xs[i] - a, below)
+    for j in i:lastindex(xs)
+        h = xs[j] - a
+        minimum(d) < h < Inf || continue
+        top = _to_point(d, h, below, seen)
+        out[j] = _window_by_parts(d, window, h, top, seen, below, above)
+        seen = top
+    end
+    return out
+end
+_parts_type(d, window, x) =
+    promote_type(float(eltype(x)), safe_partype(d), safe_partype(window))
+_outside(::Type{T}, d, h, above) where {T} =
+    (h <= minimum(d)) == (above === nothing) ? zero(T) : one(T)
+
+# A point with the CDF and the partial mean below it. Two windows of a batch
+# share it where they meet. A density term in the point cancels between the two,
+# so both are taken at a held point, and sharing loses no derivative. A point
+# that carries its derivative in its type is neither held nor shared.
+_to_point(d, t, below::F) where {F} =
+    (primal(t), cdf_ad_safe(d, _held(t)), below(_held(t)))
+_to_point(d, t, below::F, seen) where {F} =
+    t isa AbstractFloat && t == first(seen) ? seen : _to_point(d, t, below)
+_held(t) = t
+_held(t::AbstractFloat) = _fixed(t)
+
+function _window_by_parts(
+        d, window, h, top, seen, below::A, above::B
+    ) where {A, B}
+    w = maximum(window) - minimum(window)
+    l = h - w
+    _, F, M = top
+    # A window over the edge of the support has no lower term.
+    cut = primal(l) <= primal(minimum(d))
+    # The terms are far larger than what is left of them in a narrow window.
+    if !cut && primal(h) > 1.0e6 * primal(w)
+        tail = above === nothing ? cdf_ad_safe : ccdf_ad_safe
+        return _within(_window_mean(t -> tail(d, t), l, h))
+    end
+    if cut || above === nothing || F < oftype(F, 0.5)
+        H = h * F - M
+        if !cut
+            _, F_l, M_l = _to_point(d, l, below, seen)
+            H -= l * F_l - M_l
+        end
+        p = _within(H / w)
+        return above === nothing ? p : 1 - p
+    end
+    _, F_l, M_l = _to_point(d, l, below, seen)
+    t, s = _held(h), _held(l)
+    N, N_l = _held_finite(above(t)), _held_finite(above(s))
+    # The part of the mean in the window, from whichever side has the smaller
+    # terms. Those above are about the size of the mean for a heavy tail, and
+    # those below lose the far tail of a light one.
+    from_below = M^2 + (h * F)^2
+    from_above = N_l^2 + (l * (1 - F_l))^2
+    weight = from_above / (from_below + from_above)
+    part = weight * (M - M_l) + (1 - weight) * (N_l - N)
+    S, S_l = ccdf_ad_safe(d, t), ccdf_ad_safe(d, s)
+    return _within((h * S - l * S_l + part) / w)
+end
+_within(p) = clamp(p, zero(p), one(p))
+# A mean that overflows is held at a finite size, so that its weight is finite.
+_held_finite(x) = min(x, floatmax(typeof(primal(x)))^(1 // 4))
 
 @doc raw"
 
@@ -71,6 +175,8 @@ end
 
 The partial first moment ``t \mapsto \int_{-\infty}^t u f(u) \, \mathrm{d}u``
 of `component`.
+A method for a delay of your own gives it a closed form in
+[`uniform_window_cdf`](@ref).
 
 # Arguments
 - `component`: The distribution whose partial first moment is wanted.
@@ -87,7 +193,8 @@ ConvolvedDistributions.partial_expectation(Exponential(2.0))(1.0) ≈
 true
 ```
 "
-partial_expectation(component) = _partial_mean(component, false)
+partial_expectation(component::Union{_TailLaw, _MeanTailLaw}) =
+    _partial_mean(component, false)
 
 @doc raw"
 
@@ -95,6 +202,7 @@ partial_expectation(component) = _partial_mean(component, false)
 
 The upper partial first moment ``t \mapsto \int_t^\infty u f(u) \, \mathrm{d}u``
 of `component`.
+[`uniform_window_ccdf`](@ref) needs a method of it for a delay of your own.
 
 # Arguments
 - `component`: The distribution whose upper partial first moment is wanted.
@@ -111,9 +219,10 @@ ConvolvedDistributions.upper_partial_expectation(Exponential(2.0))(1.0) ≈
 true
 ```
 "
-upper_partial_expectation(component) = _partial_mean(component, true)
+upper_partial_expectation(component::Union{_TailLaw, _MeanTailLaw}) =
+    _partial_mean(component, true)
 
-function _partial_mean(d::Union{_TailLaw, _MeanTailLaw}, upper)
+function _partial_mean(d, upper)
     isfinite(primal(mean(d))) ||
         throw(DomainError(d, "a partial mean needs a finite mean"))
     L, p, o = _family(d), _numbers(d), _origin(d)
