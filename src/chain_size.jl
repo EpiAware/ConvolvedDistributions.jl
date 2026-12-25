@@ -200,9 +200,11 @@ function Distributions.quantile(d::ChainSize, p::Real)
     level < occurrence_probability(_primal_law(d)) || return Inf
     return _last_size(d, d.seeds, Inf, level)
 end
+# That is one pass over the sizes, where a search of the `cdf` takes many.
+_asks_quantile(::ChainSize) = true
 
 # The probability that every chain ends: that for one, `q`, is the smallest root
-# of `q = pgf(law, q)`. The step carries the derivative and is zero in value.
+# of `q = pgf(law, q)`.
 occurrence_probability(d::ChainSize) = _replayed(_all_end, d, 1)
 function _all_end(d, _)
     q = _extinction_root(d.law)
@@ -210,10 +212,9 @@ function _all_end(d, _)
     # At a root of one, `q` stays there as the law changes. The slope is one at
     # any other only where each case causes exactly one more.
     (q == 1 || slope == 1) && return float(safe_partype(d))(q)
-    miss = pgf(d.law, q) - q
-    q += (miss - primal(miss)) / (1 - slope)
-    return q^d.seeds
+    return _with_derivatives(_ending_miss, q, 1 - slope, d.law)^d.seeds
 end
+_ending_miss(q, law) = pgf(law, q) - q
 
 # Newton's method from zero rises to the smallest root, as the generating
 # function is convex.

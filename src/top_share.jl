@@ -39,7 +39,7 @@ round(ConvolvedDistributions.top_share(law; top = 0.2); digits = 3)
 0.903
 ```
 """
-function top_share(law; top::Real)
+@inline function top_share(law; top::Real)
     _check_count_law(law, "top_share", (mean, maximum), (pdf,))
     _check_fraction(top, "top")
     return _replayed(_top_share, law, top)
@@ -88,7 +88,7 @@ round(ConvolvedDistributions.top_fraction(law; share = 0.8); digits = 3)
 0.135
 ```
 """
-function top_fraction(law; share::Real)
+@inline function top_fraction(law; share::Real)
     _check_count_law(law, "top_fraction", (mean, maximum), (pdf,))
     _check_fraction(share, "share")
     return _replayed(_top_fraction, law, share)

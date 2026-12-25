@@ -543,6 +543,7 @@ end
 # which a reverse pass would otherwise have to reconcile.
 function _check_atoms_visible(d::AbstractConvolvedDistribution)
     residual = _residual_components(d)
+    length(residual) > 1 && foreach(_check_spread, residual)
     _check_masses(d, residual)
     _quadrature_over_atoms(d, residual) || return nothing
     atoms = Tuple(nameof(typeof(c)) for c in residual if _is_discrete_leaf(c))
@@ -555,6 +556,25 @@ function _check_atoms_visible(d::AbstractConvolvedDistribution)
                 "components (`Base.eltype <: Integer`) for the exact lattice " *
                 "fold, or finite-support `DiscreteNonParametric` components " *
                 "for the exact closed form"
+        )
+    )
+end
+
+# A `Normal` or `LogNormal` with no spread is one value and has no density.
+# `fixed` says what to use for the value `x`.
+_one_atom(x) = "DiscreteNonParametric([$x], [1.0])"
+_check_spread(c, fixed = _one_atom) = nothing
+_check_spread(c::Distributions.Truncated, fixed::F = _one_atom) where {F} =
+    _check_spread(c.untruncated, fixed)
+function _check_spread(
+        c::Union{Normal, LogNormal}, fixed::F = _one_atom
+    ) where {F}
+    iszero(primal(c.σ)) || return nothing
+    throw(
+        ArgumentError(
+            "a $(nameof(typeof(c))) with σ = 0 has no density to integrate " *
+                "over; for a fixed value use " *
+                "`$(fixed(c isa Normal ? "μ" : "exp(μ)"))`"
         )
     )
 end

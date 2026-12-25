@@ -205,15 +205,44 @@ end
     @test_throws DomainError partial_expectation(LogLogistic(2.0, 1.0))
     @test_throws DomainError upper_partial_expectation(LogLogistic(2.0, 0.8))
 
-    # A shape so large that its gamma function overflows, as a sampler can
-    # propose. All of the mass is far above these points.
+    # All of the mass is far above these points.
     for shape in (1.0097410503568854e32, 5.363748528908569e195)
         delay = Gamma(shape, 1.0)
-        d = convolved(Uniform(0.0, 1.0), delay)
         for t in (0.5, 1.0, 4.0, 100.0)
             @test partial_expectation(delay)(t) ≈ 0.0 atol = 1.0e-6
             @test upper_partial_expectation(delay)(t) ≈ mean(delay) rtol =
                 1.0e-6
+        end
+    end
+end
+
+@testitem "the two tails and partial means of a law add up" begin
+    using ConvolvedDistributions: _family, _numbers, _origin, _setup, _tails_at
+    using Distributions
+
+    for delay in (
+            Gamma(2.0, 1.5), Gamma(0.5, 3.0), Gamma(10.0, 0.2),
+            LogNormal(1.5, 0.5), LogNormal(1.5, 9.0), Weibull(2.0, 1.5),
+            Weibull(0.7, 3.0), Exponential(2.0), InverseGamma(2.5, 3.0),
+            LogLogistic(3.0, 2.5), Pareto(2.5, 1.2), Beta(2.0, 3.0),
+            Uniform(1.0, 4.0), Normal(3.0, 1.3),
+        )
+        L, p, o = _family(delay), _numbers(delay), _origin(delay)
+        shared = _setup(L, p...)
+        for x in (-1.0, 0.0, 0.3, 0.9, 2.0, 3.5, 8.0)
+            _, F, below = _tails_at(L, (false, false), x - o, p, shared)
+            _, S, above = _tails_at(L, (true, true), x - o, p, shared)
+            @test F ≈ cdf(delay, x) atol = 1.0e-9
+            @test S ≈ ccdf(delay, x) atol = 1.0e-9
+            @test below + above ≈ mean(delay) - o rtol = 1.0e-8
+        end
+    end
+
+    # A shape so large that its gamma function overflows, as a sampler can
+    # propose. All of the mass is far above these points.
+    for shape in (1.0097410503568854e32, 5.363748528908569e195)
+        d = convolved(Uniform(0.0, 1.0), Gamma(shape, 1.0))
+        for t in (0.5, 1.0, 4.0, 100.0)
             @test !any(isnan, (cdf(d, t), pdf(d, t), logpdf(d, t)))
         end
     end
@@ -416,8 +445,7 @@ end
 end
 
 @testitem "a window beside a delay with no finite mean, and in Float32" begin
-    using ConvolvedDistributions: evaluation_path, uniform_window_cdf,
-        uniform_window_ccdf
+    using ConvolvedDistributions: evaluation_path
     using Distributions
 
     # The LogLogistic survival stays accurate deep in the upper tail, where
@@ -634,19 +662,6 @@ end
         @test logcdf(d, x) ≈ reference rtol = 1.0e-7
         @test cdf(d, x) ≈ exp(reference) rtol = 1.0e-10
     end
-
-    # The series and the integration-by-parts form agree where both are
-    # accurate.
-    delay = Gamma(3.0, 1.2)
-    window = Uniform(0.0, 2.0)
-    k, θ = shape(delay), scale(delay)
-    closure = t -> k * θ * cdf(Gamma(k + 1, θ), t)
-    for x in (0.2, 0.7, 1.2, 1.9)
-        @test cdf(convolved(delay, window), x) ≈
-            ConvolvedDistributions.uniform_window_cdf(
-            delay, window, x, closure
-        ) rtol = 1.0e-9
-    end
 end
 
 # The expected logs come from 77 digit arithmetic, on both sides of where a tail
@@ -733,9 +748,9 @@ end
     end
 end
 
-@testitem "Vector uniform_window_cdf and ccdf match the scalar methods" begin
+@testitem "a batch through a window matches one point at a time" begin
     using Distributions
-    const CD = ConvolvedDistributions
+    using ConvolvedDistributions: uniform_window_ccdf, uniform_window_cdf
 
     # A regular grid spaced by the window width shares the component CDF
     # between adjacent windows; the other grids cover points below the
@@ -751,14 +766,19 @@ end
         Weibull(1.5, 3.0), Exponential(2.0), Normal(5.0, 2.0),
     )
     windows = (Uniform(0.0, 1.0), Uniform(0.0, 0.5), Uniform(-1.0, 2.0))
+    convolved_ccdf = ConvolvedDistributions.convolved_ccdf
     for c in comps, w in windows, xs in grids
         d = convolved(c, w)
         @test isequal(
-            CD.uniform_window_cdf(c, w, xs),
+            cdf(d, xs),
             [cdf(d, x) for x in xs]
         )
+        @test isequal(uniform_window_cdf(c, w, xs), cdf(d, xs))
         @test isequal(
-            CD.uniform_window_ccdf(c, w, xs),
+            uniform_window_ccdf(c, w, xs), [ccdf(d, x) for x in xs]
+        )
+        @test isequal(
+            convolved_ccdf(d, d.components, xs, d.method),
             [ccdf(d, x) for x in xs]
         )
     end
@@ -768,14 +788,13 @@ end
     @test cdf(d, xs) == [cdf(d, x) for x in xs]
 end
 
-@testitem "Vector uniform_window_cdf ForwardDiff gradient" begin
+@testitem "the gradient of a batch through a window" begin
     using Distributions
     using ForwardDiff
-    const CD = ConvolvedDistributions
 
     xs = collect(0.0:1.0:30.0)
     w = Uniform(0.0, 1.0)
-    shared(θ) = sum(CD.uniform_window_cdf(Gamma(θ[1], θ[2]), w, xs))
+    shared(θ) = sum(cdf(convolved(Gamma(θ[1], θ[2]), w), xs))
     function pointwise(θ)
         d = convolved(Gamma(θ[1], θ[2]), w)
         return sum(cdf(d, x) for x in xs)
@@ -818,7 +837,9 @@ end
         delay isa Union{LogNormal, Weibull} || continue
         d = convolved(delay, window)
         xs = [x, x + w]
-        @test ConvolvedDistributions.uniform_window_ccdf(delay, window, xs) ≈
+        above_each =
+            ConvolvedDistributions.convolved_ccdf(d, d.components, xs, d.method)
+        @test above_each ≈
             ccdf.(d, xs) rtol = 1.0e-7
     end
     # Log masses of one day, by integrals in extended precision.
@@ -842,8 +863,7 @@ end
 
 @testitem "The gradient of a batch whose windows meet" begin
     using Distributions, ForwardDiff
-    using ConvolvedDistributions: partial_expectation, uniform_window_ccdf,
-        upper_partial_expectation
+    using ConvolvedDistributions: convolved_ccdf
 
     # Points one window width apart share a CDF, and the first is exactly the
     # width of the window away from its start.
@@ -856,10 +876,10 @@ end
         θ -> Beta(θ[3], θ[4]), θ -> Chisq(θ[4]),
     )
     window(θ) = Uniform(θ[1], θ[1] + θ[2])
-    survival(d, w, x::Real) = uniform_window_ccdf(
-        d, w, x, partial_expectation(d), upper_partial_expectation(d)
-    )
-    survival(d, w, x) = uniform_window_ccdf(d, w, x)
+    function survival(d, w, x)
+        law = convolved(d, w)
+        return convolved_ccdf(law, law.components, x, law.method)
+    end
     probability(d, w, x) = cdf(convolved(d, w), x)
     θ = [0.0, 1.0, 2.0, 1.3]
     for delay in delays, f in (probability, survival)
@@ -941,4 +961,191 @@ end
         x = quantile(delay, p) + 0.6 * w
         @test logcdf(d, x) ≈ log1p(-ccdf(d, x)) rtol = 1.0e-9
     end
+end
+
+@testitem "a window keeps its digits in single precision" begin
+    using ConvolvedDistributions: logmass, tilted_window_ccdf,
+        tilted_window_cdf, tilted_window_pdf
+    using Distributions
+
+    single(d) = typeof(d).name.wrapper(Float32.(params(d))...)
+    double(d) = typeof(d).name.wrapper(Float64.(params(d))...)
+    laws = (
+        Gamma(0.6, 3.0), Gamma(20.0, 0.5), LogNormal(1.5, 0.5),
+        Weibull(0.7, 3.0), Exponential(2.0), Normal(5.0, 2.0),
+        LogLogistic(3.0, 2.5), Uniform(1.0, 4.0), InverseGamma(2.5, 3.0),
+        Pareto(2.5, 1.2), Beta(2.0, 3.0),
+    )
+    tilted = (tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf)
+    for law in map(single, laws), width in (1.0f0, 0.2f0),
+            level in (0.1, 0.5, 0.95, 0.999)
+
+        exact = double(law)
+        x = Float32(quantile(exact, level) + 0.6width)
+        d = convolved(law, Uniform(0.0f0, width))
+        d64 = convolved(exact, Uniform(0.0, Float64(width)))
+        for f in (cdf, ccdf, logcdf, logccdf, pdf, logpdf)
+            @test f(d, x) isa Float32
+            @test f(d, x) ≈ f(d64, Float64(x)) rtol = 1.0e-6 atol = 1.0e-6
+        end
+        @test logmass(d, x - 1, x) ≈
+            logmass(d64, Float64(x - 1), Float64(x)) rtol = 1.0e-5
+        law isa Union{InverseGamma, Pareto, Beta, Uniform} && continue
+        for f in tilted, r in (1.2f0, -0.3f0)
+            @test f(law, 0.0f0, width, r, x) ≈
+                f(exact, 0.0, Float64(width), Float64(r), Float64(x)) rtol =
+                1.0e-6
+        end
+    end
+end
+
+@testitem "a window keeps its slopes in single precision" begin
+    using ConvolvedDistributions: logmass, tilted_window_ccdf
+    using Distributions, ForwardDiff
+
+    makes = (p -> Gamma(p...), p -> LogNormal(p...), p -> Normal(p...))
+    window(w) = Uniform(zero(w), w)
+    quantities = (
+        (d, x, w) -> cdf(convolved(d, window(w)), x),
+        (d, x, w) -> sum(cdf(convolved(d, window(w)), [x, x + w])),
+        (d, x, w) -> logmass(convolved(d, window(w)), x, x + w),
+        (d, x, w) -> logpdf(convolved(d, window(w)), x),
+        (d, x, w) -> tilted_window_ccdf(d, zero(w), w, w / 2, x),
+    )
+    p = [2.0, 0.5]
+    for make in makes, f in quantities
+        exact = ForwardDiff.gradient(q -> f(make(q), 2.5, 0.25), p)
+        single(q) = f(make(q), 2.5f0, 0.25f0)
+        @test single(Float32.(p)) isa Float32
+        slopes = ForwardDiff.gradient(single, Float32.(p))
+        @test eltype(slopes) === Float32
+        @test slopes ≈ exact rtol = 1.0e-5
+    end
+end
+
+@testitem "a window that ends on the mean of a Normal has a Hessian" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: logmass
+
+    # Against central differences of the gradient, for a day either side.
+    F(p) = logmass(convolved(Normal(p...), Uniform(0.0, 1.0)), 6.0, 7.0)
+    p = [5.0, 2.0]
+    slopes = map(1:2) do i
+        e = 1.0e-5 .* (1:2 .== i)
+        slope(q) = ForwardDiff.gradient(F, q)
+        (slope(p + e) - slope(p - e)) / 2.0e-5
+    end
+    @test ForwardDiff.hessian(F, p) ≈ reduce(hcat, slopes) rtol = 1.0e-6
+end
+
+@testitem "a mass of a Weibull has an accurate gradient in its shape" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: logmass
+
+    F(p) = logmass(convolved(Weibull(p...), Uniform(0.0, 1.0)), 9.0, 10.0)
+    p = [0.5, 3.0]
+    slopes = map(1:2) do i
+        e = 1.0e-5 .* (1:2 .== i)
+        (F(p + e) - F(p - e)) / 2.0e-5
+    end
+    @test ForwardDiff.gradient(F, p) ≈ slopes rtol = 1.0e-7
+end
+
+@testitem "a partial mean may be passed for a law the package knows" begin
+    using Distributions
+    using ConvolvedDistributions: uniform_window_cdf
+
+    delay = Gamma(3.0, 1.2)
+    window = Uniform(0.0, 2.0)
+    k, θ = shape(delay), scale(delay)
+    below = t -> k * θ * cdf(Gamma(k + 1, θ), t)
+    for x in (0.2, 0.7, 1.2, 1.9)
+        @test cdf(convolved(delay, window), x) ≈
+            uniform_window_cdf(delay, window, x, below) rtol = 1.0e-9
+    end
+end
+
+@testitem "a delay of one's own is answered by its partial means" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: ConvolvedDistributions, partial_expectation,
+        uniform_window_ccdf, uniform_window_cdf, upper_partial_expectation
+
+    # It has no `pdf` or `quantile`, so quadrature would throw.
+    struct OwnWaiting{T <: Real} <: ContinuousUnivariateDistribution
+        scale::T
+    end
+    Distributions.partype(::OwnWaiting{T}) where {T} = T
+    Base.minimum(::OwnWaiting) = 0.0
+    Base.maximum(::OwnWaiting) = Inf
+    Distributions.cdf(d::OwnWaiting, t::Real) = -expm1(-t / d.scale)
+    Distributions.ccdf(d::OwnWaiting, t::Real) = exp(-t / d.scale)
+    below(d) = t -> d.scale - (t + d.scale) * exp(-t / d.scale)
+    above(d) = t -> (t + d.scale) * exp(-t / d.scale)
+
+    points = [-1.0, 0.0, 0.5, 1.5, 2.5, 3.0, 40.0, 3.0, 1.0e8, Inf]
+    for scale in (0.05, 2.0, 1.0f0), window in (
+                Uniform(0.0, 1.0), Uniform(-1.0, 2.5), Uniform(2.0, 2.01),
+            )
+
+        own, law = OwnWaiting(scale), convolved(Exponential(scale), window)
+        F(x) = uniform_window_cdf(own, window, x, below(own))
+        S(x) = uniform_window_ccdf(own, window, x, below(own), above(own))
+        @test F(points) ≈ cdf(law, points) rtol = 1.0e-7
+        @test S(points) ≈ map(x -> ccdf(law, x), points) rtol = 1.0e-7
+        @test F(points) == map(F, points)
+        @test S(points) == map(S, points)
+    end
+    window = Uniform(0.0, 1.0)
+    # A small survival keeps its digits.
+    own = OwnWaiting(2.0)
+    @test uniform_window_ccdf(own, window, 200.0, below(own), above(own)) ≈
+        ccdf(convolved(Exponential(2.0), window), 200.0) rtol = 1.0e-10
+    @inferred uniform_window_cdf(own, window, 3.0, below(own))
+    @inferred uniform_window_ccdf(own, window, points, below(own), above(own))
+
+    slope(f) = ForwardDiff.derivative(f, 2.0)
+    @test slope(
+        s -> uniform_window_cdf(
+            OwnWaiting(s), window, 3.0, below(OwnWaiting(s))
+        )
+    ) ≈ slope(s -> cdf(convolved(Exponential(s), window), 3.0))
+
+    # Methods for the partial means serve calls that do not pass them.
+    @test_throws MethodError uniform_window_cdf(own, window, 3.0)
+    ConvolvedDistributions.partial_expectation(d::OwnWaiting) = below(d)
+    ConvolvedDistributions.upper_partial_expectation(d::OwnWaiting) = above(d)
+    @test Base.invokelatest(uniform_window_cdf, own, window, points) ==
+        uniform_window_cdf(own, window, points, below(own))
+    @test Base.invokelatest(uniform_window_ccdf, own, window, points) ==
+        uniform_window_ccdf(own, window, points, below(own), above(own))
+end
+
+@testitem "the logs of a window are never NaN, however far out" begin
+    using Distributions, ForwardDiff
+    using ConvolvedDistributions: logmass
+
+    delays = (
+        (p -> Gamma(p...), ([0.01, 50.0], [1.0e5, 1.0e-4], [1.0e7, 1.0e-6])),
+        (p -> LogNormal(p...), ([1.5, 1.0e-3], [-3.0, 40.0])),
+        (p -> Weibull(p...), ([0.02, 10.0], [60.0, 0.5], [1.0e3, 10.0])),
+        (p -> InverseGamma(p...), ([1.01, 0.5], [1.0e4, 1.0e5])),
+        (p -> LogLogistic(p...), ([10.0, 1.01], [0.5, 1.0e3])),
+        (p -> Pareto(p...), ([0.1, 0.5], [1.0e4, 10.0])),
+        (p -> Beta(p...), ([0.1, 0.1], [1.0e3, 1.0])),
+        (p -> Normal(p...), ([0.0, 1.0e-3], [10.0, 1.0e3])),
+        (p -> Exponential(only(p)), ([0.01], [1.0e3])),
+        (p -> Uniform(p...), ([1.0, 1.01], [-3.0, 7.0])),
+    )
+    points = (1.0e-6, 0.999, 1.0, 6.0, 9.0, 10.5, 12.0, 100.0, 1.0e5, 1.0e9)
+    quantities = (logcdf, logccdf, (d, x) -> logmass(d, x - 1, x))
+    faults = Any[]
+    for (make, laws) in delays, p in laws, w in (1.0e-3, 1.0, 20.0),
+            x in points, f in quantities
+
+        F(p) = f(convolved(make(p), Uniform(0.0, w)), x)
+        value, slopes = F(p), ForwardDiff.gradient(F, p)
+        value <= 1.0e-12 && all(isfinite, slopes) ||
+            push!(faults, (make(p), w, x, value, slopes))
+    end
+    @test faults == []
 end

@@ -159,3 +159,37 @@ end
     @test derivative(by_scale(PlainDelay()), 1.0) ≈
         derivative(by_scale(same), 1.0)
 end
+
+@testitem "second derivatives of a value found by a search" begin
+    using ConvolvedDistributions: chain_size, occurrence_probability
+    using Distributions
+    using ForwardDiff: derivative, gradient, hessian
+
+    in_parts(p) = t -> quantile(
+        convolved(Gamma(t[1], t[2]), LogNormal(t[3], t[4])), p
+    )
+    delays = [1.7, 2.5, 0.4, 0.7]
+    every_chain_ends(t) = occurrence_probability(
+        chain_size(NegativeBinomial(t[1], t[1] / (t[1] + t[2])); seeds = 2)
+    )
+    for (f, at) in (
+            (in_parts(0.4), delays), (in_parts(0.97), delays),
+            (every_chain_ends, [0.5, 2.5]),
+        )
+        h = 1.0e-4
+        columns = map(eachindex(at)) do i
+            step = h .* (eachindex(at) .== i)
+            (gradient(f, at + step) - gradient(f, at - step)) / 2h
+        end
+        @test hessian(f, at) ≈ reduce(hcat, columns) rtol = 1.0e-6
+    end
+
+    # In the level, against the inverse of the density.
+    d = convolved(Gamma(1.7, 2.5), LogNormal(0.4, 0.7))
+    by_level(p) = quantile(d, p)
+    second(p) = derivative(p -> derivative(by_level, p), p)
+    f, df = pdf(d, by_level(0.3)), derivative(x -> pdf(d, x), by_level(0.3))
+    @test second(0.3) ≈ -df / f^3 rtol = 1.0e-8
+    third = (second(0.3 + 1.0e-4) - second(0.3 - 1.0e-4)) / 2.0e-4
+    @test derivative(second, 0.3) ≈ third rtol = 1.0e-6
+end

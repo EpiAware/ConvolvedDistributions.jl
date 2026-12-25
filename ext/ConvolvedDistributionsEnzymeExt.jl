@@ -1,6 +1,7 @@
 module ConvolvedDistributionsEnzymeExt
 
-using ConvolvedDistributions: _window_quantile, _search_range,
+using ConvolvedDistributions: ConvolvedDistributions, _window_quantile,
+    _search_range,
     _check_count_law, _is_tail_done,
     _settled_range, _is_rest_done,
     _check_atoms_visible, _resolve_closed_form, _check_components,
@@ -10,9 +11,13 @@ using ConvolvedDistributions: _window_quantile, _search_range,
     _primal_ratio, _primal_tail, _cells,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
-    _quantile_search, _last_size, _extinction_root, _slope
+    _quantile_search, _last_size, _extinction_root, _slope,
+    ConvolvedDistributions, PrecompileTools, _first_gradient
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
+using ForwardDiff: Dual
+
+ConvolvedDistributions._hidden_orders(::Dual) = Int(Enzyme.within_autodiff())
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint — the
 # *location* at which to clamp an infinite integration limit. It is a
@@ -107,5 +112,11 @@ EnzymeRules.inactive(::typeof(_check_route), args...) = nothing
 EnzymeRules.inactive(::typeof(_check_strict), args...) = nothing
 
 include("enzyme_forward_rule.jl")
+
+if PrecompileTools.workload_enabled(ConvolvedDistributions)
+    PrecompileTools.@compile_workload Enzyme.gradient(
+        Enzyme.Reverse, _first_gradient, [2.0, 3.0, 0.5]
+    )
+end
 
 end

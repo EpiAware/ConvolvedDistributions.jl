@@ -46,7 +46,7 @@ _cells(d, xs::AbstractVector{<:Dual{<:Any, <:AbstractFloat}}) =
     _panel_rule(d.method.solver) isa _PanelRule{Nothing} || return _NO_CELLS
     # A law that holds arrays, as a mixture does, has no one rule for its table.
     isbits(_primal_law(d)) || return _NO_CELLS
-    parts = _table_parts(d)
+    parts = map(_primal_law, _table_parts(d))
     (isempty(xs) || !all(isfinite, xs) || !all(_starts_at_zero, parts)) &&
         return _NO_CELLS
     step = _common_step(xs)
@@ -56,7 +56,7 @@ _cells(d, xs::AbstractVector{<:Dual{<:Any, <:AbstractFloat}}) =
     most = maximum(xs) / step * split
     0 < most <= _CELLS_PER_POINT * length(xs) || return _NO_CELLS
     first_node = step / split * first(_CELL.nodes)
-    all(c -> cdf(_primal_law(c), first_node) <= _MISSED_MASS, parts) ||
+    all(c -> cdf(c, first_node) <= _MISSED_MASS, parts) ||
         return _NO_CELLS
     below = [round(Int, x / step) * Int(split) for x in xs]
     others = _sum_terms(last(_table_pair(d)))
@@ -193,8 +193,17 @@ function _table_sums(A, B, cells)
     return [_table_sum(A, planes, n) for n in cells.below]
 end
 
+# A windowed sum is a call on its numbers here, so that no backend works through
+# the table. A sum of two is one already, for the whole of its batch.
+_by_table(table::F, d, xs, cells) where {F} = _table_batch(d, xs, table, cells)
+function _by_table(table::F, d::_WindowedSum, xs, cells) where {F}
+    _in_numbers(typeof((d.components, d.method, table)), typeof(xs)) &&
+        return _on_numbers(_table_batch, (d, table), xs)
+    return _table_batch(d, xs, table, cells)
+end
+
 # The batch by a table, and what its values gain if the points move.
-function _by_table(table::F, d, xs, cells) where {F}
+function _table_batch(d, xs, table::F, cells = _cells(d, xs)) where {F}
     values = forward_differentiated(table, d, Constant(cells))
     S = _quad_eltype(d, first(xs))
     moves = _moves(table, d, xs, cells)
@@ -206,8 +215,9 @@ _moves(table::F, d, xs, cells) where {F} =
 _moves(table::F, d, xs::AbstractVector{<:Dual}, cells) where {F} =
     _forward_rule(_Moves(table, d, cells), xs, one(eltype(xs)))
 
-# Zero, with the derivative of each value in its point.
-struct _Moves{F, L, C}
+# Zero, with the derivative of each value in its point. It is a `Function` so
+# that Enzyme forward uses its rule, and does not see only the zero.
+struct _Moves{F, L, C} <: Function
     table::F
     law::L
     cells::C
@@ -224,7 +234,7 @@ _slopes(::typeof(_table_cdf), d, cells) = _table_pdf(d, cells)
 # that in each of them.
 function _slopes(::typeof(_table_pdf), d, cells)
     below, width = cells.below, cells.width
-    scaled = _Cells(below, Dual{_RuleTag}(width, width), cells.middle)
+    scaled = _Cells(below, Dual{_InnerTag}(width, width), cells.middle)
     return map(_table_pdf(d, scaled), below) do value, n
         partials(value, 1) / (n == 0 ? one(width) : n * width)
     end

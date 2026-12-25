@@ -153,3 +153,24 @@ end
     @test_throws "non-negative counts" chain_size(Gamma(2.0, 1.0))
     @test_throws ArgumentError chain_size(0.5)
 end
+
+@testitem "chains of which each case is seen by chance" begin
+    using ConvolvedDistributions: chain_size, occurrence_probability,
+        _compound_nmax
+    using Distributions
+
+    # A law of chains that all end, and one where some never do.
+    for R in (0.6, 1.6)
+        sizes = chain_size(NegativeBinomial(0.5, 0.5 / (0.5 + R)))
+        seen = compound(sizes, Bernoulli(0.7))
+        by_size(k) = sum(1:4000) do n
+            pdf(sizes, n) * pdf(Binomial(n, 0.7), k)
+        end
+        counts = [3, 0, 1, 12, 3]
+        @test pdf(seen, counts) ≈ by_size.(counts) rtol = 1.0e-8
+        @test logpdf.(seen, counts) ≈ logpdf(seen, counts)
+        # The largest size in the sum leaves out as little as it says.
+        last = _compound_nmax(sizes)
+        @test cdf(sizes, last) >= (1 - 1.0e-7) * occurrence_probability(sizes)
+    end
+end

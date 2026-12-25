@@ -256,18 +256,39 @@ end
 const _QUANTILE_UPPER = 0.9
 
 # The quantile of a law with no closed form. A law on the integer lattice has an
-# integer quantile, which carries no derivative.
-#
-# From `cdf(d, q) = p` the derivative is `(dp - dF) / f`, with `f` the density
-# at `q` and `dF` the change of the `cdf` there. The step that carries it is
-# zero in value. At an end of the support the quantile is that end.
+# integer quantile, which carries no derivative. At an end of the support the
+# quantile is that end.
 function _numeric_quantile(d, p::Real)
     q, density = _quantile_search(d, p)
     _component_support(typeof(d)) === Discrete && return q
     iszero(density) && return float(q)
-    miss = p - cdf(d, q)
-    return q + (miss - primal(miss)) / density
+    return _with_derivatives(_level_miss, q, density, d, p)
 end
+_level_miss(q, d, p) = p - cdf(d, q)
+
+# The root `q` of `miss(q, args...)`, found on plain numbers, with the
+# derivatives that `args` give it. `miss` falls at the rate `slope` there. Each
+# step is zero in value and makes one more order of derivative right.
+function _with_derivatives(
+        miss::F, q, slope, args::Vararg{Any, N}
+    ) where {F, N}
+    y = _derivative_step(miss, q, slope, args...)
+    for _ in 2:(_orders(typeof(y)) + _hidden_orders(y))
+        y = _derivative_step(miss, y, slope, args...)
+    end
+    return y
+end
+function _derivative_step(miss::F, q, slope, args::Vararg{Any, N}) where {F, N}
+    left = miss(q, args...)
+    return q + (left - primal(left)) / slope
+end
+# How many times over a number is differentiated.
+_orders(::Type) = 1
+_orders(::Type{<:Dual{<:Any, V}}) where {V} = 1 + _nested(V)
+_nested(::Type{V}) where {V} = V <: AbstractFloat ? 0 : _orders(V)
+# Enzyme or Mooncake around ForwardDiff does not show in the type. Their
+# extensions add that.
+_hidden_orders(y) = 0
 
 # The quantile and the density there, on primal values and with no derivative.
 # The density is zero for a count and at an end of the support. Where it is zero

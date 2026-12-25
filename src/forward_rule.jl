@@ -16,6 +16,26 @@
 struct _RuleTag end
 ForwardDiff.:≺(::Type{<:ForwardDiff.Tag}, ::Type{_RuleTag}) = true
 ForwardDiff.:≺(::Type{_RuleTag}, ::Type{<:ForwardDiff.Tag}) = false
+# A derivative taken inside the rule, around those the rule takes.
+struct _InnerTag end
+ForwardDiff.:≺(::Type{<:Union{ForwardDiff.Tag, _RuleTag}}, ::Type{_InnerTag}) =
+    true
+ForwardDiff.:≺(::Type{_InnerTag}, ::Type{<:Union{ForwardDiff.Tag, _RuleTag}}) =
+    false
+
+# These compare as plain numbers, as the reverse backends do. ForwardDiff places
+# equal numbers by their derivatives, which would move a point exactly on the
+# end of a support, or on an atom, to one side of it.
+const _RuleDual = Dual{<:Union{_RuleTag, _InnerTag}}
+for f in (:(==), :<, :<=, :isequal, :isless)
+    @eval Base.$f(x::_RuleDual, y::_RuleDual) =
+        $f(ForwardDiff.value(x), ForwardDiff.value(y))
+    for R in (Dual, AbstractFloat, Irrational, Integer, Rational)
+        @eval Base.$f(x::_RuleDual, y::$R) = $f(ForwardDiff.value(x), y)
+        @eval Base.$f(x::$R, y::_RuleDual) = $f(x, ForwardDiff.value(y))
+    end
+end
+Base.iszero(x::_RuleDual) = iszero(ForwardDiff.value(x))
 
 # The ReverseDiff extension has the methods for `Real`.
 _forward_rule(f::F, args::Vararg{Any, N}) where {F, N} = f(args...)

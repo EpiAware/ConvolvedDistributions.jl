@@ -45,7 +45,8 @@ function EnzymeRules.reverse(
     return (nothing, _no_shares(config, args)...)
 end
 
-# Forward mode carries its own derivatives through.
+# Forward mode carries its own derivatives through. A call on a law's numbers is
+# no `Function`: Enzyme goes through it, which is as quick.
 @inline _with_derivative(a::Const) = a.val
 @inline _with_derivative(a::Duplicated) =
     Dual{_RuleTag}(a.val, Partials((a.dval,)))
@@ -59,7 +60,8 @@ end
 end
 
 function EnzymeRules.forward(
-        config::FwdConfig, ::Const{typeof(_forward_call)}, ::Type, f::Const,
+        config::FwdConfig, ::Const{typeof(_forward_call)}, ::Type,
+        f::Const{<:Function},
         args::Vararg{Annotation{T}, N}
     ) where {T <: AbstractFloat, N}
     y = f.val(map(_with_derivative, args)...)
@@ -112,7 +114,8 @@ _by_argument(shares::Vararg{Tuple, W}) where {W} = map(tuple, shares...)
 @inline _points(xs::Duplicated) = _BatchPoints(xs.val, (xs.dval,))
 @inline _points(xs::BatchDuplicated) = _BatchPoints(xs.val, xs.dval)
 function EnzymeRules.forward(
-        config::FwdConfig, ::Const{typeof(_forward_batch)}, ::Type, f::Const,
+        config::FwdConfig, ::Const{typeof(_forward_batch)}, ::Type,
+        f::Const{<:Function},
         xs::Annotation, args::Vararg{Annotation{T}, N}
     ) where {T <: AbstractFloat, N}
     ys = _each(f.val, _points(xs), map(_with_derivative, args)...)

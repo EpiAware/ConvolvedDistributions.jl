@@ -115,6 +115,7 @@ _family_type(::Type{T}) where {T} = Type{T}
 function _check_parameter_support(family, law)
     _check_law_methods(law, "mixed(family, law)")
     _check_continuous_law(law)
+    _check_spread(law, x -> "family($x)")
     lo, hi = _fourier_leaf_bounds(law)
     try
         family(lo)
@@ -303,7 +304,7 @@ Distributions.logpdf(d::_GammaPoisson, x::Real) =
 Distributions.cdf(d::Mixed, x::Real) = _replayed(_mix_cdf, d, x)
 function _mix_cdf(d, x)
     one_ = one(float(safe_partype(d)))
-    return clamp(_mix(m -> cdf(m, x), d, x), zero(one_), one_)
+    return clamp(_mix(m -> cdf_ad_safe(m, x), d, x), zero(one_), one_)
 end
 
 @doc raw"
