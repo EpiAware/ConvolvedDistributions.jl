@@ -122,8 +122,8 @@ _outside(::Type{T}, d, h, above) where {T} =
 # A point with the CDF and the partial mean below it. Two windows of a batch
 # share it where they meet, and `seen` is the last one, or `nothing` for a
 # single `x`. A density term in the point cancels between the two, so a batch
-# takes both at a held point, and sharing loses no first derivative. A point that
-# carries its derivative in its type is neither held nor shared.
+# takes both at a held point, and sharing loses no first derivative. A point
+# that carries its derivative in its type is neither held nor shared.
 _to_point(d, t, below::F) where {F} = (primal(t), cdf_ad_safe(d, t), below(t))
 _to_point(d, t, below::F, ::Nothing) where {F} = _to_point(d, t, below)
 _to_point(d, t, below::F, seen) where {F} =
