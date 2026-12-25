@@ -469,13 +469,21 @@ const _CONVOLVED_TAIL = 1.0e-8
 end
 
 _has_nan(x::Real) = isnan(x)
-_has_nan(d::UnivariateDistribution) = any(_has_nan, params(d))
+_has_nan(d::UnivariateDistribution) =
+    parentmodule(typeof(d)) === Distributions && any(_has_nan, params(d))
+_has_nan(d::UnivariateMixture) = any(_has_nan, Distributions.components(d))
+_has_nan(d::Distributions.Truncated) = _has_nan(d.untruncated)
 _has_nan(_) = false
 
-# `Distributions` rounds the ends of a truncated count to `Int`, which an open
-# upper end refuses.
 _float_quantile(d, p) = float(quantile(d, p))
-function _float_quantile(d::Distributions.Truncated{<:Any, Discrete}, p)
+# `Distributions` rounds the ends of a truncated count to `Int`, which an open
+# upper end refuses, and has the root finder below for a truncated mixture.
+function _float_quantile(
+        d::Union{
+            Distributions.Truncated{<:Any, Discrete},
+            Distributions.Truncated{<:UnivariateMixture{Continuous}},
+        }, p
+    )
     x = _float_quantile(d.untruncated, d.lcdf + p * d.tp)
     return clamp(x, float(minimum(d)), float(maximum(d)))
 end
@@ -520,9 +528,10 @@ _asks_quantile(d::UnivariateDistribution) =
 _asks_quantile(d::Distributions.Truncated) = _asks_quantile(d.untruncated)
 _asks_quantile(d::Distributions.Censored) = _asks_quantile(d.uncensored)
 _asks_quantile(d::Distributions.AffineDistribution) = _asks_quantile(d.ρ)
-# Distributions.jl has none for a mixture of counts, fails to bracket one whose
-# CDF jumps past the level, and searches with code Enzyme cannot compile.
-_asks_quantile(::UnivariateMixture) = false
+_asks_quantile(d::UnivariateMixture) =
+    all(_asks_quantile, Distributions.components(d))
+# Distributions.jl has no quantile of a mixture of counts.
+_asks_quantile(::UnivariateMixture{Discrete}) = false
 
 # Finite window bound from a primal quantile `q` at probability `p`.
 function _window_bound(q, p::Real, ::Type{T}) where {T}

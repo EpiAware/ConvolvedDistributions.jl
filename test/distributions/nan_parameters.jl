@@ -30,6 +30,8 @@
         @test isnan(mass(convolved(delay, window), 0.2, x))
         @test isnan(cdf(difference(delay, Gamma(2.0, 1.0)), x))
     end
+    mixed = MixtureModel([delays[3], Gamma(2.0, 1.0)], [0.4, 0.6])
+    @test isnan(cdf(convolved(mixed, LogNormal(1.0, 0.5)), x))
     cut = truncated(Gamma(2.0, 1.0); upper = NaN)
     @test isnan(cdf(convolved(cut, window), x))
 end
