@@ -566,7 +566,6 @@ const _MeanWindowPair = _BesideWindow{<:_MeanTailLaw}
 _law_and_window(parts::Tuple{Any, Uniform}) = parts
 _law_and_window(parts::Tuple{Uniform, Any}) = reverse(parts)
 _law_and_window(parts::Tuple{Uniform, Uniform}) = parts
-_has_mean(parts::_WindowPair) = true
 _has_mean(parts::_MeanWindowPair) = _has_mean(first(_law_and_window(parts)))
 _has_mean(d::InverseGamma) = primal(shape(d)) > 1
 _has_mean(d::LogLogistic) = primal(last(params(d))) > 1
@@ -593,22 +592,24 @@ for (f, Q) in (
 end
 for (f, generic) in ((:mass, :_mass), (:logmass, :_logmass))
     q = Val(f)
+    closed = Symbol(:_windowed_, f)
+    @eval $closed(d, from, to) =
+        _widened(_window_mass, $q, _law_and_window(d.components)..., from, to)
     @eval $f(
         d::Convolved{<:_BesideWindow{<:_TailLaw}, <:AnalyticalSolver},
         from::Real, to::Real
-    ) = _widened(
-        _window_mass, $q, _law_and_window(d.components)..., from, to
-    )
-    @eval function $f(
-            d::Convolved{<:_BesideWindow{<:_MeanTailLaw}, <:AnalyticalSolver},
-            from::Real, to::Real
-        )
-        _has_mean(d.components) || return _replayed($generic, d, from, to)
-        return _widened(
-            _window_mass, $q, _law_and_window(d.components)..., from, to
-        )
-    end
+    ) = $closed(d, from, to)
+    either = Symbol(:_either_, f)
+    @eval $either(d, from, to) =
+        _has_mean(d.components) ? $closed(d, from, to) : $generic(d, from, to)
+    @eval $f(
+        d::Convolved{<:_BesideWindow{<:_MeanTailLaw}, <:AnalyticalSolver},
+        from::Real, to::Real
+    ) = _keeps_mean(d) ? $closed(d, from, to) : _replayed($either, d, from, to)
 end
+# Whether the law has a mean and will still have it when a tape is replayed.
+_keeps_mean(d::Convolved{<:_WindowPair}) = true
+_keeps_mean(d) = isbits(d) && _has_mean(d.components)
 # These calls have a gradient rule of their own, so a tape needs no other.
 _has_own_rule(
     d::Convolved{<:Union{_WindowPair, _MeanWindowPair}, <:AnalyticalSolver},
@@ -616,4 +617,4 @@ _has_own_rule(
         typeof(convolved_cdf), typeof(convolved_ccdf),
         typeof(convolved_logcdf), typeof(convolved_logccdf),
     }
-) = _has_mean(d.components)
+) = _keeps_mean(d)

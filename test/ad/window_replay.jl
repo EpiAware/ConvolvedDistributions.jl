@@ -30,6 +30,35 @@
     end
 end
 
+@testitem "A compiled tape follows a delay that loses its mean" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: logmass, mass, uniform_window_ccdf
+    import ForwardDiff, ReverseDiff
+
+    batch = [0.5, 3.0, 8.0]
+    quantities = (
+        d -> cdf(d, 3.0), d -> logcdf(d, 3.0), d -> ccdf(d, 3.0),
+        d -> logccdf(d, 3.0), d -> logpdf(d, 3.0), d -> sum(cdf(d, batch)),
+        d -> uniform_window_ccdf(d.components..., 3.0),
+        d -> mass(d, 2.0, 3.0), d -> logmass(d, 2.0, 3.0),
+    )
+    laws = (InverseGamma, (shape, scale) -> LogLogistic(scale, shape))
+    # The mean is finite for a shape above one.
+    has_mean, no_mean = [1.2, 1.5], [0.6, 1.5]
+    for law in laws, quantity in quantities
+        f(θ) = quantity(convolved(law(θ[1], θ[2]), Uniform(0.0, 1.0)))
+        for (recorded, replayed) in ((has_mean, no_mean), (no_mean, has_mean))
+            tape = ReverseDiff.compile(ReverseDiff.GradientTape(f, recorded))
+            gradient = ReverseDiff.gradient!(tape, replayed)
+            @test gradient ≈ ForwardDiff.gradient(f, replayed) rtol = 1.0e-6
+            value = ReverseDiff.value(tape.tape.output)
+            @test value ≈ f(replayed) rtol = 1.0e-7
+        end
+    end
+end
+
 # The pieces of the integral move with the jumps, so a tape holds while each
 # jump stays on the side of the point where it was recorded.
 @testitem "A compiled tape follows a jump in a density" tags = [

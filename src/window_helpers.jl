@@ -62,8 +62,7 @@ uniform_window_ccdf(component, window::Uniform, x, _...) =
 function _through_window(f::F, component, window, x) where {F}
     known = component isa Union{_WindowedLaw, _MeanTailLaw}
     method = known ? AnalyticalSolver() : NumericSolver()
-    d = convolved(component, window; method)
-    return f(d, d.components, x, d.method)
+    return _answer(f, convolved(component, window; method), x)
 end
 
 @doc raw"
