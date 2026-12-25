@@ -93,11 +93,8 @@ end
 _starts_at_zero(c) = false
 function _starts_at_zero(c::ContinuousUnivariateDistribution)
     c isa _Combination && return false
-    mark(p) = Dual{_RuleTag}(primal(p), one(primal(p)))
-    marked = _rebuilt_law(law -> map_params(mark, law), c)
-    marked isa typeof(c) && return false
-    low = minimum(marked)
-    return iszero(primal(low)) && !(low isa Dual && !iszero(partials(low))) &&
+    moved = _rebuilt_law(law -> map_params(p -> p + 1, law), c)
+    return moved !== c && iszero(minimum(c)) && iszero(minimum(moved)) &&
         maximum(c) == Inf && isempty(density_breaks(c)) && isempty(_masses(c))
 end
 
