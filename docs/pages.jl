@@ -34,6 +34,8 @@ pages = [
         "Convolving distributions" => "tutorials/convolving-distributions.md",
         "The difference of two delays" => "tutorials/difference-distributions.md",
         "The product of two delays" => "tutorials/product-distributions.md",
+        "The ratio of two delays" => "tutorials/ratio-distributions.md",
+        "Compound distributions" => "tutorials/compound-distributions.md",
     ],
     "How-to guides" => [
         "Installation" => "how-to/installation.md",
@@ -48,6 +50,7 @@ pages = [
             "Enzyme" => "extensions/enzyme.md",
             "Integrals" => "extensions/integrals.md",
             "Optimization + OptimizationOptimJL" => "extensions/optimization.md",
+            "ReverseDiff" => "extensions/reverse-diff.md",
         ],
     ],
     "Benchmarks" => [

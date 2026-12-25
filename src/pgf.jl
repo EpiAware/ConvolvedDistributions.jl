@@ -1,5 +1,5 @@
 # ============================================================================
-# Probability generating function (issue #90)
+# Probability generating function
 # ============================================================================
 #
 # pgf(d, s) = E[s^X] for a discrete univariate distribution, mirroring
@@ -185,8 +185,8 @@ function _pgf_series_sum(d, s::Real, lo::Int, hi::Union{Int, Nothing})
         if hi === nothing && k - lo > _PGF_SERIES_MAX_TERMS
             throw(
                 ErrorException(
-                    "pgf fallback for $(nameof(typeof(d))) did not reach " *
-                        "the mass tolerance within $_PGF_SERIES_MAX_TERMS terms; " *
+                    "pgf fallback for $(nameof(typeof(d))) did not reach the " *
+                        "mass tolerance within $_PGF_SERIES_MAX_TERMS terms; " *
                         "the tail could not be bounded"
                 )
             )
@@ -213,8 +213,9 @@ Checking each component with `applicable` (rather than an explicit
 a nested `Convolved` component is itself checked the same way, so an
 all-discrete combination at any depth works. A continuous component, or
 one with no `pgf` method at all (`Difference`/`Product` do not define
-one; composing a random-length sum is out of scope here, see #91), raises
-a descriptive `ArgumentError` naming the offending component type(s).
+one; a random-length sum composes through [`Compound`](@ref)'s own
+method below instead), raises a descriptive `ArgumentError` naming the
+offending component type(s).
 
 # Examples
 ```jldoctest
@@ -238,5 +239,99 @@ function pgf(d::Convolved, s::Real)
                 "$(nameof.(typeof.(bad)))"
         )
     )
-    return prod(c -> pgf(c, s), d.components)
+    return _over_parts(*, c -> pgf(c, s), d.components)
+end
+
+# ---------------------------------------------------------------------------
+# Structural extension: Compound (random-length sum of independents)
+# ---------------------------------------------------------------------------
+
+@doc "
+
+Probability generating function of a [`Compound`](@ref) whose summand
+is discrete: conditioning on the count and using independence gives
+the composition ``\\mathrm{pgf}_Z(s) = \\mathrm{pgf}_N(\\mathrm{pgf}_X(s))``.
+
+The summand is checked with `applicable` (as the `Convolved` method
+does for its components), so a nested discrete `Compound` or
+`Convolved` summand composes for free. A continuous summand, which has
+no `pgf` method, raises a descriptive `ArgumentError` naming it. The
+count always has one: it is integer-lattice discrete by construction,
+and the truncated-series fallback covers any count family without a
+closed form.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = compound(Poisson(2.0), Bernoulli(0.3))
+ConvolvedDistributions.pgf(d, 0.5) ≈
+    ConvolvedDistributions.pgf(Poisson(0.6), 0.5)
+
+# output
+
+true
+```
+"
+function pgf(d::Compound, s::Real)
+    applicable(pgf, d.summand, s) || throw(
+        ArgumentError(
+            "pgf(::Compound, s) requires a summand with a pgf method " *
+                "(a discrete summand); no method for " *
+                "$(nameof(typeof(d.summand)))"
+        )
+    )
+    return pgf(d.count, pgf(d.summand, s))
+end
+
+# ---------------------------------------------------------------------------
+# Extinction of a branching process
+# ---------------------------------------------------------------------------
+
+@doc raw"""
+    extinction_probability(law; generations)
+
+The probability that a branching process has died out by generation
+`generations`, starting from one unit, where the number of offspring of each
+unit is a draw from the count `law`.
+
+With ``G`` the probability generating function of `law`,
+
+```math
+q_g = G(q_{g - 1}), \qquad q_0 = 0.
+```
+
+As `generations` grows this tends to the probability that the process ever
+dies out, which is 1 where the mean of `law` is below 1.
+
+# Arguments
+- `law`: a distribution of non-negative counts with a [`pgf`](@ref), a
+  `minimum` and an integer `eltype`.
+
+# Keyword arguments
+- `generations`: the number of generations, 0 or more.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+law = NegativeBinomial(0.5, 0.2)
+q = ConvolvedDistributions.extinction_probability(law; generations = 50)
+round(q; digits = 3)
+
+# output
+
+0.64
+```
+"""
+function extinction_probability(law; generations::Integer)
+    _check_count_law(law, "extinction_probability", (), (pgf,))
+    generations >= 0 || throw(
+        ArgumentError("`generations` must be 0 or more, got $generations")
+    )
+    q = zero(float(pgf(law, 0.0)))
+    for _ in 1:generations
+        q = pgf(law, q)
+    end
+    return q
 end

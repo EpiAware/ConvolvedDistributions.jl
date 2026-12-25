@@ -1,4 +1,4 @@
-# ConvolvedDistributions <img src="docs/src/assets/logo.svg" width="150" alt="ConvolvedDistributions logo" align="right">
+# ConvolvedDistributions <picture><source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/logo-dark.svg"><img src="docs/src/assets/logo.svg" width="150" alt="ConvolvedDistributions logo" align="right"></picture>
 
 <!-- badges:start -->
 | **Documentation** | **Build Status** | **Code Quality** | **License & DOI** | **Downloads** |
@@ -10,17 +10,19 @@
 | [![cov ForwardDiff](https://codecov.io/gh/EpiAware/ConvolvedDistributions.jl/graph/badge.svg?flag=ad-forwarddiff)](https://app.codecov.io/gh/EpiAware/ConvolvedDistributions.jl?flags%5B0%5D=ad-forwarddiff) | [![cov ReverseDiff](https://codecov.io/gh/EpiAware/ConvolvedDistributions.jl/graph/badge.svg?flag=ad-reversediff)](https://app.codecov.io/gh/EpiAware/ConvolvedDistributions.jl?flags%5B0%5D=ad-reversediff) | [![cov ReverseDiff compiled](https://codecov.io/gh/EpiAware/ConvolvedDistributions.jl/graph/badge.svg?flag=ad-reversediff-compiled)](https://app.codecov.io/gh/EpiAware/ConvolvedDistributions.jl?flags%5B0%5D=ad-reversediff-compiled) | [![cov Enzyme forward](https://codecov.io/gh/EpiAware/ConvolvedDistributions.jl/graph/badge.svg?flag=ad-enzyme-forward)](https://app.codecov.io/gh/EpiAware/ConvolvedDistributions.jl?flags%5B0%5D=ad-enzyme-forward) | [![cov Enzyme reverse](https://codecov.io/gh/EpiAware/ConvolvedDistributions.jl/graph/badge.svg?flag=ad-enzyme-reverse)](https://app.codecov.io/gh/EpiAware/ConvolvedDistributions.jl?flags%5B0%5D=ad-enzyme-reverse) | [![cov Mooncake reverse](https://codecov.io/gh/EpiAware/ConvolvedDistributions.jl/graph/badge.svg?flag=ad-mooncake-reverse)](https://app.codecov.io/gh/EpiAware/ConvolvedDistributions.jl?flags%5B0%5D=ad-mooncake-reverse) | [![cov Mooncake forward](https://codecov.io/gh/EpiAware/ConvolvedDistributions.jl/graph/badge.svg?flag=ad-mooncake-forward)](https://app.codecov.io/gh/EpiAware/ConvolvedDistributions.jl?flags%5B0%5D=ad-mooncake-forward) |
 <!-- badges:end -->
 
-Raw-distribution convolution and shared numeric quadrature for any `Distributions.jl` distribution.
+Get the distribution of a sum, difference, product or ratio of independent quantities, such as the total of an incubation period and a reporting delay.
 
 ## Why ConvolvedDistributions?
 
-- A convolution is usually only available in closed form for a few matching distribution families; `convolved` builds the distribution of a sum of independent delays from any two or more `Distributions.jl` distributions, not just those pairs.
-- Closed-form convolutions (`Normal` + `Normal`, equal-scale `Gamma`, equal-rate `Exponential`) are used where they exist, with an AD-safe Gauss-Legendre quadrature fallback for every other pair.
-- Beyond sums, `difference` builds the `X - Y` signed gap between independent events, `product` the `X * Y` Mellin convolution for a scaled delay, and `ratio` the `X / Y` quotient for a rate, proportion, or normalised measurement.
+- Add up any two or more delays from Distributions.jl, not only the pairs that have a known formula.
+- Use an exact formula where one exists and numerical integration otherwise, without choosing between them.
+- Take the gap between two events, or a product or ratio of two quantities, in the same way.
+- Add up a random number of values, such as the cases from a random number of clusters.
+- Get the distribution of an outbreak size, or of a count whose mean varies between people.
 
 ## Getting started
 
-See the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/) for a full walkthrough.
+See the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/) for a walkthrough.
 
 The following example convolves two delays, an incubation period and a reporting delay, and evaluates the resulting distribution:
 
@@ -50,11 +52,9 @@ d_trunc = truncated(d; upper = 10.0)
 cdf(d_trunc, 5.0)
 ```
 
-Loading the Optimization extension adds `quantile` support by numerically inverting the CDF:
+The quantile is found by numerically inverting the CDF, with no extra package:
 
 ```julia
-using Optimization, OptimizationOptimJL
-
 quantile(d, 0.5)
 ```
 
@@ -93,25 +93,26 @@ Distributions.jl ships a `convolve` function, but it only covers pairs with a cl
 | **Differences** | Not supported | `difference` builds the `X - Y` dual |
 | **Products** | Not supported | `product` builds the `X * Y` Mellin convolution |
 | **Ratios** | Not supported | `ratio` builds the `X / Y` Mellin-quotient form |
+| **Random sums** | Not supported | `compound` builds the `X_1 + ... + X_N` compound distribution, exactly |
 
 For example, `Distributions.convolve(Gamma(2, 1), LogNormal(0, 1))` throws a `MethodError` and `Distributions.convolve(Gamma(2, 1), Gamma(3, 2))` throws an `ArgumentError` because the scales differ, whereas `convolved` handles both via quadrature.
 When a closed form does exist, `convolved` uses it.
 
 ## Related packages
 
-- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/) re-exports this package directly, so a composed chain collapses to its convolved total via `observed_distribution`.
-- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/) lets modified distributions serve as convolution components.
-- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/) owns timeseries convolutions and renewal recurrences (`Convolution`, `Recurrence`) over discrete delay kernels.
-- [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/dev/) lowers a `convolved` sum to one combined dynamical-systems representation, folding the components' phase-types in series rather than lowering each separately.
-- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/) adds primary and interval censoring and truncation layers for epidemiological observation processes; this package was split out of it.
-- [DistributionsInference.jl](https://github.com/EpiAware/DistributionsInference.jl) is the emerging fit-protocol and PPL-integration layer across the EpiAware distribution packages.
+- [ComposedDistributions.jl](https://composeddistributions.epiaware.org/dev/): when you want to join the delays between events, such as symptom onset, admission and death, into one model.
+- [CensoredDistributions.jl](https://censoreddistributions.epiaware.org/stable/): when event times are only known to the day or to a range.
+- [ModifiedDistributions.jl](https://modifieddistributions.epiaware.org/dev/): when you want to rescale, shift or weight a delay, or change its hazard.
+- [LoweredDistributions.jl](https://lowereddistributions.epiaware.org/stable/): when you want to turn a delay into compartments for an ODE model.
+- [ComposableRecurrences.jl](https://composablerecurrences.epiaware.org/dev/): when you want to turn infections over time into expected admissions or deaths over time.
+- [DistributionsInference.jl](https://distributionsinference.epiaware.org/stable/): when you want to estimate the parameters of a model from data.
 
 ## Where to learn more
 
-- Want to get started running code? Check out the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/).
-- Want to understand the API? Check out our [API reference](https://convolveddistributions.epiaware.org/stable/lib/public).
-- Want to contribute to `ConvolvedDistributions`? Check the [open issues](https://github.com/EpiAware/ConvolvedDistributions.jl/issues) and the Contributing section below.
-- Want to see our code? Check out our [GitHub Repository](https://github.com/EpiAware/ConvolvedDistributions.jl).
+- To start running code, see the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/).
+- To understand the API, see the [API reference](https://convolveddistributions.epiaware.org/stable/lib/public).
+- To contribute to `ConvolvedDistributions`, check the [open issues](https://github.com/EpiAware/ConvolvedDistributions.jl/issues) and the Contributing section below.
+- The code is in the [GitHub repository](https://github.com/EpiAware/ConvolvedDistributions.jl).
 
 ## Getting help
 
@@ -120,27 +121,24 @@ our home for epidemiological modelling questions.
 Please use [GitHub issues](https://github.com/EpiAware/ConvolvedDistributions.jl/issues)
 for bug reports and feature requests only.
 
+<!-- standard-sections:start -->
+<!-- MANAGED by EpiAwarePackageTools.scaffold — do not edit between the
+     markers. These standard sections are re-rendered on every update;
+     edit the package-owned sections outside them, or CITATION.cff. -->
+
 ## Contributing
 
-We welcome contributions and new contributors! This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
+We welcome contributions and new contributors!
+Please open an issue or pull request on [GitHub](https://github.com/EpiAware/ConvolvedDistributions.jl).
+This package follows [ColPrac](https://github.com/SciML/ColPrac) and is formatted with [Runic](https://github.com/fredrikekre/Runic.jl).
 
-## Supporting and citing
+## How to cite
 
-If you would like to support ConvolvedDistributions, please star the repository — such metrics help secure future funding.
-
-If you use ConvolvedDistributions in your work, please cite it:
-
-```bibtex
-@software{ConvolvedDistributions_jl,
-  author       = {Sam Abbott and EpiAware contributors},
-  title        = {ConvolvedDistributions.jl},
-  year         = {2026},
-  url          = {https://github.com/EpiAware/ConvolvedDistributions.jl}
-}
-```
-
-A citable DOI will be added with the first tagged release.
+If you use ConvolvedDistributions in your work, please cite it.
+Citation metadata lives in `CITATION.cff` in the repository root, which GitHub renders as a "Cite this repository" button on the [repository page](https://github.com/EpiAware/ConvolvedDistributions.jl).
 
 ## Code of conduct
 
-Please note that the ConvolvedDistributions project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md). By contributing, you agree to abide by its terms.
+Please note that the ConvolvedDistributions project is released with a [Contributor Code of Conduct](https://github.com/EpiAware/.github/blob/main/CODE_OF_CONDUCT.md).
+By contributing, you agree to abide by its terms.
+<!-- standard-sections:end -->

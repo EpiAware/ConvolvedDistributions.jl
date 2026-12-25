@@ -59,6 +59,15 @@ Ratio/
                         logpdf/cdf broadcast, rand -- no mean row:
                         the numeric pair has no closed-form moment)
 
+Compound/
+  analytic/            (construction, logpdf/cdf scalar,
+                        logpdf/cdf broadcast, rand, mean:
+                        the Bernoulli-thinning closed form)
+  lattice/             (same operations, on the exact Panjer
+                        recursion over integer points)
+  mixture/             (same operations, on the exact mixture of
+                        n-fold Gamma closed forms)
+
 Quantile/
   Convolved analytic/  (median, grid)
   Convolved numeric/   (median)
@@ -72,7 +81,7 @@ AD gradients/
 The `Baseline` group is the floor: the bare components every convolution combines, evaluated over the same points.
 The `analytic` variants (Normal+Normal, Normal-Normal) collapse to closed forms and should sit near that floor; the `numeric` variants (Gamma+LogNormal, Gamma-LogNormal) run the Gauss-Legendre quadrature.
 Within `Convolved/numeric`, the `batched` rows hit the vector methods that share quadrature nodes across all evaluation points — the gap to `logpdf broadcast` (the scalar path mapped over the same points) is the headline number.
-`Quantile` exercises the Optimization-extension inverse CDF (Nelder-Mead over `cdf`), the slowest path in the package.
+`Quantile` inverts the `cdf`, one quadrature per step, and is the slowest path in the package.
 
 The `AD gradients` group (`benchmark/src/ad_gradients.jl`) times `DifferentiationInterface.gradient` for every (scenario, backend) pair from the `test/ADFixtures` path package, which also drives the AD test suite (`test/ad/runtests.jl`), keeping the two surfaces in lock-step.
 Backends cover ForwardDiff, ReverseDiff (tape), Mooncake (reverse and forward) and Enzyme (reverse and forward).

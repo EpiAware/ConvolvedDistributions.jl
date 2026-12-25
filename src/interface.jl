@@ -5,19 +5,20 @@
 # Mirrors the CensoredDistributions.jl family model: related concrete types
 # share one supertype, and the documented interface contract plus any shared
 # behaviour hang off the abstract. This package has a single family — the
-# algebraic combinations `Convolved`, `Difference`, `Product`, and `Ratio` —
-# so one abstract type carries the contract that a future member (e.g. a
-# min/max order statistic) implements and `TestUtils.test_convolved_interface`
-# verifies.
+# algebraic combinations `Convolved`, `Difference`, `Product`, `Ratio`, and
+# `Compound` — so one abstract type carries the contract that a future
+# member (e.g. a min/max order statistic) implements and
+# `TestUtils.test_convolved_interface` verifies.
 
 @doc "
 
 Supertype of the distributions of `X op Y` for independent components —
 the generalised convolutions. [`Convolved`](@ref) is the classical sum,
 [`Difference`](@ref) the reflected form (`Z = X - Y`), [`Product`](@ref)
-the Mellin form (`Z = X * Y`), and [`Ratio`](@ref) the Mellin-quotient
-form (`Z = X / Y`); further operations (order statistics) fit the same
-family.
+the Mellin form (`Z = X * Y`), [`Ratio`](@ref) the Mellin-quotient form
+(`Z = X / Y`), and [`Compound`](@ref) the random-length sum
+(`Z = X_1 + ... + X_N`); further operations (order statistics) fit the
+same family.
 
 Parametric on variate form and value support (`Distribution{F, S}`), so
 the univariate members stay `UnivariateDistribution`s and existing
@@ -42,7 +43,7 @@ membership with `ConvolvedDistributions.TestUtils.test_abstract_membership`.
 
 # See also
 - [`Convolved`](@ref), [`Difference`](@ref), [`Product`](@ref),
-  [`Ratio`](@ref): the concrete members.
+  [`Ratio`](@ref), [`Compound`](@ref): the concrete members.
 - `ConvolvedDistributions.TestUtils`: the interface verifiers for a new
   subtype.
 "
@@ -52,7 +53,7 @@ abstract type AbstractConvolvedDistribution{
 } <: Distributions.Distribution{F, S} end
 
 # ---------------------------------------------------------------------------
-# Derived value support (#85)
+# Derived value support
 # ---------------------------------------------------------------------------
 #
 # A member's `S` type parameter is DERIVED from its components rather than
@@ -61,12 +62,12 @@ abstract type AbstractConvolvedDistribution{
 # discrete component on a non-integer grid (e.g. a `DiscreteNonParametric`
 # on halves) reports `Continuous`: the exact discrete routes below scan the
 # integer lattice, and typing a combination `Discrete` with no route that
-# can actually evaluate it is exactly what #85 was about (a discrete⊛discrete
-# combination mistyped `Continuous` and silently zeroed under quadrature —
-# the inverse failure mode). See #117 for extending the exact route to a
-# non-integer grid. Dispatch (not a runtime `if`) computes this so
-# it folds to a compile-time constant inside each inner constructor; see
-# Risk 1 in the PR description for why that matters (`@code_warntype`/JET).
+# can actually evaluate it is the failure mode to avoid (a discrete⊛discrete
+# combination mistyped `Continuous` would be silently zeroed under
+# quadrature; the inverse mistyping is no better). Extending the exact route
+# to a non-integer grid would lift the restriction. Dispatch (not a runtime
+# `if`) computes this so it folds to a compile-time constant inside each
+# inner constructor, which keeps `@code_warntype` and JET clean.
 
 function _component_support(::Type{D}) where {D <: UnivariateDistribution}
     return _component_support(
@@ -91,10 +92,16 @@ _duck_component_support(::Type) = Continuous
 # combination continuous.
 _combine_support(::Type{Discrete}, ::Type{Discrete}) = Discrete
 function _combine_support(
-        ::Type{<:Distributions.ValueSupport}, ::Type{<:Distributions.ValueSupport}
+        ::Type{<:Distributions.ValueSupport},
+        ::Type{<:Distributions.ValueSupport},
     )
     return Continuous
 end
+
+# `f` of every part, combined by `op`. It is written out as one call, as the
+# compiler may not finish inferring `sum(f, parts)` over a tuple of laws inside
+# a differentiated function.
+_over_parts(op::O, f::F, parts::Tuple) where {O, F} = op(map(f, parts)...)
 
 _components_support(c::Tuple{Any}) = _component_support(typeof(c[1]))
 function _components_support(c::Tuple)
@@ -105,24 +112,15 @@ function _components_support(c::Tuple)
 end
 
 # ---------------------------------------------------------------------------
-# Mixed discrete/continuous fold trait (#115)
+# Mixed discrete/continuous fold trait
 # ---------------------------------------------------------------------------
 #
-# A two-component combination with exactly one integer-lattice discrete
-# component is typed `Continuous` by `_combine_support` above (`Discrete`
-# only fires when EVERY component is), so the ordinary
-# `_DiscreteConvolved`-style S-parameter alias cannot select it for the
-# exact mixed fold. `_mixed_slot` is a Holy-trait companion to
-# `_combine_support`: it takes the SAME per-component `_component_support`
-# results and, by dispatch (never a runtime `if`/lookup table), reports
-# which slot (if any) holds the discrete factor -- `Val(1)`, `Val(2)`, or
-# `nothing` when neither side is integer-lattice discrete. The
-# both-discrete case also resolves to `nothing`: that pair is typed
-# `Discrete` and is already routed to the all-discrete exact fold before
-# this trait is ever consulted, so this guard just keeps the trait total
-# rather than encoding a reachable third route. Every call site passes
-# concrete component types, so this resolves to a compile-time constant
-# per specialisation -- no runtime branch survives.
+# A combination of exactly one integer-lattice discrete component and one other
+# is typed `Continuous` by `_combine_support` above, so its type parameter
+# cannot select the exact fold (`mixed_fold.jl`). `_mixed_slot` reports which
+# component is the discrete one, as `Val(1)`, `Val(2)` or `nothing`. It reads
+# only types, so it is a compile-time constant. The pdf and cdf routes and
+# `is_exact` all ask it, so what is reported is what runs.
 _mixed_slot(::Type{Discrete}, ::Type{Discrete}) = nothing
 _mixed_slot(::Type{Discrete}, ::Type{<:Distributions.ValueSupport}) = Val(1)
 _mixed_slot(::Type{<:Distributions.ValueSupport}, ::Type{Discrete}) = Val(2)
@@ -133,36 +131,36 @@ function _mixed_slot(
     return nothing
 end
 
-# The discrete-slot component picked out by `_mixed_slot(...)`, or
-# `nothing` when neither `x` nor `y` is the mixed fold's discrete factor.
-_mixed_discrete_component(::Val{1}, x, y) = x
-_mixed_discrete_component(::Val{2}, x, y) = y
-_mixed_discrete_component(::Nothing, x, y) = nothing
+# The fold evaluates only `UnivariateDistribution`s. Quadrature takes a
+# duck-typed component, and any other number of components.
+_mixed_slot(::Tuple) = nothing
+function _mixed_slot(
+        (x, y)::Tuple{UnivariateDistribution, UnivariateDistribution}
+    )
+    return _mixed_slot(
+        _component_support(typeof(x)), _component_support(typeof(y))
+    )
+end
+_mixed_slot(::AbstractConvolvedDistribution) = nothing
 
-# Whether `d` is a two-component combination with exactly one
-# integer-lattice discrete side -- the mixed discrete/continuous fold's
-# applicability condition (#115). `d`'s own value-support type parameter
-# is `Continuous` for this case (see `_mixed_slot` above), so
-# `_exact_discrete_route` cannot detect it from that alone; each
-# concrete family member below overrides this with its OWN component
-# types via the SAME `_mixed_slot` trait the fold's route functions
-# dispatch on, so `is_exact`'s report can never drift from what a
-# fold-eligible pdf/cdf call actually executes. Defaults to `false` for
-# anything that does not implement the mixed fold (a future family
-# member, or a `Convolved` with three or more components -- see its own
-# docstring).
-_has_mixed_fold(::AbstractConvolvedDistribution) = false
+# The pair as `(discrete component, other component)`.
+_split_mixed(::Val{1}, (x, y)) = (x, y)
+_split_mixed(::Val{2}, (x, y)) = (y, x)
 
 # Whether the exact discrete route (the additive lattice fold in
-# `src/lattice.jl`, the `Product` divisor fold, or the mixed
-# discrete/continuous fold, #115) is available for `d`. `Discrete`-typed
-# `d` (every component integer-lattice discrete, by `_component_support`
-# above) always has one; `Continuous`-typed `d` has one exactly when
-# `_has_mixed_fold(d)` says so (a two-component pair with exactly one
-# integer-lattice discrete side). This is the SAME predicate `is_exact`
-# reads below and the route functions (`_convolved_pdf_route` and its
-# `Difference`/`Product` counterparts) dispatch on, so a reported
-# exactness can never drift from the route actually executed.
+# `src/lattice.jl`, the `Product` divisor fold, the `Compound` lattice
+# recursion, or the mixed discrete/continuous fold) is available
+# for `d`. `Discrete`-typed `d` (every component integer-lattice
+# discrete, by `_component_support` above) always has one;
+# `Continuous`-typed `d` has one exactly when `_mixed_slot(d)` finds one
+# (a two-component pair with exactly one integer-lattice discrete
+# side), or when the member declares its continuous route exact itself
+# (`Compound`, whose continuous route is a finite mixture of closed
+# forms rather than quadrature; see Compound.jl). This is the SAME
+# predicate `is_exact` reads below and the route functions
+# (`_convolved_pdf_route` and its `Difference`/`Product`/`Compound`
+# counterparts) dispatch on, so a reported exactness can never drift
+# from the route actually executed.
 _exact_discrete_route(::AbstractConvolvedDistribution) = false
 function _exact_discrete_route(
         ::AbstractConvolvedDistribution{<:Distributions.VariateForm, Discrete}
@@ -174,7 +172,7 @@ function _exact_discrete_route(
             <:Distributions.VariateForm, Continuous,
         }
     )
-    return _has_mixed_fold(d)
+    return _mixed_slot(d) !== nothing
 end
 
 # Off-lattice points carry no mass on a discrete combination; the concrete
@@ -189,7 +187,7 @@ function _on_lattice(
 end
 
 # ---------------------------------------------------------------------------
-# Queryable evaluation path (#92): no silent numeric fallback
+# Queryable evaluation path: no silent numeric fallback
 # ---------------------------------------------------------------------------
 #
 # `evaluation_path`/`has_closed_form` answer per quantity without
@@ -199,9 +197,9 @@ end
 # is not evaluating the quantity, and every quantity is analytic
 # together (a genuine `Distributions.jl` object answers all of them), so
 # one check covers `pdf`/`cdf`/... alike. `Convolved` overrides this
-# with a construction-time-resolved answer instead (solver_dispatch.jl,
-# review B on #137): its pair-specific closed forms (e.g. the
-# Gamma+Uniform uniform-window forms) are NOT `_maybe_analytic`-visible
+# with a per-type answer instead (solver_dispatch.jl): its pair-specific closed
+# forms (e.g. the Gamma+Uniform uniform-window forms) are NOT
+# `_maybe_analytic`-visible
 # (they compute a quantity directly, with no analytic distribution
 # object behind them), so it needs a per-quantity answer this generic
 # default cannot give. Recursion through nesting falls out for free
@@ -230,16 +228,16 @@ quadrature for a continuous combination, and the exact discrete fold
 (`src/lattice.jl`, or the `Product` divisor fold) for an all-discrete
 integer-lattice combination. `evaluation_path` does not distinguish
 them — widening its two-valued contract would break downstream code
-that branches on it (#92) — so use [`is_exact`](@ref) when the
+that branches on it — so use [`is_exact`](@ref) when the
 distinction matters (whether evaluating `d` carries any quadrature
 error at all).
 
 Recurses through nesting: a combination with any non-analytic component
 (including a nested
-[`Convolved`](@ref)/[`Difference`](@ref)/[`Product`](@ref)/[`Ratio`](@ref)
-using [`NumericSolver`](@ref), or one with no matching closed form)
-reports `:numeric`, since evaluating it falls back to quadrature
-somewhere in the recursion.
+[`Convolved`](@ref)/[`Difference`](@ref)/[`Product`](@ref)/[`Ratio`](@ref)/
+[`Compound`](@ref) using [`NumericSolver`](@ref), or one with no
+matching closed form) reports `:numeric`, since evaluating it falls back
+to quadrature (or an exact recursion) somewhere in the recursion.
 
 # Arguments
 - `d`: The combination to report the route for.
@@ -398,24 +396,105 @@ end
 # error, one method per concrete type (each knows its own fields):
 # `_family_names(d::Convolved)` in Convolved.jl, `_family_names(d::Difference)`
 # in Difference.jl, `_family_names(d::Product)` in Product.jl,
-# `_family_names(d::Ratio)` in Ratio.jl.
+# `_family_names(d::Ratio)` in Ratio.jl, `_family_names(d::Compound)` in
+# Compound.jl.
 
 # Shared strict-construction check: called by each type's outer
 # constructor function (`convolved`/`difference`/`product`/`ratio`)
 # after building `d`. Errors, naming the component families, rather than
 # silently returning an object that would fall back to quadrature —
-# `strict = true` promises an exact route (#92), and gates on
+# `strict = true` promises an exact route, and gates on
 # `is_exact`, NOT `evaluation_path`, so the exact discrete fold (which
 # reports `:numeric`) is accepted rather than wrongly rejected.
+# ---------------------------------------------------------------------------
+# Duck-typed component guard
+# ---------------------------------------------------------------------------
+#
+# Every family constructor (`convolved`/`difference`/`product`/`ratio`)
+# accepts duck-typed components -- types implementing the Distributions.jl
+# univariate interface without subtyping `UnivariateDistribution` -- and
+# deliberately checks none of the interface up front: which methods a
+# component needs depends on where it sits and which quantity is asked
+# for, and a missing method fails on the call itself, naming what to
+# define (verify a leaf up front with `TestUtils.test_component_interface`).
+#
+# `Number` is the one exception, and every constructor rejects it. Base
+# and Statistics define `minimum`, `maximum` and `mean` on numbers, so a
+# scalar passed by mistake satisfies enough of the interface to fold
+# silently: it does not throw, it returns `pdf` 0, `cdf` 0 and a moment
+# shifted by its own value. A wrong number is worse than either error,
+# and no real component is a `Number`. Shared by every member that accepts a
+# duck-typed component (`Convolved`, `Compound`); the members typed on
+# `UnivariateDistribution` never see a `Number`.
+function _check_component(c, who)
+    c isa Number &&
+        throw(
+        ArgumentError(
+            "A component cannot be a Number: it is not a distribution, " *
+                "but satisfies enough of the univariate interface to " *
+                "fold silently and return a wrong answer"
+        )
+    )
+    c isa UnivariateDistribution || _check_density_method(c, who)
+    _check_reversed(c, who)
+    has_weight(c) && throw(
+        ArgumentError(
+            "$who would drop the weight of its $(nameof(typeof(c))) part, as " *
+                "a weight applies to an observation; put the weight outside, " *
+                "on the result of $who"
+        )
+    )
+    return nothing
+end
+
+# The CDF of a law scaled by a negative number is the survival of the law
+# inside, which counts an event that never occurs.
+_check_reversed(c, who) = nothing
+function _check_reversed(c::Distributions.AffineDistribution, who)
+    primal(c.σ) < 0 && primal(occurrence_probability(c)) < 1 && throw(
+        ArgumentError(
+            "$who cannot use a delay that may never occur scaled by a " *
+                "negative number, as its `cdf` counts the delays that do not " *
+                "occur; subtract the delay with `difference` instead"
+        )
+    )
+    return nothing
+end
+
+# Construction checks no full method list for a duck-typed component (see the
+# developer docs), but a value with no density at all is not a law: a `String`,
+# a `Tuple` or a bare struct would fold silently and fail later with an
+# unrelated error. It is refused here, naming the missing method.
+function _check_density_method(c, who)
+    applicable(pdf, c, 0.5) || applicable(logpdf, c, 0.5) ||
+        throw(
+        ArgumentError(
+            "$who needs a component with the method `pdf` or `logpdf`, " *
+                "but a value of type $(typeof(c)) has neither"
+        )
+    )
+    return nothing
+end
+
+# Reject a `Number` or a non-law among a tuple of components (the
+# whole-argument `Convolved` constructor); the two-component constructors check
+# `x` and `y` individually.
+function _check_components(components::Tuple)
+    length(components) >= 1 ||
+        throw(ArgumentError("Convolved needs at least one component"))
+    foreach(c -> _check_component(c, "convolved"), components)
+    return nothing
+end
+
 function _check_strict(d::AbstractConvolvedDistribution, strict::Bool)
-    strict || return d
-    is_exact(d) && return d
+    strict || return nothing
+    is_exact(d) && return nothing
     throw(
         ArgumentError(
             "$(nameof(typeof(d)))(...; strict = true) requires an exact " *
-                "route (a closed form or the exact discrete fold), but no exact " *
-                "route exists for components $(_family_names(d)); pass strict " *
-                "= false to allow quadrature"
+                "route (a closed form or the exact discrete fold), but no " *
+                "exact route exists for components $(_family_names(d)); pass " *
+                "strict = false to allow quadrature"
         )
     )
 end
@@ -439,16 +518,24 @@ end
 # `strict` check, via `_check_route`.
 
 # Shared construction check behind the public verbs: the atoms guard
-# above, then the `strict = true` promise.
+# above, then the `strict = true` promise. It only throws or returns `nothing`,
+# and the verb returns the law itself, so the Enzyme extension can mark this
+# call inactive without making the returned law a constant.
 function _check_route(d::AbstractConvolvedDistribution, strict::Bool)
     _check_atoms_visible(d)
-    return _check_strict(d, strict)
+    _check_strict(d, strict)
+    return nothing
 end
 
-# A genuine discrete leaf: the only components whose point masses are
-# known here. A duck-typed leaf declares no value support and is taken at
+# A discrete leaf: a genuine `DiscreteUnivariateDistribution`, or a duck-typed
+# component that declares integer values through `Base.eltype`. A duck-typed
+# component with any other `eltype` declares no value support and is taken at
 # its word, as everywhere else in the package.
-_is_discrete_leaf(c) = c isa DiscreteUnivariateDistribution
+function _is_discrete_leaf(c)
+    c isa DiscreteUnivariateDistribution && return true
+    c isa UnivariateDistribution && return false
+    return _component_support(typeof(c)) === Discrete
+end
 
 # Marked non-differentiable in the ChainRulesCore, Enzyme and Mooncake
 # extensions: it only ever throws or returns, and the residual scan it
@@ -456,17 +543,38 @@ _is_discrete_leaf(c) = c isa DiscreteUnivariateDistribution
 # which a reverse pass would otherwise have to reconcile.
 function _check_atoms_visible(d::AbstractConvolvedDistribution)
     residual = _residual_components(d)
+    length(residual) > 1 && foreach(_check_spread, residual)
+    _check_masses(d, residual)
     _quadrature_over_atoms(d, residual) || return nothing
     atoms = Tuple(nameof(typeof(c)) for c in residual if _is_discrete_leaf(c))
     throw(
         ArgumentError(
             "$(nameof(typeof(d))) of components $(_family_names(d)) would " *
-                "evaluate by quadrature, which cannot see the point masses of " *
-                "the discrete component(s) $atoms and would return a density " *
-                "of zero everywhere; use integer-lattice discrete components " *
-                "(`Base.eltype <: Integer`) for the exact lattice fold, or " *
-                "finite-support `DiscreteNonParametric` components for the " *
-                "exact closed form"
+                "evaluate by quadrature, which cannot see the point masses " *
+                "of the discrete component(s) $atoms and would return a " *
+                "density of zero everywhere; use integer-lattice discrete " *
+                "components (`Base.eltype <: Integer`) for the exact lattice " *
+                "fold, or finite-support `DiscreteNonParametric` components " *
+                "for the exact closed form"
+        )
+    )
+end
+
+# A `Normal` or `LogNormal` with no spread is one value and has no density.
+# `fixed` says what to use for the value `x`.
+_one_atom(x) = "DiscreteNonParametric([$x], [1.0])"
+_check_spread(c, fixed = _one_atom) = nothing
+_check_spread(c::Distributions.Truncated, fixed::F = _one_atom) where {F} =
+    _check_spread(c.untruncated, fixed)
+function _check_spread(
+        c::Union{Normal, LogNormal}, fixed::F = _one_atom
+    ) where {F}
+    iszero(primal(c.σ)) || return nothing
+    throw(
+        ArgumentError(
+            "a $(nameof(typeof(c))) with σ = 0 has no density to integrate " *
+                "over; for a fixed value use " *
+                "`$(fixed(c isa Normal ? "μ" : "exp(μ)"))`"
         )
     )
 end
@@ -485,24 +593,23 @@ end
 # discrete leaf, and no exact fold (lattice or mixed) takes the residual
 # instead. `_exact_fold_route` is per member: `Convolved`, `Difference`
 # and `Product` have the folds, `Ratio` has none.
-function _quadrature_over_atoms(d::AbstractConvolvedDistribution, residual::Tuple)
+function _quadrature_over_atoms(
+        d::AbstractConvolvedDistribution, residual::Tuple
+    )
     length(residual) <= 1 && return false
     any(_is_discrete_leaf, residual) || return false
     return !_exact_fold_route(d, residual)
 end
 
-# The integer-lattice fold takes an all-lattice residual of any arity;
-# the mixed fold takes a two-component residual with exactly one
-# integer-lattice side, both sides genuine `UnivariateDistribution`s
-# (the `_Mixedable*` aliases' own bound).
-function _exact_fold_route(::AbstractConvolvedDistribution, residual::Tuple)
-    all(c -> _component_support(typeof(c)) === Discrete, residual) && return true
-    length(residual) == 2 || return false
-    all(c -> c isa UnivariateDistribution, residual) || return false
-    return _mixed_slot(
-        _component_support(typeof(residual[1])),
-        _component_support(typeof(residual[2]))
-    ) !== nothing
+# The integer-lattice fold takes an all-lattice residual of any arity. The
+# mixed fold takes one count and one other component, both genuine
+# `UnivariateDistribution`s (see `_mixed_slot`), and a sum is regrouped into
+# such a pair.
+_residual_pair(d, residual::Tuple) = residual
+function _exact_fold_route(d::AbstractConvolvedDistribution, residual::Tuple)
+    all(c -> _component_support(typeof(c)) === Discrete, residual) &&
+        return true
+    return _mixed_slot(_residual_pair(d, residual)) !== nothing
 end
 
 # ---------------------------------------------------------------------------

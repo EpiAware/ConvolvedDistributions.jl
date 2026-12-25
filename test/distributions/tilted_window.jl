@@ -1,0 +1,287 @@
+@testsnippet TiltedReference begin
+    using Distributions
+    using Integrals: IntegralProblem, QuadGKJL, solve
+
+    # 256-bit quadrature reference for the CDF, survival and density of
+    # `delay + Z`, with `Z` tilted by `r` on `[pmin, pmax]`.
+    function _big_delay(d::Weibull)
+        return Weibull(big(shape(d)), big(scale(d)))
+    end
+    _big_delay(d::LogNormal) = LogNormal(big(d.μ), big(d.σ))
+    _big_delay(d::Normal) = Normal(big(d.μ), big(d.σ))
+    _big_delay(d::LogLogistic) = LogLogistic(big.(params(d))...)
+
+    function _big_integral(f, lo, hi)
+        lo < hi || return zero(lo)
+        prob = IntegralProblem((u, _) -> f(u), (lo, hi))
+        return solve(prob, QuadGKJL(); reltol = 1.0e-25, abstol = 0).u
+    end
+
+    function tilted_reference(delay, pmin, pmax, r, x)
+        return setprecision(BigFloat, 256) do
+            pmin, pmax, r, x = big.((pmin, pmax, r, x))
+            db = _big_delay(delay)
+            dens(u) = iszero(r) ? inv(pmax - pmin) :
+                r * exp(r * (u - pmin)) / expm1(r * (pmax - pmin))
+            hi = min(pmax, x)
+            c = _big_integral(u -> cdf(db, x - u) * dens(u), pmin, hi)
+            s = _big_integral(u -> ccdf(db, x - u) * dens(u), pmin, hi) +
+                _big_integral(dens, max(x, pmin), pmax)
+            p = _big_integral(u -> pdf(db, x - u) * dens(u), pmin, hi)
+            Float64.((c, s, p))
+        end
+    end
+end
+
+@testitem "tilted_window_* match 256-bit quadrature" setup = [
+    TiltedReference,
+] begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_ccdf,
+        tilted_window_logcdf, tilted_window_pdf
+
+    pmin, pmax = 0.5, 2.5
+    delays = (
+        Weibull(1.5, 5.0), Weibull(0.7, 2.0),
+        LogNormal(1.0, 0.5), LogNormal(1.5, 1.2),
+        LogLogistic(4.0, 3.0), LogLogistic(2.0, 1.5),
+    )
+    xs = (pmin + 1.0e-6, 0.8, 3.0, 6.5, 15.0, 40.0, 120.0)
+    for delay in delays, r in (-1.0, -0.3, -0.02, 0.02, 0.3, 1.0), x in xs
+        c_ref, s_ref, p_ref = tilted_reference(delay, pmin, pmax, r, x)
+        c = tilted_window_cdf(delay, pmin, pmax, r, x)
+        s = tilted_window_ccdf(delay, pmin, pmax, r, x)
+        p = tilted_window_pdf(delay, pmin, pmax, r, x)
+        @test c ≈ c_ref rtol = 1.0e-8
+        @test s ≈ s_ref rtol = 1.0e-8
+        @test p ≈ p_ref rtol = 1.0e-8
+        # Absolute near log(1) = 0, relative in the lower tail.
+        @test tilted_window_logcdf(delay, pmin, pmax, r, x) ≈ log(c_ref) rtol =
+            1.0e-8 atol = 1.0e-12
+    end
+end
+
+@testitem "tilted_window_* in the far tails" setup = [
+    TiltedReference,
+] begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_ccdf,
+        tilted_window_pdf
+
+    pmin, pmax = 0.0, 2.0
+    cases = (
+        # Far lower tail: the CDF is tiny.
+        (Weibull(1.5, 5.0), 0.3, 1.0e-6),
+        (Weibull(0.7, 2.0), -0.3, 1.0e-8),
+        (LogNormal(1.0, 0.5), 0.3, 0.15),
+        (LogNormal(1.5, 1.2), -1.0, 1.0e-3),
+        (LogLogistic(4.0, 3.0), 0.3, 1.0e-4),
+        (LogLogistic(2.0, 1.5), -1.0, 1.0e-6),
+        # Far upper tail: the survival is tiny.
+        (Weibull(1.5, 5.0), -0.3, 60.0),
+        (Weibull(1.5, 5.0), 0.3, 60.0),
+        (LogNormal(1.0, 0.5), -0.3, 60.0),
+        (LogNormal(1.0, 0.5), 0.3, 60.0),
+        (LogLogistic(4.0, 3.0), -0.1, 500.0),
+        (LogLogistic(4.0, 3.0), -0.3, 500.0),
+        (LogLogistic(4.0, 3.0), 0.3, 1.0e4),
+    )
+    for (delay, r, x) in cases
+        c_ref, s_ref, p_ref = tilted_reference(delay, pmin, pmax, r, x)
+        @test c_ref < 1.0e-6 || s_ref < 1.0e-6
+        @test tilted_window_cdf(delay, pmin, pmax, r, x) ≈ c_ref rtol = 1.0e-8
+        @test tilted_window_ccdf(delay, pmin, pmax, r, x) ≈ s_ref rtol =
+            1.0e-8
+        @test tilted_window_pdf(delay, pmin, pmax, r, x) ≈ p_ref rtol = 1.0e-8
+    end
+end
+
+@testitem "tilted_window_* near a tilt of zero" setup = [
+    TiltedReference,
+] begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_ccdf,
+        AnalyticalSolver, NumericSolver
+
+    # Near r = 0 and under NumericSolver the quadrature is used.
+    pmin, pmax = 0.5, 2.5
+    for delay in (Weibull(1.5, 5.0), LogNormal(1.0, 0.5), LogLogistic(4.0, 3.0))
+        for x in (0.9, 2.0, 6.5, 30.0)
+            for (r, method) in (
+                    (1.0e-6, AnalyticalSolver()), (0.3, NumericSolver()),
+                )
+                c_ref, s_ref, _ = tilted_reference(delay, pmin, pmax, r, x)
+                @test tilted_window_cdf(delay, pmin, pmax, r, x; method) ≈
+                    c_ref rtol = 1.0e-6
+                @test tilted_window_ccdf(delay, pmin, pmax, r, x; method) ≈
+                    s_ref rtol = 1.0e-6
+            end
+        end
+    end
+end
+
+@testitem "tilted_window_* differentiate" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_ccdf,
+        tilted_window_pdf
+    using Distributions
+    using ForwardDiff
+
+    families = (
+        (θ -> Weibull(θ[1], θ[2]), [1.5, 5.0]),
+        (θ -> Weibull(θ[1], θ[2]), [0.7, 2.0]),
+        (θ -> LogNormal(θ[1], θ[2]), [1.0, 0.5]),
+        (θ -> LogLogistic(θ[1], θ[2]), [4.0, 3.0]),
+    )
+    h = 1.0e-6
+    for (make, θ0) in families, r in (-0.4, 0.25), x in (0.5, 3.0, 9.0)
+        for f in (tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf)
+            g = v -> f(make(v), 0.0, 2.0, v[3], v[4])
+            v0 = [θ0; r; x]
+            ad = ForwardDiff.gradient(g, v0)
+            fd = map(1:4) do i
+                e = h .* (1:4 .== i)
+                (g(v0 .+ e) - g(v0 .- e)) / (2h)
+            end
+            @test ad ≈ fd rtol = 1.0e-5 atol = 1.0e-9
+        end
+    end
+end
+
+@testitem "tilted_window_* are type stable" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_ccdf,
+        tilted_window_pdf
+    using Distributions
+    using ForwardDiff
+
+    for delay in (Weibull(1.5, 5.0), LogNormal(1.0, 0.5), LogLogistic(4.0, 3.0))
+        for f in (tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf)
+            @test (@inferred f(delay, 0.0, 2.0, 0.25, 3.0)) isa Float64
+            r = ForwardDiff.Dual(0.25, 1.0)
+            @test (@inferred f(delay, 0.0, 2.0, r, 3.0)) isa ForwardDiff.Dual
+        end
+    end
+    @test tilted_window_cdf(
+        Weibull(1.5f0, 5.0f0), 0.0f0, 2.0f0, 0.2f0, 3.0f0
+    ) isa Float32
+    @test tilted_window_ccdf(
+        LogNormal(1.0f0, 0.5f0), 0.0f0, 2.0f0, 0.2f0, 3.0f0
+    ) isa Float32
+    @test tilted_window_pdf(
+        LogLogistic(2.0f0, 3.0f0), 0.0f0, 2.0f0, 0.2f0, 3.0f0
+    ) isa Float32
+end
+
+@testitem "tilted_window_* closed forms agree with quadrature" begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_ccdf,
+        tilted_window_pdf
+    using Distributions
+
+    delays = (
+        Normal(10.0, 10.0), Normal(2.0, 0.3), Exponential(2.0),
+        Uniform(0.5, 2.5), Gamma(2.0, 1.5), Gamma(0.5, 2.0), Erlang(3, 1.2),
+        Chisq(4.0), LogNormal(1.5, 0.02), LogNormal(1.0, 0.5),
+    )
+    sizes = (1.0e-9, 1.0e-6, 1.0e-3, 0.03, 0.3, 1.0, 5.0, 50.0)
+    for delay in delays, w in (1.0, 7.0), size in sizes, r in (-size, size)
+        for x in (0.4, 2.0, 7.446, 15.0)
+            for f in (tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf)
+                numeric = f(delay, 0.0, w, r, x; method = NumericSolver())
+                @test f(delay, 0.0, w, r, x) ≈ numeric rtol = 1.0e-6 atol =
+                    1.0e-12
+            end
+        end
+    end
+end
+
+@testitem "tilted_window_* where a closed form cancels" setup = [
+    TiltedReference,
+] begin
+    using ConvolvedDistributions: tilted_window_cdf, tilted_window_ccdf,
+        tilted_window_pdf
+
+    cases = (
+        (LogNormal(1.5, 0.02), 7.0, 1.0e-9, 7.446),
+        (Normal(10.0, 10.0), 1.0, 1.0, 8.0),
+        (Normal(5.0, 2.0), 1.0, 5.0, 3.0),
+        (Normal(5.0, 0.1), 30.0, 0.0, 17.3),
+        (LogNormal(1.0, 0.5), 1.0, -50.0, 2.0),
+    )
+    for (delay, w, r, x) in cases
+        c, s, p = tilted_reference(delay, 0.0, w, r, x)
+        @test tilted_window_cdf(delay, 0.0, w, r, x) ≈ c rtol = 1.0e-10
+        @test tilted_window_ccdf(delay, 0.0, w, r, x) ≈ s rtol = 1.0e-10
+        @test tilted_window_pdf(delay, 0.0, w, r, x) ≈ p rtol = 1.0e-10
+    end
+end
+
+@testitem "the survival differentiates by a window end at the point" begin
+    using ConvolvedDistributions: tilted_window_ccdf
+    using Distributions
+    using ForwardDiff
+
+    # The point is the end of the window exactly.
+    for delay in (Gamma(2.1, 1.3), Exponential(1.3), Gamma(1.7, 2.0))
+        tilted(b; kwargs...) =
+            tilted_window_ccdf(delay, 0.0, b, -0.5, 1.0; kwargs...)
+        numeric(b) = tilted(b; method = NumericSolver())
+        uniform(b) = ccdf(
+            convolved(delay, Uniform(0.0, b); method = NumericSolver()), 1.0
+        )
+        for f in (tilted, numeric, uniform)
+            fd = (f(1.0 + 1.0e-6) - f(1.0 - 1.0e-6)) / 2.0e-6
+            @test ForwardDiff.derivative(f, 1.0) ≈ fd rtol = 1.0e-5
+        end
+    end
+end
+
+@testitem "gradients where the window meets the end of a delay" begin
+    using Distributions
+    using ForwardDiff
+
+    # The lower end of each delay is `s`, and the window ends there exactly.
+    delays = (
+        (s, θ) -> s + Gamma(θ, 1.0),
+        (s, θ) -> s + 2.0 * Gamma(θ, 0.5),
+        (s, θ) -> truncated(LogNormal(0.3 * θ, 0.6); lower = s),
+        (s, θ) -> Uniform(s, s + 3 * θ),
+        (s, θ) -> Pareto(θ, s),
+    )
+    h = 1.0e-6
+    for delay in delays, w in (1.0, 2.0), f in (cdf, ccdf, logccdf)
+        # The shift, the shape, and the start and width of the window.
+        v = [0.5, 2.0, 0.5, w]
+        window(v) = Uniform(v[3], v[3] + v[4])
+        x = 1.0 + w
+        for g in (
+                v -> f(convolved(delay(v[1], v[2]), window(v)), x),
+                v -> f(convolved(window(v), delay(v[1], v[2])), x),
+                v -> sum(
+                    f(convolved(delay(v[1], v[2]), window(v)), [x, x + 1])
+                ),
+            )
+            fd = map(1:4) do i
+                e = h .* (1:4 .== i)
+                (g(v .+ e) - g(v .- e)) / 2h
+            end
+            @test ForwardDiff.gradient(g, v) ≈ fd rtol = 1.0e-5 atol = 1.0e-6
+        end
+    end
+end
+
+@testitem "gradients where the window meets the upper end of a delay" begin
+    using Distributions
+    using ForwardDiff
+
+    h = 1.0e-6
+    delays = (θ -> Beta(θ, 1.0), θ -> Uniform(0.5 - θ / 4, θ / 2))
+    for delay in delays, f in (cdf, ccdf, logccdf)
+        window(v) = Uniform(v[2], v[2] + v[3])
+        g(v) = f(convolved(delay(v[1]), window(v)), 1.0)
+        gs(v) = sum(f(convolved(delay(v[1]), window(v)), [0.5, 1.0, 1.2]))
+        v = [2.0, 0.0, 0.5]
+        for k in (g, gs)
+            fd = map(1:3) do i
+                e = h .* (1:3 .== i)
+                (k(v .+ e) - k(v .- e)) / 2h
+            end
+            @test ForwardDiff.gradient(k, v) ≈ fd rtol = 1.0e-5 atol = 1.0e-5
+        end
+    end
+end

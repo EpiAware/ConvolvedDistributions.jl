@@ -1,0 +1,286 @@
+# Shared vocabulary owned by this package: how a wrapper distribution exposes
+# the distribution it wraps, the quantity observed of it and the probability
+# that its event occurs.
+
+@doc raw"""
+    occurrence_probability(d)
+
+Total probability that the event described by `d` ever occurs.
+
+A proper distribution always produces an outcome, so the fallback returns `1.0`.
+The result lies in ``[0, 1]``, and it is the limit of the `cdf` as the argument
+grows: a defective law's `cdf` is its proper `cdf` scaled by the occurrence
+probability `p`, so `cdf(d, Inf) == p`.
+Its `ccdf` is `1 - cdf`, so it counts the mass that never occurs as the event
+`X = Inf`: `ccdf(d, Inf) == 1 - p`, not zero.
+The survival conditional on occurrence is `1 - cdf(d, x) / p`.
+Wrapper packages add methods for types that can fail to occur, for example a
+censored or competing-risk distribution whose total mass is below one.
+
+A combination of independent events occurs exactly when every part occurs, so
+a [`Convolved`](@ref) has the product of its components' occurrence
+probabilities, and a `Difference`, `Product` or `Ratio` the product of its pair.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.occurrence_probability(Gamma(2.0, 1.5))
+
+# output
+
+1.0
+```
+"""
+occurrence_probability(d) = 1.0
+
+@doc raw"""
+    get_dist(d)
+
+The distribution that `d` immediately wraps.
+
+The fallback returns `d` itself (`===`) when nothing is wrapped, so an
+unwrapped distribution is its own wrapped distribution.
+Methods for the `Distributions` wrappers live here: a `Truncated` returns its
+`untruncated` distribution, a `Censored` its `uncensored` distribution, and a
+`Product` or vector-valued `product_distribution` of univariate distributions the
+vector of its component distributions.
+Wrapper packages add a method for their own types only.
+The combination types of this package unwrap to their components, so
+`get_dist_recursive` of a `Convolved` is the vector of its innermost components.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = truncated(Gamma(2.0, 1.5); upper = 4.0)
+ConvolvedDistributions.get_dist(d) == Gamma(2.0, 1.5)
+
+# output
+
+true
+```
+"""
+get_dist(d) = d
+get_dist(d::Distributions.Truncated) = d.untruncated
+get_dist(d::Distributions.Censored) = d.uncensored
+get_dist(d::Distributions.Product) = collect(d.v)
+get_dist(d::Distributions.ProductDistribution{1, 0}) = collect(d.dists)
+
+@doc raw"""
+    get_dist_recursive(d)
+
+The innermost base distribution beneath every wrapper of `d`.
+
+This is the fixed point of [`get_dist`](@ref): it unwraps one layer at a time
+until `get_dist` returns its argument.
+When a layer unwraps to a vector of distributions, as a `Product` does, the
+recursion is applied to each element and a vector is returned.
+Wrapper packages only add a [`get_dist`](@ref) method for their own types.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = truncated(truncated(Gamma(2.0, 1.5); upper = 8.0); upper = 4.0)
+ConvolvedDistributions.get_dist_recursive(d) == Gamma(2.0, 1.5)
+
+# output
+
+true
+```
+"""
+function get_dist_recursive(d)
+    next = get_dist(d)
+    next === d && return d
+    next isa AbstractVector && return map(get_dist_recursive, next)
+    return get_dist_recursive(next)
+end
+
+@doc raw"""
+    has_weight(d)
+
+Whether the `logpdf` of `d` carries a weight that its other methods leave out.
+
+The weight belongs to an observation of `d` and not to its law, so it has no
+meaning inside a sum, difference, product, ratio or compound, and these refuse a
+part that has one.
+The fallback asks the distribution that `d` wraps, through [`get_dist`](@ref),
+and is `false` when nothing is wrapped.
+A package with a weighted type adds a method that returns `true`.
+
+# Arguments
+- `d`: a distribution, or a wrapper around one.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.has_weight(truncated(Gamma(2.0, 1.5); upper = 4.0))
+
+# output
+
+false
+```
+"""
+function has_weight(d)
+    inner = get_dist(d)
+    inner === d && return false
+    return inner isa AbstractVector ? any(has_weight, inner) : has_weight(inner)
+end
+# The parts of a combination were checked when it was built.
+has_weight(::AbstractConvolvedDistribution) = false
+
+@doc raw"""
+    observed_distribution(d)
+
+The univariate distribution of the quantity observed of `d`.
+
+A distribution is its own observed quantity, so the fallback returns `d` itself.
+A package that composes delays adds a method for a type that holds several and is
+observed as one, such as a chain of delays observed as its total.
+Code that needs a total delay can then ask for it without depending on that
+package.
+A type with no single observed quantity should throw an `ArgumentError`.
+
+# Arguments
+- `d`: a distribution, or a type composed of several.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+mean(ConvolvedDistributions.observed_distribution(Gamma(2.0, 1.5)))
+
+# output
+
+3.0
+```
+"""
+observed_distribution(d) = d
+
+# The combination types unwrap to their components: one `Distribution` per
+# component for `Convolved` (any number), and the `X`/`Y` pair for the rest.
+occurrence_probability(d::Convolved) =
+    _over_parts(*, occurrence_probability, d.components)
+function occurrence_probability(d::Union{Difference, Product, Ratio})
+    return occurrence_probability(d.x) * occurrence_probability(d.y)
+end
+occurrence_probability(d::Distributions.AffineDistribution) =
+    occurrence_probability(d.ρ)
+# As one less what never occurs, which is exactly one where every part does.
+function occurrence_probability(d::UnivariateMixture)
+    return 1 - sum(zip(components(d), probs(d))) do (c, p)
+        p * (1 - occurrence_probability(c))
+    end
+end
+
+get_dist(d::Convolved) = collect(d.components)
+get_dist(d::Difference) = [d.x, d.y]
+get_dist(d::Product) = [d.x, d.y]
+get_dist(d::Ratio) = [d.x, d.y]
+get_dist(d::Compound) = [d.count, d.summand]
+
+# A combination has no `params` to rebuild it from, so EpiAwareADTools needs a
+# method for each of its two ways to rebuild a law: `primal_distribution`, and
+# `map_params`, which `forward_differentiated` goes through.
+const _Combination = Union{Convolved, Difference, Product, Ratio, Compound}
+EpiAwareADTools.primal_distribution(d::_Combination) =
+    _rebuild(primal_distribution, d)
+EpiAwareADTools.map_params(g::G, d::_Combination) where {G} =
+    _rebuild(c -> map_params(g, c), d)
+
+# `d` with `f` applied to each component, keeping the solver method.
+_rebuild(f::F, d::Convolved) where {F} =
+    Convolved(map(f, d.components), d.method)
+_rebuild(f::F, d::Difference) where {F} =
+    Difference(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Product) where {F} =
+    Product(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Ratio) where {F} = Ratio(f(d.x), f(d.y); method = d.method)
+_rebuild(f::F, d::Compound) where {F} =
+    Compound(f(d.count), f(d.summand); method = d.method)
+
+# A compound sum occurs when each of its `N` summands does, and `N = 0` counts
+# as occurring: ``E[q^N]``, the count's probability generating function at the
+# summand's occurrence probability `q`.
+function occurrence_probability(d::Compound)
+    return pgf(d.count, occurrence_probability(d.summand))
+end
+
+@doc raw"""
+    density_breaks(d)
+
+The points inside the support of `d` where its density jumps or has a corner.
+
+A sum, difference, product or ratio ends a panel of its quadrature at each of
+them, as a panel that crosses a jump loses accuracy.
+A package whose distribution has such points, such as a delay with a hazard that
+changes at given times, adds a method that returns them as a tuple or a vector.
+The fallback returns none.
+The ends of the support are known already and need not be listed.
+
+# Arguments
+- `d`: a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.density_breaks(Gamma(2.0, 1.5))
+
+# output
+
+()
+```
+"""
+density_breaks(d) = ()
+density_breaks(d::Distributions.Truncated) = density_breaks(d.untruncated)
+density_breaks(d::Distributions.Censored) = density_breaks(d.uncensored)
+density_breaks(d::Distributions.AffineDistribution) =
+    map(x -> d.μ + d.σ * x, density_breaks(d.ρ))
+density_breaks(d::UnivariateMixture) =
+    _joined(map(density_breaks, components(d)))
+_joined(::AbstractVector{Tuple{}}) = ()
+_joined(breaks) = reduce(vcat, map(collect, breaks))
+
+# A combination has a corner where a jump of one part meets an end or a jump of
+# another. One with a count has an end of the other part at each value of the
+# count. Without either it lists none, though it may have corners at the ends
+# alone, which the quadrature finds for itself.
+function _places(d)
+    _component_support(typeof(d)) === Discrete || return collect(
+        promote(minimum(d), maximum(d), density_breaks(d)...)
+    )
+    # The values the count can take, but for a mass too small to matter.
+    lo, hi = map(
+        p -> _window_quantile(d, p), (_CONVOLVED_TAIL, 1 - _CONVOLVED_TAIL)
+    )
+    first, last = _lattice_range(lo, hi)
+    return collect(Float64, first:last)
+end
+_meetings(op, xs, ys) =
+    filter(isfinite ∘ primal, vec([op(x, y) for x in xs, y in ys]))
+_smooth_parts(d, parts) = _mixed_slot(d) === nothing &&
+    all(c -> isempty(density_breaks(c)), parts)
+function density_breaks(d::Convolved)
+    parts = _count_pair(d.components, d.method)
+    _smooth_parts(d, parts) && return ()
+    return mapreduce(_places, (xs, ys) -> _meetings(+, xs, ys), parts)
+end
+density_breaks(d::Difference) = _pair_breaks(-, d)
+density_breaks(d::Product) = _pair_breaks(*, d)
+density_breaks(d::Ratio) = _pair_breaks(/, d)
+function _pair_breaks(op, d)
+    _smooth_parts(d, (d.x, d.y)) && return ()
+    return _meetings(op, _places(d.x), _places(d.y))
+end

@@ -1,27 +1,16 @@
 module ConvolvedDistributionsOptimizationExt
 
-# Optional inverse-CDF (quantile) support for `Convolved`, `Difference`,
-# `Product`, and `Ratio`.
+# Optional Nelder-Mead inverse-CDF: `quantile_by_optimisation`, for a
+# distribution the core package cannot invert itself.
 #
-# No closed form exists for a generic convolution, difference, product, or
-# ratio, so the quantile is found by numerically inverting `cdf` with a
-# Nelder-Mead solve. The solver stack (Optimization.jl +
-# OptimizationOptimJL.jl) is deliberately a weak dependency:
-# `cdf`/`pdf`/`logpdf` and `truncated` scoring never need it, so the core
-# package stays dependency-light and only consumers that need inverse-CDF
-# sampling pull the solver. Ported from CensoredDistributions
-# `src/utils/quantile_optimization.jl`.
-#
-# For a `Discrete`-typed `d` this inverts an EXACT cdf (#85, #89) but
-# still returns a non-lattice `Float64`, not the exact integer quantile;
-# see #116 for a dedicated lattice-scan quantile.
+# The package's own laws do not use it: `cdf_bracket_quantile` inverts their
+# `cdf` with no solver package. It is for callers of `quantile_by_optimisation`
+# on their own distribution. The solver stack (Optimization.jl and
+# OptimizationOptimJL.jl) is a weak dependency.
 
-using ConvolvedDistributions: ConvolvedDistributions, Convolved, Difference,
-    Product, Ratio, NumericSolver, FourierSolver, _validate_quantile_p
-import ConvolvedDistributions: quantile_by_optimization,
-    quantile_initial_guess
-import Distributions
-using Distributions: UnivariateDistribution, cdf, insupport, quantile
+using ConvolvedDistributions: _validate_quantile_p
+import ConvolvedDistributions: quantile_by_optimisation
+using Distributions: UnivariateDistribution, cdf, insupport
 using Optimization: OptimizationFunction, OptimizationProblem, solve,
     ReturnCode
 using OptimizationOptimJL: NelderMead
@@ -37,12 +26,13 @@ end
 
 # Minimises the squared log-odds residual, not the plain squared residual
 # on `cdf`, because the latter is nearly flat in `q` in the far tails and
-# the solve stopped early there (#48).
-function quantile_by_optimization(
+# the solve stopped early there.
+function quantile_by_optimisation(
         d::UnivariateDistribution, p::Real,
         initial_guess::AbstractVector{<:Real};
         postprocess = identity, check_nan::Bool = true,
-        solver = NelderMead(), solve_kwargs...
+        solver = NelderMead(), atol::Real = 1.0e-8, rtol::Real = 1.0e-8,
+        maxiters::Integer = 10000, solve_kwargs...
     )
     _validate_quantile_p(p; check_nan)
 
@@ -78,98 +68,14 @@ function quantile_by_optimization(
     optfun = OptimizationFunction(objective)
     prob = OptimizationProblem(optfun, initial_guess, nothing)
 
-    default_solve_kwargs = (; reltol = 1.0e-8, abstol = 1.0e-8, maxiters = 10000)
-    sol = solve(prob, solver; merge(default_solve_kwargs, solve_kwargs)...)
+    sol = solve(
+        prob, solver; abstol = atol, reltol = rtol, maxiters, solve_kwargs...
+    )
 
     if sol.retcode == ReturnCode.Success || sol.retcode == ReturnCode.Default
         return postprocess(sol.u[1])
     end
     error("Quantile optimization failed to converge for p = $p")
-end
-
-@doc "
-
-`NumericSolver` arm of [`convolved_quantile`](@ref): invert the numeric
-[`cdf`](@ref) with a Nelder-Mead solve, starting from the sum of the
-component quantiles (exact when the components are degenerate, a good
-guess otherwise). This is the fallback for any fold the
-`AnalyticalSolver` arm's pairwise collapse gets stuck on -- any number
-of components, not just three-or-more (review A).
-"
-function ConvolvedDistributions.convolved_quantile(
-        d::Convolved, components::Tuple, p::Real, method::NumericSolver
-    )
-    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
-end
-
-function ConvolvedDistributions.convolved_quantile(
-        d::Convolved, components::Tuple, p::Real, method::FourierSolver
-    )
-    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
-end
-
-@doc "
-
-`NumericSolver` arm of [`difference_quantile`](@ref): invert the numeric
-[`cdf`](@ref) with a Nelder-Mead solve, starting from the difference of
-the opposing component quantiles. The `AnalyticalSolver` arm in core
-handles a registered pair (currently `Normal`-`Normal`) without needing
-this extension at all.
-
-Reaching the quantile through the generic is what lets a `Difference`
-compose under `truncated`, where `Distributions` derives the truncated
-quantile and inverse-CDF sampler from the base `quantile`.
-"
-function ConvolvedDistributions.difference_quantile(
-        d::Difference, components::Tuple, p::Real, method::NumericSolver
-    )
-    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
-end
-
-function ConvolvedDistributions.difference_quantile(
-        d::Difference, components::Tuple, p::Real, method::FourierSolver
-    )
-    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
-end
-
-@doc "
-
-`NumericSolver` arm of [`product_quantile`](@ref): invert the numeric
-[`cdf`](@ref) with a Nelder-Mead solve, starting from the product of the
-component quantiles at `p` (the Convolved guess on the log scale, since
-both supports are non-negative). The `AnalyticalSolver` arm in core
-handles a registered pair (currently `LogNormal`*`LogNormal`) without
-needing this extension at all.
-
-Reaching the quantile through the generic is what lets a `Product`
-compose under `truncated`, where `Distributions` derives the truncated
-quantile and inverse-CDF sampler from the base `quantile`.
-"
-function ConvolvedDistributions.product_quantile(
-        d::Product, components::Tuple, p::Real, method::NumericSolver
-    )
-    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
-end
-
-@doc "
-
-`NumericSolver` arm of [`ratio_quantile`](@ref): invert the numeric
-[`cdf`](@ref) with a Nelder-Mead solve, starting from the numerator
-quantile at `p` over the denominator quantile at `1 - p` (the ratio
-increases in the numerator and decreases in the denominator, so opposing
-tails pair, as the Difference guess does for subtraction). The
-`AnalyticalSolver` arm in core handles a registered pair (currently
-`Normal`/`Normal` with both means zero, `Gamma`/`Gamma` and
-`Chisq`/`Chisq`) without needing this extension at all.
-
-Reaching the quantile through the generic is what lets a `Ratio` compose
-under `truncated`, where `Distributions` derives the truncated quantile
-and inverse-CDF sampler from the base `quantile`.
-"
-function ConvolvedDistributions.ratio_quantile(
-        d::Ratio, components::Tuple, p::Real, method::NumericSolver
-    )
-    return quantile_by_optimization(d, p, quantile_initial_guess(d, p))
 end
 
 end # module

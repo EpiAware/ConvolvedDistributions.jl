@@ -1,7 +1,7 @@
 # Solver-method types shared by the convolution distributions.
 #
-# `Convolved`, `Difference`, and `Product` are parameterised on a solver method that
-# selects the CDF/PDF backend: prefer an analytic form where one exists, or
+# `Convolved`, `Difference`, and `Product` are parameterised on a solver method
+# that selects the CDF/PDF backend: prefer an analytic form where one exists, or
 # force the numeric Gauss-Legendre quadrature. The default constructors wrap
 # the package's lightweight `GaussLegendre` solver.
 
@@ -24,7 +24,7 @@ abstract type AbstractSolverMethod end
 # default, and route through the pluggable `integrate(solver, …)` contract
 # otherwise (a custom `GaussLegendre(n)`, or an Integrals.jl algorithm
 # when the extension is loaded).
-_default_solver_payload() = GaussLegendre(; n = 64)
+_default_solver_payload() = _default_gl_payload()
 
 @doc "
 Solver that attempts analytical solutions when available, falling back to
@@ -82,8 +82,9 @@ via a 1D characteristic-function Fourier cosine (COS) expansion.
 Uses `n` cosine modes on a fixed primal support window, computing real and
 imaginary characteristic-function components purely in real arithmetic so
 automatic differentiation preserves parameter derivatives across backends.
-Auto-selected by [`AnalyticalSolver`](@ref) when an irreducible continuous
-sum or difference tree still has three or more leaves.
+[`AnalyticalSolver`](@ref) selects it for a continuous sum or difference tree of
+three or more leaves with no closed form, where the densities are smooth and
+the value is not far in a tail.
 
 # See also
 - [`AnalyticalSolver`](@ref): the default, preferring closed forms then
