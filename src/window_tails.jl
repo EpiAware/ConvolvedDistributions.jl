@@ -21,6 +21,9 @@
 # a tail that underflows.
 
 _ends(::Type, p...) = (0.0, Inf)
+# To compare with `logtwo` itself, Julia rounds it through a `BigFloat` unless
+# it can do so when compiling, and under Enzyme forward it may not.
+const _LOG_TWO = Float64(logtwo)
 
 _setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)
 _slope(::Type{LogNormal}, t, (μ, σ)) =
@@ -147,7 +150,7 @@ _slope(::Type{Weibull}, t, (k, λ)) = primal(k / t * (1 + (t / λ)^k))
 _power(t, k, λ) = exp(clamp(k * log(t / λ), -700, 300))
 @inline function _tails(::Type{Weibull}, t, (k, λ), (_, log_g))
     x, a = _power(t, k, λ), inv(k)
-    sides = (primal(x) > logtwo, primal(x) > primal(a))
+    sides = (primal(x) > _LOG_TWO, primal(x) > primal(a))
     S = exp(-x)
     _, _, above_a = _gamma_tails(sides[2], x, a, log_g)
     return sides, sides[1] ? S : -expm1(-x), t * S * above_a
@@ -162,7 +165,7 @@ _slope(::Type{Exponential}, t, (θ,)) = primal(1 / t + 1 / θ)
 @inline function _tails(::Type{Exponential}, t, (θ,), _)
     y = t / θ
     S = exp(-y)
-    primal(y) > logtwo && return (true, true), S, (t + θ) * S
+    primal(y) > _LOG_TWO && return (true, true), S, (t + θ) * S
     F = -expm1(-y)
     # The first form cancels near zero.
     M = primal(y) > 1.0e-4 ? F - y * S : y^2 * (0.5 - y / 3 + y^2 / 8)
