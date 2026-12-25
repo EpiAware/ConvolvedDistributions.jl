@@ -80,6 +80,10 @@ end
 # A few times the rounding of a CDF.
 const _CLOSED_ROUNDING = 1.0e-15
 
+# `logmass` within a function that is already one call on a tape. A second such
+# call inside the first would leave the return type unknown.
+_part_logmass(d, from, to) = _logmass(d, from, to, _mass(d, from, to))
+
 # `exp(c) * rel(v)`, without overflow in either.
 _exp_times_rel(c, v) = primal(v) > 0 ? exp(c + v) * _exp_rel_expm1(-v) :
     exp(c) * _exp_rel_expm1(v)
@@ -110,8 +114,8 @@ function _tilted_terms(comp::Normal, r, q, d, shift)
     shifted = Normal(μ - r * σ^2, σ)
     c = r * (d - μ) + (r * σ)^2 / 2
     return _closed_terms(
-        exp(c - shift + logmass(shifted, q, d)),
-        exp(logmass(comp, q, d) - shift)
+        exp(c - shift + _part_logmass(shifted, q, d)),
+        exp(_part_logmass(comp, q, d) - shift)
     )
 end
 
@@ -121,8 +125,8 @@ function _tilted_terms(comp::Gamma, r, q, d, shift)
     shifted = Gamma(α, inv(λ + r); check_args = false)
     c = r * d - α * log1p(r / λ)
     return _closed_terms(
-        exp(c - shift + logmass(shifted, q, d)),
-        exp(logmass(comp, q, d) - shift)
+        exp(c - shift + _part_logmass(shifted, q, d)),
+        exp(_part_logmass(comp, q, d) - shift)
     )
 end
 _tilted_terms(comp::Erlang, r, q, d, shift) = _tilted_terms(
@@ -150,7 +154,7 @@ function _lognormal_moment(μ, σ, zq, zd, n)
 end
 # The log scale is the faster one below the median, where most of the terms are.
 function _log_normal_mass(from, to)
-    primal(to) < 0 || return logmass(Normal(), from, to)
+    primal(to) < 0 || return _part_logmass(Normal(), from, to)
     below = logcdf_ad_safe(Normal(), to)
     primal(from) == -Inf && return below
     return below + log1mexp(logcdf_ad_safe(Normal(), from) - below)
