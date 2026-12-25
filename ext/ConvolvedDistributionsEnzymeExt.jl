@@ -112,10 +112,12 @@ EnzymeRules.inactive(::typeof(_check_strict), args...) = nothing
 
 include("enzyme_forward_rule.jl")
 
+# Enzyme crashes when a session calls a gradient that was saved here, so this is
+# of a function no session can name. The rest of what it compiles is safe.
 if PrecompileTools.workload_enabled(ConvolvedDistributions)
-    PrecompileTools.@compile_workload Enzyme.gradient(
-        Enzyme.Reverse, _first_gradient, [2.0, 3.0, 0.5]
-    )
+    PrecompileTools.@compile_workload let hidden = t -> _first_gradient(t)
+        Enzyme.gradient(Enzyme.Reverse, hidden, [2.0, 3.0, 0.5])
+    end
 end
 
 end

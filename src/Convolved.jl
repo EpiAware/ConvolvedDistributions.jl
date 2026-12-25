@@ -459,18 +459,31 @@ const _CONVOLVED_TAIL = 1.0e-8
     level = _window_level(T, occ == 1 ? p : p * occ)
     _asks_quantile(comp) ||
         return _window_bound(cdf_bracket_quantile(pd, level), p, T)
+    # That of a `Beta` never returns for a parameter that is `NaN`.
     q = try
-        _float_quantile(pd, level)
+        _has_nan(pd) ? NaN : _float_quantile(pd, level)
     catch e
         e isa DomainError ? NaN : rethrow()
     end
     return _window_bound(q, p, T)
 end
 
-# `Distributions` rounds the ends of a truncated count to `Int`, which an open
-# upper end refuses.
+_has_nan(x::Real) = isnan(x)
+_has_nan(d::UnivariateDistribution) =
+    parentmodule(typeof(d)) === Distributions && any(_has_nan, params(d))
+_has_nan(d::UnivariateMixture) = any(_has_nan, Distributions.components(d))
+_has_nan(d::Distributions.Truncated) = _has_nan(d.untruncated)
+_has_nan(_) = false
+
 _float_quantile(d, p) = float(quantile(d, p))
-function _float_quantile(d::Distributions.Truncated{<:Any, Discrete}, p)
+# `Distributions` rounds the ends of a truncated count to `Int`, which an open
+# upper end refuses, and has the root finder below for a truncated mixture.
+function _float_quantile(
+        d::Union{
+            Distributions.Truncated{<:Any, Discrete},
+            Distributions.Truncated{<:UnivariateMixture{Continuous}},
+        }, p
+    )
     x = _float_quantile(d.untruncated, d.lcdf + p * d.tp)
     return clamp(x, float(minimum(d)), float(maximum(d)))
 end

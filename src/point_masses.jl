@@ -55,10 +55,11 @@ Distributions.cdf(d::_Between, x::Real) =
 Distributions.ccdf(d::_Between, x::Real) =
     mass(d.inner, _max2(_min2(x, d.hi), d.lo), d.hi)
 _asks_quantile(d::_Between) = _asks_quantile(d.inner)
+_has_nan(d::_Between) = _has_nan(d.inner)
 # Where the CDF reaches `p`, which it does up to the mass of the law.
 function Distributions.quantile(d::_Between, p::Real)
     F = cdf(d.inner, d.lo) + p
-    return clamp(quantile(d.inner, min(F, one(F))), d.lo, d.hi)
+    return clamp(_float_quantile(d.inner, min(F, one(F))), d.lo, d.hi)
 end
 _primal_law(d::_Between) =
     _Between(_primal_law(d.inner), primal(d.lo), primal(d.hi))
@@ -94,7 +95,16 @@ _uncensored(d) = d
 _uncensored(d::Distributions.Censored) = d.uncensored
 # `Distributions` fails to bracket one whose CDF jumps past the level.
 _float_quantile(d::UnivariateMixture, p) = _has_masses(d) ?
-    cdf_bracket_quantile(d, p) : float(quantile(d, p))
+    cdf_bracket_quantile(d, p) : _mixture_quantile(d, p)
+# Before Julia 1.13, Enzyme reverse cannot compile the root finder behind this
+# quantile, even for a constant, so there the call is hidden from it. That costs
+# about a microsecond.
+@static if VERSION < v"1.13-"
+    _mixture_quantile(d, p) =
+        convert(_window_float(d), Base.inferencebarrier(quantile)(d, p))
+else
+    _mixture_quantile(d, p) = float(quantile(d, p))
+end
 _none_below(d::UnivariateMixture, x) = _has_masses(d) ?
     primal(x) < primal(minimum(d)) : primal(x) <= primal(minimum(d))
 

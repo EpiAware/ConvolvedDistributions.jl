@@ -101,7 +101,7 @@ end
 function _tilted_terms(comp::Uniform, r, q, d, shift)
     lo, hi = _max2(q, minimum(comp)), _min2(d, maximum(comp))
     f = (hi - lo) / (maximum(comp) - minimum(comp))
-    primal(f) > 0 || return _closed_terms(zero(f * r), zero(f * r))
+    primal(f) <= 0 && return _closed_terms(zero(f * r), zero(f * r))
     return _closed_terms(
         f * _exp_times_rel(r * (d - hi) - shift, r * (hi - lo)),
         f * exp(-shift)
@@ -111,7 +111,7 @@ end
 # `exp(-r u) f(u)` is a multiple of a density of the same family.
 function _tilted_terms(comp::Normal, r, q, d, shift)
     μ, σ = mean(comp), std(comp)
-    shifted = Normal(μ - r * σ^2, σ)
+    shifted = Normal(μ - r * σ^2, σ; check_args = false)
     c = r * (d - μ) + (r * σ)^2 / 2
     return _closed_terms(
         exp(c - shift + _part_logmass(shifted, q, d)),

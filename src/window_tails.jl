@@ -268,11 +268,11 @@ _logtail(::Type{Normal}, upper, t, (σ,)) =
 @inline function _tails_at(::Type{L}, sides, t, p, shared) where {L}
     lo, hi = _ends(L, p...)
     whole = first(shared)
-    small, F, M = if lo < primal(t) < hi
-        _tails(L, t, p, shared)
-    else
+    small, F, M = if primal(t) <= lo || primal(t) >= hi
         above = primal(t) >= hi
         (above, above), zero(whole), zero(whole)
+    else
+        _tails(L, t, p, shared)
     end
     sides === nothing && return small, F, M
     return sides, sides[1] == small[1] ? F : one(F) - F,
@@ -385,8 +385,9 @@ _carry(::_Window{Q, L}, x, a, b, p::Vararg{Real, N}) where {Q, L, N} =
     h, w = float(x - a), b - a
     isnan(primal(h)) && return T(NaN), state
     lo, hi = _ends(L, p...)
-    primal(h) > lo || return _at_end(q, false, T), state
-    primal(h - w) < hi || return _at_end(q, true, T), state
+    # Written so that an end that is `NaN` is not passed.
+    primal(h) <= lo && return _at_end(q, false, T), state
+    primal(h - w) >= hi && return _at_end(q, true, T), state
     (upper, _), v, state = _mean_tail(L, state, h, w, p)
     log_v() = _log_mean_tail(L, upper, h, w, p)
     return T(_from_tail(q, upper, v, log_v)), state
@@ -403,7 +404,7 @@ function (::_WindowMass{Q, L})(
     l, h = float(from - a), float(to - a)
     (isnan(primal(l)) || isnan(primal(h))) && return T(NaN)
     lo, hi = _ends(L, p...)
-    primal(h) > max(lo, primal(l)) && primal(l - w) < hi ||
+    (primal(h) <= max(lo, primal(l)) || primal(l - w) >= hi) &&
         return T(Q === :logmass ? -Inf : 0)
     state = _start(L, zero_, h, p...)
     if !(primal(h) < Inf)
@@ -449,8 +450,8 @@ function _visit(
     h, w = float(x - a), b - a
     l = h - w
     isnan(primal(h)) && return T(NaN), state
-    primal(h) > primal(lo) || return _at_end(q, false, T), state
-    primal(l) < primal(hi) || return _at_end(q, true, T), state
+    primal(h) <= primal(lo) && return _at_end(q, false, T), state
+    primal(l) >= primal(hi) && return _at_end(q, true, T), state
     above = primal(h) > primal(hi) ? h - hi : zero(h - hi)
     below = primal(l) < primal(lo) ? lo - l : zero(lo - l)
     top = first(primal(h) > primal(hi) ? promote(hi, h) : promote(h, hi))
