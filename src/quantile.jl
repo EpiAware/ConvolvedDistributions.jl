@@ -321,25 +321,6 @@ function _quantile_start(d::Compound, p)
     return _window_quantile(d.count, p) * _window_quantile(d.summand, 0.5)
 end
 
-for (generic, T) in (
-            (:convolved_quantile, :Convolved),
-            (:difference_quantile, :Difference),
-        ), M in (:NumericSolver, :FourierSolver)
-    @eval function $generic(d::$T, components::Tuple, p::Real, method::$M)
-        return _numeric_quantile(d, p)
-    end
-end
-for (generic, T) in (
-        (:product_quantile, :Product), (:ratio_quantile, :Ratio),
-        (:compound_quantile, :Compound),
-    )
-    @eval function $generic(
-            d::$T, components::Tuple, p::Real, method::NumericSolver
-        )
-        return _numeric_quantile(d, p)
-    end
-end
-
 # ---------------------------------------------------------------------------
 # The Nelder-Mead inversion, whose method is in the Optimization extension
 # ---------------------------------------------------------------------------
