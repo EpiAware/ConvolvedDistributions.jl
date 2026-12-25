@@ -105,6 +105,15 @@ Yes, to machine precision. Evaluating `cdf`, `pdf`, or `logpdf` over a vector in
 
 Yes. The `cdf`, `pdf`, `logpdf` and `quantile` paths are AD-safe by construction. The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules. Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend. Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run. The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status. A `quantile` with no closed form is found by a search, and its gradient comes from the `cdf` and density at the answer. The quantile of a sum of counts is an integer, so its gradient is zero.
 
+## Can I shorten precompilation with Enzyme or Mooncake?
+
+Yes. With Enzyme or Mooncake installed, precompilation compiles a gradient so that the first one in each session is quicker. Continuous integration, which installs the package afresh and may take few gradients, can do without. Put this in a `LocalPreferences.toml` file beside the `Project.toml` of your environment:
+
+```toml
+[ConvolvedDistributions]
+precompile_workload = false
+```
+
 ## How does this relate to CensoredDistributions.jl and ComposedDistributions.jl?
 
 ConvolvedDistributions.jl is the raw-distribution convolution layer of the EpiAware distribution-operations stack, ported from the corresponding machinery in [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl). It operates on plain `Distributions.jl` univariate distributions and knows nothing about censoring; CensoredDistributions.jl owns primary and interval censoring. [ComposedDistributions.jl](https://github.com/EpiAware/ComposedDistributions.jl) composes these operations into chains and re-exports this package's public surface, so in a composed model you usually reach the convolution through it rather than directly.
