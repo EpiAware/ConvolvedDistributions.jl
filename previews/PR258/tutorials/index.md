@@ -93,7 +93,7 @@ mean(gap), cdf(gap, 0.0)
 ```
 
 ```ansi
-(1.2860384307500734, 0.2586173450531952)
+(1.2860384307500734, 0.25861734505319517)
 ```
 
 ## Products
@@ -266,9 +266,9 @@ rand(truncated(d, 0.0, 8.0), 3)
 
 ```ansi
 3-element Vector{Float64}:
- 6.787391934108079
- 5.049721671722436
- 2.491620293252801
+ 3.2746856254220402
+ 7.3587539698899045
+ 5.244837919193542
 ```
 
 `rand` on a bare `Convolved`, `Difference`, `Product`, or `Ratio` samples the components directly.

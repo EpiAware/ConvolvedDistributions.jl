@@ -90,7 +90,7 @@ draw(
 )
 ```
 
-![](lggmsmv.png){width=600px height=450px}
+![](nhkgghk.png){width=600px height=450px}
 
 ## Relationship to Distributions.jl
 

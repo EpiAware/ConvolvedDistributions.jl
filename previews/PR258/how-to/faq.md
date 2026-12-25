@@ -44,7 +44,7 @@ cdf(nested, 8.0), cdf(gap, 0.0)
 ```
 
 ```ansi
-(0.8304533965911678, 0.2586173450531952)
+(0.8304533965911678, 0.25861734505319517)
 ```
 
 A `Ratio` nests too, but only when both its numerator and its denominator are non-negative. This includes the `Gamma`/`Gamma` and `Chisq`/`Chisq` analytic pairs and any non-negative numeric pair, but not the two-sided `Normal`/`Normal` pair. A ratio that can run negative on either side has Cauchy-like tails with no cheap effective-support bound. Nesting one throws rather than silently narrowing the outer window.

@@ -2084,31 +2084,24 @@ ConvolvedDistributions.occurrence_probability(Gamma(2.0, 1.5))
 
     partial_expectation(component)
 
-The partial first moment ``t \mapsto \int_0^t u f(u) \, \mathrm{d}u``
-for `component`, as a closure over its parameters. The extension point
-[`uniform_window_cdf`](@ref) needs: a downstream family adds its own
-Uniform-window closed form by defining a method here and calling
-`uniform_window_cdf(component, window, x, partial_expectation(component))`
-from a [`convolved_cdf`](@ref) method. A family that also wants
-[`convolved_ccdf`](@ref)/`convolved_logccdf` closed forms adds the
-survival-side companion, [`upper_partial_expectation`](@ref), too.
+The partial first moment ``t \mapsto \int_{-\infty}^t u f(u) \, \mathrm{d}u``
+of `component`.
+A method for a delay of your own gives it a closed form in
+[`uniform_window_cdf`](@ref).
 
 # Arguments
 - `component`: The distribution whose partial first moment is wanted.
-
-# Returns
-- A function `t -> ∫₀ᵗ u f(u) du` closing over the parameters of `component`.
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-pe = ConvolvedDistributions.partial_expectation(Exponential(2.0))
-pe(1.0)
+ConvolvedDistributions.partial_expectation(Exponential(2.0))(1.0) ≈
+    2 - 3 * exp(-0.5)
 
 # output
 
-0.18040802086209973
+true
 ```
 
 ## `pgf`
@@ -2882,87 +2875,31 @@ round(ConvolvedDistributions.top_share(law; top = 0.2); digits = 3)
 
 
 
-    uniform_window_ccdf(component, window, x, partial_expectation,
-        upper_partial_expectation)
+    uniform_window_ccdf(component, window, x,
+        partial_expectation = partial_expectation(component),
+        upper_partial_expectation = upper_partial_expectation(component))
 
-Complementary CDF of `component + window` at `x` for a `Uniform`
-`window`: the survival mirror of [`uniform_window_cdf`](@ref),
-``\bar F_S(x) = (h \bar F(h) - l \bar F(l) + N(l) - N(h)) / w``
-with ``h = x - a``, ``l = h - w``, `w` the window width, and ``N`` the
-[`upper_partial_expectation`](@ref). Adding the two forms telescopes to
-``(h - l)/w = 1``, so they are exactly complementary.
+The survival of `component + window` at `x`, a point or a vector of points, for
+a `Uniform` `window`.
 
-Below the component's median the complement of
-[`uniform_window_cdf`](@ref) is returned instead: exact there, and it
-avoids dividing a mean-sized rounding error by a narrow `w`. Above it,
-the survival form is what keeps an upper tail meaningful — `1 - cdf`
-cancels to zero once the survival drops below `eps`.
-
-Public for the same reason [`uniform_window_cdf`](@ref) is: a
-downstream family supplies the two expectation closures and calls this
-from a [`convolved_ccdf`](@ref) method.
+A delay of your own needs its `cdf`, `ccdf`, `minimum` and both partial
+expectations, which keep the digits of a small survival.
 
 # Arguments
-- `component`: The non-`Uniform` distribution.
+- `component`: The distribution beside the window.
 - `window`: The `Uniform` window distribution.
-- `x`: Evaluation point.
-- `partial_expectation`: `t -> ∫₀ᵗ u f(u) du` for `component`.
-- `upper_partial_expectation`: `t -> ∫ₜ^∞ u f(u) du` for `component`.
+- `x`: A point, or a vector of them.
+- `partial_expectation`, `upper_partial_expectation`: Functions of `t` as
+  [`partial_expectation`](@ref)`(component)` and
+  [`upper_partial_expectation`](@ref)`(component)` give. They are not used for a
+  law that this package has its own form for.
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-component = Gamma(2.0, 1.5)
 ConvolvedDistributions.uniform_window_ccdf(
-    component, Uniform(0.0, 2.0), 30.0,
-    ConvolvedDistributions.partial_expectation(component),
-    ConvolvedDistributions.upper_partial_expectation(component))
-
-# output
-
-8.719061624331851e-8
-```
-
-
-
-    uniform_window_ccdf(component, window, xs::AbstractVector,
-        pe = partial_expectation(component),
-        upe = upper_partial_expectation(component))
-
-[`uniform_window_ccdf`](@ref) at each point of `xs`, returning a vector the
-same length as `xs`.
-
-As for the vector [`uniform_window_cdf`](@ref), the component CDF and
-survival function at the lower end of a point's window are reused from the
-point before it when that point's upper end is the same place, so a grid of
-boundaries spaced by the window width costs one evaluation of each per point.
-Every value equals the scalar method's. Pass `xs` in ascending order to share
-the evaluations.
-
-Sharing the evaluations between adjacent windows follows Jessica Cox's
-WrenOpt in JuliaBayes/Wren.jl.
-
-# Arguments
-- `component`: The non-`Uniform` distribution.
-- `window`: The `Uniform` window distribution.
-- `xs`: Evaluation points.
-- `pe`: `t -> ∫₀ᵗ u f(u) du` for `component`; defaults to
-  [`partial_expectation`](@ref)`(component)`.
-- `upe`: `t -> ∫ₜ^∞ u f(u) du` for `component`; defaults to
-  [`upper_partial_expectation`](@ref)`(component)`.
-
-# Examples
-```jldoctest
-using ConvolvedDistributions, Distributions
-
-component = Gamma(2.0, 1.5)
-pe = ConvolvedDistributions.partial_expectation(component)
-upe = ConvolvedDistributions.upper_partial_expectation(component)
-xs = [10.0, 11.0, 12.0]
-ConvolvedDistributions.uniform_window_ccdf(component, Uniform(0.0, 1.0), xs) ≈
-    [ConvolvedDistributions.uniform_window_ccdf(
-        component, Uniform(0.0, 1.0), x, pe, upe) for x in xs]
+    Gamma(2.0, 1.5), Uniform(0.0, 2.0), 30.0) ≈ 8.719061624331e-8
 
 # output
 
@@ -2973,75 +2910,31 @@ true
 
 
 
-    uniform_window_cdf(component, window, x, partial_expectation)
+    uniform_window_cdf(component, window, x,
+        partial_expectation = partial_expectation(component))
 
-CDF of `component + window` at `x` for a `Uniform` `window`, given
-`partial_expectation(t) = ∫₀ᵗ u f(u) du` for `component`. Derived by
-integration by parts:
-``F_S(x) = (h F(h) - l F(l) - (M(h) - M(l))) / w``
-with ``h = x - a``, ``l = \max(h - w, \min(\mathrm{component}))``, `w`
-the window width.
+The CDF of `component + window` at `x`, a point or a vector of points, for a
+`Uniform` `window`.
 
-Public so a downstream package can add a family without re-deriving the
-algebra: supply [`partial_expectation`](@ref) and call this from a
-[`convolved_cdf`](@ref) method.
+A delay of your own needs only its `cdf`, `minimum` and partial expectation:
+with ``H(t) = t F(t) - \int_{-\infty}^t u f(u) \, \mathrm{d}u``, the CDF over a
+window ``[a, b]`` is ``(H(x - a) - H(x - b)) / (b - a)``.
 
 # Arguments
-- `component`: The non-`Uniform` distribution.
+- `component`: The distribution beside the window.
 - `window`: The `Uniform` window distribution.
-- `x`: Evaluation point.
-- `partial_expectation`: `t -> ∫₀ᵗ u f(u) du` for `component`.
+- `x`: A point, or a vector of them.
+- `partial_expectation`: A function of `t` as
+  [`partial_expectation`](@ref)`(component)` gives. It is not used for a law
+  that this package has its own form for.
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-component = Gamma(2.0, 1.5)
-k, θ = shape(component), scale(component)
-partial_expectation = t -> k * θ * cdf(Gamma(k + 1, θ), t)
 ConvolvedDistributions.uniform_window_cdf(
-    component, Uniform(0.0, 2.0), 3.0, partial_expectation)
-
-# output
-
-0.37917161164465396
-```
-
-
-
-    uniform_window_cdf(component, window, xs::AbstractVector,
-        pe = partial_expectation(component))
-
-[`uniform_window_cdf`](@ref) at each point of `xs`, returning a vector the
-same length as `xs`.
-
-Each point needs the component CDF at both ends of its window, `h = x - a`
-and `l = h - w`. When the lower end of a point is the upper end of the point
-before it, as on a grid of boundaries spaced by the window width `w`, that
-CDF is reused rather than evaluated again, so a regular grid costs one
-component CDF per point instead of two. Every value equals the scalar
-method's. Pass `xs` in ascending order to share the evaluations.
-
-Sharing the evaluations between adjacent windows follows Jessica Cox's
-WrenOpt in JuliaBayes/Wren.jl.
-
-# Arguments
-- `component`: The non-`Uniform` distribution.
-- `window`: The `Uniform` window distribution.
-- `xs`: Evaluation points.
-- `pe`: `t -> ∫₀ᵗ u f(u) du` for `component`; defaults to
-  [`partial_expectation`](@ref)`(component)`.
-
-# Examples
-```jldoctest
-using ConvolvedDistributions, Distributions
-
-component = Gamma(2.0, 1.5)
-xs = [1.0, 2.0, 3.0]
-ConvolvedDistributions.uniform_window_cdf(component, Uniform(0.0, 1.0), xs) ≈
-    [ConvolvedDistributions.uniform_window_cdf(
-        component, Uniform(0.0, 1.0), x,
-        ConvolvedDistributions.partial_expectation(component)) for x in xs]
+    Gamma(2.0, 1.5), Uniform(0.0, 1.0), 3.0) ≈
+    cdf(convolved(Gamma(2.0, 1.5), Uniform(0.0, 1.0)), 3.0)
 
 # output
 
@@ -3054,27 +2947,21 @@ true
 
     upper_partial_expectation(component)
 
-The upper partial first moment ``t \mapsto \int_t^\infty u f(u)
-\, \mathrm{d}u`` for `component`, as a closure over its parameters.
-The survival-side companion to [`partial_expectation`](@ref) that
-[`uniform_window_ccdf`](@ref) needs: computing it as `mean(component) -
-partial_expectation(component)(t)` would cancel to nothing in the upper
-tail, where both terms approach the mean.
+The upper partial first moment ``t \mapsto \int_t^\infty u f(u) \, \mathrm{d}u``
+of `component`.
+[`uniform_window_ccdf`](@ref) needs a method of it for a delay of your own.
 
 # Arguments
 - `component`: The distribution whose upper partial first moment is wanted.
-
-# Returns
-- A function `t -> ∫ₜ^∞ u f(u) du` closing over the parameters of `component`.
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
 
-upe = ConvolvedDistributions.upper_partial_expectation(Exponential(2.0))
-upe(1.0)
+ConvolvedDistributions.upper_partial_expectation(Exponential(2.0))(1.0) ≈
+    3 * exp(-0.5)
 
 # output
 
-1.8195919791379003
+true
 ```
