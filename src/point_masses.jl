@@ -92,9 +92,6 @@ function _between_masses(d::UnivariateMixture)
 end
 _uncensored(d) = d
 _uncensored(d::Distributions.Censored) = d.uncensored
-# `Distributions` fails to bracket one whose CDF jumps past the level.
-_float_quantile(d::UnivariateMixture, p) = _has_masses(d) ?
-    cdf_bracket_quantile(d, p) : float(quantile(d, p))
 _none_below(d::UnivariateMixture, x) = _has_masses(d) ?
     primal(x) < primal(minimum(d)) : primal(x) <= primal(minimum(d))
 

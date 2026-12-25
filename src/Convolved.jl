@@ -515,10 +515,9 @@ _asks_quantile(d::UnivariateDistribution) =
 _asks_quantile(d::Distributions.Truncated) = _asks_quantile(d.untruncated)
 _asks_quantile(d::Distributions.Censored) = _asks_quantile(d.uncensored)
 _asks_quantile(d::Distributions.AffineDistribution) = _asks_quantile(d.ρ)
-_asks_quantile(d::UnivariateMixture) =
-    all(_asks_quantile, Distributions.components(d))
-# Distributions.jl has no quantile of a mixture of counts.
-_asks_quantile(::UnivariateMixture{Discrete}) = false
+# Distributions.jl has none for a mixture of counts, fails to bracket one whose
+# CDF jumps past the level, and searches with code Enzyme cannot compile.
+_asks_quantile(::UnivariateMixture) = false
 
 # Finite window bound from a primal quantile `q` at probability `p`.
 function _window_bound(q, p::Real, ::Type{T}) where {T}
