@@ -229,6 +229,12 @@ changes at given times, adds a method that returns them as a tuple or a vector.
 The fallback returns none.
 The ends of the support are known already and need not be listed.
 
+A `MixtureModel` is taken a part at a time and needs no method.
+A law of your own that holds a mixture does, as its parts cannot be seen and a
+narrow one can be missed.
+Give the centre of a narrow part, points about six standard deviations either
+side of it, and where another part starts.
+
 # Arguments
 - `d`: a distribution.
 
@@ -241,6 +247,34 @@ ConvolvedDistributions.density_breaks(Gamma(2.0, 1.5))
 # output
 
 ()
+```
+
+A law with 30% of its mass within a few minutes of 4.5 days:
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+struct MostlyGamma <: ContinuousUnivariateDistribution end
+parts(::MostlyGamma) =
+    MixtureModel([Normal(4.5, 0.003), Gamma(3.0, 1.0)], [0.3, 0.7])
+Base.minimum(::MostlyGamma) = -Inf
+Base.maximum(::MostlyGamma) = Inf
+for f in (:pdf, :logpdf, :cdf, :quantile)
+    @eval Distributions.$f(d::MostlyGamma, x::Real) = $f(parts(d), x)
+end
+ConvolvedDistributions.density_breaks(::MostlyGamma) =
+    (0.0, 4.5 - 6 * 0.003, 4.5, 4.5 + 6 * 0.003)
+
+d = MostlyGamma()
+delay = Gamma(2.0, 1.5)
+isapprox(
+    logpdf(convolved(d, delay), 8.0), logpdf(convolved(parts(d), delay), 8.0);
+    atol = 1.0e-6
+)
+
+# output
+
+true
 ```
 """
 density_breaks(d) = ()
