@@ -181,17 +181,6 @@ function _fourier_or_numeric(
     return oftype(value, numeric)
 end
 
-# What each generic returns: a probability or a density, and whether its log.
-_quantity(::Union{typeof(convolved_cdf), typeof(difference_cdf)}) = (0, false)
-_quantity(::Union{typeof(convolved_ccdf), typeof(difference_ccdf)}) = (0, false)
-_quantity(::Union{typeof(convolved_logcdf), typeof(difference_logcdf)}) =
-    (0, true)
-_quantity(::Union{typeof(convolved_logccdf), typeof(difference_logccdf)}) =
-    (0, true)
-_quantity(::Union{typeof(convolved_pdf), typeof(difference_pdf)}) = (1, false)
-_quantity(::Union{typeof(convolved_logpdf), typeof(difference_logpdf)}) =
-    (1, true)
-
 # Whether a value is large enough for its error to be below about 1e-6 of it. A
 # density is taken over the width of the window, some thirty spreads.
 function _fourier_resolves((derivatives, is_log), d, value)
