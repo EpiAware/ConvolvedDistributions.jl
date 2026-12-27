@@ -190,7 +190,7 @@ That interface covers the densities, the CDF quantities, the moments, sampling a
 A downstream author can then use their own `Uniform`-ish type as a component of `convolved`, `difference`, `product`, or `ratio` without filing it in the package's type system.
 A duck-typed component has no registered closed form, so it always evaluates through numeric quadrature rather than an analytic fast path.
 To give a law of your own a closed form beside another, add a method of [`ConvolvedDistributions.convolved_cdf`](@ref), or of its siblings, for the two and one point.
-A vector of points then uses it at each point.
+Set [`ConvolvedDistributions.has_point_method`](@ref) for a vector of points to use it at each point.
 It may sit in any position, including the integration slot ("last"), where the CDF quantities route through it.
 
 Construction checks **no method list** beyond a density.
@@ -258,7 +258,7 @@ The second verifies each leaf you pass it, before the first density computation 
 
 ## Shared vocabulary
 
-This package owns five small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
+This package owns seven small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
 They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
 
 - `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped.
@@ -279,8 +279,13 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
   A combination refuses a part with a weight.
 - `density_breaks(d)` is the points inside the support where the density of `d` jumps or has a corner, and is empty unless the type says otherwise.
   Define a method for a delay that starts, stops or changes its hazard at given times.
-  Define one too for a law that holds a mixture with a narrow part, as [`ConvolvedDistributions.density_breaks`](@ref) shows.
   Without one, a sum with such a delay is less accurate, with no error.
+- `density_scale(d)` is the width over which the density of `d` changes, and is `0.0` unless it is known.
+  ComposedDistributions scores grouped records faster when every delay has one.
+  Define a method for a type that holds another law, which passes on the one of that law, and for a smooth law of your own.
+- `mixture_parts(d)` is the `(weight, law)` pairs whose weighted sum is `d`, and is `d` itself with a weight of one unless it is a mixture.
+  Define a method for a type that holds another law, so that a mixture inside it is seen; [`ConvolvedDistributions.mixture_parts`](@ref) has an example.
+  Without one, a part much narrower than the rest can be missed, with no error.
 
 The built-in members follow these rules.
 The function `get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components.

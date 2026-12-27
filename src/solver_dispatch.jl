@@ -234,7 +234,7 @@ function _convolved_analytic_arm(
     }
     length(components) == 1 &&
         return _evaluate(direct, d, components[1], x)
-    x isa AbstractVector && _has_point_form(generic, d, components, method) &&
+    x isa AbstractVector && has_point_method(generic, components) &&
         return _at_each(_by_point_form, d, x, generic, components, method)
     terms = _sum_terms(components...)
     if length(terms) > length(components)
@@ -262,16 +262,41 @@ function _convolved_analytic_arm(
     return generic(d2, reduced, x, method)
 end
 
-# Whether `generic` has a method of its own for one point of `components`. For
-# this marker of a point the general method gives `nothing`, and a method of its
-# own does not. It is settled when compiling.
-struct _AnyPoint <: Real end
-_convolved_analytic_arm(
-    generic::F, direct::G, d::Convolved, components::Tuple, x::_AnyPoint,
-    method::AnalyticalSolver
-) where {F, G} = nothing
-_has_point_form(generic::F, d::D, components::C, method::M) where {F, D, C, M} =
-    Base.promote_op(generic, D, C, _AnyPoint, M) !== Nothing
+@doc raw"""
+    has_point_method(quantity, components)
+
+Whether `quantity`, such as [`convolved_cdf`](@ref), has a method for one point
+of these `components` that a vector of points should use at each point.
+
+Set it to `true` for a pair of your own that you give such a method.
+Leave it for a pair that also has a method for a vector.
+
+# Arguments
+- `quantity`: the function with the method.
+- `components`: the tuple of laws that are added.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: Convolved, convolved_cdf, has_point_method
+
+const WindowedRayleigh = Tuple{Uniform, Rayleigh}
+ConvolvedDistributions.convolved_cdf(
+    d::Convolved, (u, r)::WindowedRayleigh, x::Real, ::AnalyticalSolver
+) = cdf(convolved(r, u), x)
+ConvolvedDistributions.has_point_method(
+    ::typeof(convolved_cdf), ::WindowedRayleigh
+) = true
+
+d = convolved(Uniform(0.0, 1.0), Rayleigh(2.0))
+cdf(d, [1.0, 3.0]) == [cdf(d, 1.0), cdf(d, 3.0)]
+
+# output
+
+true
+```
+"""
+has_point_method(quantity, components) = false
 _by_point_form(d, x, generic::F, components, method) where {F} =
     generic(d, components, x, method)
 
@@ -286,8 +311,9 @@ siblings, so a downstream package adds its own analytic pair by
 defining a method on a two-element tuple TYPE more specific than
 `(Convolved, Tuple, Real, AnalyticalSolver)` -- no registration call
 needed, plain dispatch picks it up.
-A vector of points uses that method at each point. A second method for
-`x::AbstractVector{<:Real}` is needed only to share work between them.
+Set [`has_point_method`](@ref) as well for a vector of points to use that
+method at each point, or add one for `x::AbstractVector{<:Real}` to share work
+between them.
 
 # Examples
 ```jldoctest

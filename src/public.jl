@@ -40,7 +40,7 @@ public mass, logmass
 # uniform-window CDF arithmetic a new
 # distribution family plugs its `partial_expectation` into.
 public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
-    convolved_pdf, convolved_logpdf, convolved_quantile,
+    convolved_pdf, convolved_logpdf, convolved_quantile, has_point_method,
     uniform_window_cdf, uniform_window_ccdf,
     partial_expectation, upper_partial_expectation,
     tilted_window_cdf,
@@ -102,11 +102,14 @@ public cdf_bracket_quantile
 
 # Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
 # `get_dist_recursive`), the quantity observed of it (`observed_distribution`),
-# the probability its event ever occurs (`occurrence_probability`) and whether
-# its log density carries a weight (`has_weight`). Wrapper packages add methods
-# for their own types.
+# the probability its event ever occurs (`occurrence_probability`), whether its
+# log density carries a weight (`has_weight`), where its density has a corner
+# (`density_breaks`) and how fast it changes (`density_scale`), and what it is a
+# mixture of (`mixture_parts`). Wrapper packages add methods for their own
+# types.
 public get_dist, get_dist_recursive, observed_distribution,
-    occurrence_probability, has_weight, density_breaks
+    occurrence_probability, has_weight, density_breaks, density_scale,
+    mixture_parts
 
 # The AD-safe CDF/PDF-family hooks live in EpiAwareADTools.jl, under the
 # names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,
