@@ -450,7 +450,7 @@ product_power(d::UnivariateDistribution, k::Integer) = nothing
 
 function product_power(d::LogNormal, k::Integer)
     μ, σ = params(d)
-    return LogNormal(k * μ, sqrt(k) * σ)
+    return LogNormal(k * μ, sqrt(k) * σ; check_args = false)
 end
 
 # ---------------------------------------------------------------------------

@@ -952,13 +952,15 @@ function _complemented(q, allowed::Bool, d, z, points)
     return 1 - _law_integral(_opposite(q), d, z, points)
 end
 
+# Whether the point or an end of the support is `NaN`.
+_is_unknown(d, z) = isnan(z) || isnan(minimum(d)) || isnan(maximum(d))
 # Whether nothing of `d` is at or below `z`. A law whose every part has a point
 # mass has one at its lower end.
 _is_below(d, z) = z < minimum(d) || z == minimum(d) && !_hides_masses(d)
 
 function _numeric_pdf(d, z::Real, points = _law_points(d, typeof(z)))
     S = _quad_eltype(d, z)
-    isnan(z) && return convert(S, NaN)
+    _is_unknown(d, z) && return convert(S, NaN)
     (_is_below(d, z) || z >= maximum(d)) && return zero(S)
     f = _law_integral(_Density(), d, z, points)
     return _narrow(S, max(f, zero(f)))
@@ -966,7 +968,7 @@ end
 
 function _numeric_cdf(d, z::Real, points = _law_points(d, typeof(z)))
     S = _quad_eltype(d, z)
-    isnan(z) && return convert(S, NaN)
+    _is_unknown(d, z) && return convert(S, NaN)
     _is_below(d, z) && return zero(S)
     z >= maximum(d) && return _occ_as(S, occurrence_probability(d))
     p = _complemented(_Below(), _survives(d), d, z, points)
@@ -975,7 +977,7 @@ end
 
 function _numeric_ccdf(d, z::Real)
     S = _quad_eltype(d, z)
-    isnan(z) && return convert(S, NaN)
+    _is_unknown(d, z) && return convert(S, NaN)
     _is_below(d, z) && return one(S)
     z >= maximum(d) && return zero(S)
     points = _law_points(d, typeof(z))
