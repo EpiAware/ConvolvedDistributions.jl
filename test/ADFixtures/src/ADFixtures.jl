@@ -675,6 +675,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [0.1, 0.9, 0.6, 2.2], mass_obs
     )
+    # The first part is narrow, and its weight is fitted.
+    _push!(
+        "Convolved mixture with a narrow part+Gamma logpdf",
+        θ -> begin
+            parts = [LogNormal(θ[1], 0.02), LogNormal(θ[2], 0.6)]
+            mixture = MixtureModel(parts, [θ[3], 1 - θ[3]])
+            return sum(logpdf(convolved(mixture, Gamma(2.0, 1.5)), [5.0, 8.0]))
+        end,
+        [1.5, 1.0, 0.3]
+    )
     _push!(
         "Convolved mixture of censored(LogNormal)+Gamma cdf",
         batched(
