@@ -51,7 +51,8 @@ See also: [`convolve_power`](@ref)
 "
 convolve_pair(a, b) = nothing
 
-convolve_pair(a::Normal, b::Normal) = Distributions.convolve(a, b)
+convolve_pair(a::Normal, b::Normal) =
+    Normal(a.μ + b.μ, sqrt(a.σ^2 + b.σ^2); check_args = false)
 
 # Two laws whose scales, or success probabilities, agree sum to one with that
 # parameter. When they are separate parameters that only happen to agree, each
@@ -71,7 +72,8 @@ function convolve_pair(a::Gamma, b::Gamma)
     return Gamma(shape(a) + shape(b), θ; check_args = false)
 end
 
-convolve_pair(a::Poisson, b::Poisson) = Distributions.convolve(a, b)
+convolve_pair(a::Poisson, b::Poisson) =
+    Poisson(a.λ + b.λ; check_args = false)
 
 function convolve_pair(a::Binomial, b::Binomial)
     succprob(a) ≈ succprob(b) || return nothing
@@ -123,30 +125,34 @@ convolve_power(d::UnivariateDistribution, k::Integer) = nothing
 
 function convolve_power(d::Normal, k::Integer)
     μ, σ = params(d)
-    return Normal(k * μ, sqrt(k) * σ)
+    return Normal(k * μ, sqrt(k) * σ; check_args = false)
 end
 
-convolve_power(d::Exponential, k::Integer) = Gamma(k, scale(d))
+convolve_power(d::Exponential, k::Integer) =
+    Gamma(k, scale(d); check_args = false)
 
 function convolve_power(d::Gamma, k::Integer)
     α, θ = params(d)
-    return Gamma(k * α, θ)
+    return Gamma(k * α, θ; check_args = false)
 end
 
-convolve_power(d::Poisson, k::Integer) = Poisson(k * params(d)[1])
+convolve_power(d::Poisson, k::Integer) =
+    Poisson(k * params(d)[1]; check_args = false)
 
 function convolve_power(d::Binomial, k::Integer)
     n, p = params(d)
-    return Binomial(k * n, p)
+    return Binomial(k * n, p; check_args = false)
 end
 
 function convolve_power(d::NegativeBinomial, k::Integer)
     r, p = params(d)
-    return NegativeBinomial(k * r, p)
+    return NegativeBinomial(k * r, p; check_args = false)
 end
 
-convolve_power(d::Geometric, k::Integer) = NegativeBinomial(k, succprob(d))
-convolve_power(d::Bernoulli, k::Integer) = Binomial(k, succprob(d))
+convolve_power(d::Geometric, k::Integer) =
+    NegativeBinomial(k, succprob(d); check_args = false)
+convolve_power(d::Bernoulli, k::Integer) =
+    Binomial(k, succprob(d); check_args = false)
 
 # ---------------------------------------------------------------------------
 # Pairwise analytic collapse: the n-component fold
@@ -228,6 +234,8 @@ function _convolved_analytic_arm(
     }
     length(components) == 1 &&
         return _evaluate(direct, d, components[1], x)
+    x isa AbstractVector && _has_point_form(generic, d, components, method) &&
+        return _at_each(_by_point_form, d, x, generic, components, method)
     terms = _sum_terms(components...)
     if length(terms) > length(components)
         return generic(Convolved(terms, method), terms, x, method)
@@ -254,6 +262,19 @@ function _convolved_analytic_arm(
     return generic(d2, reduced, x, method)
 end
 
+# Whether `generic` has a method of its own for one point of `components`. For
+# this marker of a point the general method gives `nothing`, and a method of its
+# own does not. It is settled when compiling.
+struct _AnyPoint <: Real end
+_convolved_analytic_arm(
+    generic::F, direct::G, d::Convolved, components::Tuple, x::_AnyPoint,
+    method::AnalyticalSolver
+) where {F, G} = nothing
+_has_point_form(generic::F, d::D, components::C, method::M) where {F, D, C, M} =
+    Base.promote_op(generic, D, C, _AnyPoint, M) !== Nothing
+_by_point_form(d, x, generic::F, components, method) where {F} =
+    generic(d, components, x, method)
+
 @doc "
     convolved_cdf(d, components, x, method)
 
@@ -265,6 +286,8 @@ siblings, so a downstream package adds its own analytic pair by
 defining a method on a two-element tuple TYPE more specific than
 `(Convolved, Tuple, Real, AnalyticalSolver)` -- no registration call
 needed, plain dispatch picks it up.
+A vector of points uses that method at each point. A second method for
+`x::AbstractVector{<:Real}` is needed only to share work between them.
 
 # Examples
 ```jldoctest
@@ -806,7 +829,9 @@ See also: [`convolve_pair`](@ref)
 difference_pair(x, y) = nothing
 
 function difference_pair(x::Normal, y::Normal)
-    return Normal(mean(x) - mean(y), sqrt(var(x) + var(y)))
+    return Normal(
+        mean(x) - mean(y), sqrt(var(x) + var(y)); check_args = false
+    )
 end
 
 @doc "
@@ -1137,7 +1162,7 @@ product_pair(x, y) = nothing
 function product_pair(x::LogNormal, y::LogNormal)
     μx, σx = params(x)
     μy, σy = params(y)
-    return LogNormal(μx + μy, sqrt(σx^2 + σy^2))
+    return LogNormal(μx + μy, sqrt(σx^2 + σy^2); check_args = false)
 end
 
 @doc "
