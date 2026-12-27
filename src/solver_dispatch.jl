@@ -552,7 +552,7 @@ const _QUANTITIES = (
         (1, false),
     ),
     (
-        :logpdf, "log density", true, :logpdf, :_route_logpdf,
+        :logpdf, "log density", true, :logpdf_ad_safe, :_route_logpdf,
         :_fourier_logpdf, (1, true),
     ),
     (
