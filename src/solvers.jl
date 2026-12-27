@@ -34,10 +34,11 @@ Stores a numerical integration solver for use when no analytical solution
 exists for a given distribution pair. When the numeric path is reached the
 stored payload is honoured: the default `GaussLegendre(; n = 64)` keeps the
 native quantile-panelled quadrature, which is within about `1e-6` in a CDF or
-a density. A log density is less accurate far in a tail, by up to about `1e-4`
-where less than `1e-9` of the mass lies beyond. A custom `GaussLegendre(n)` takes `n` nodes in each panel instead,
-for more accuracy, and an Integrals.jl algorithm (with the extension loaded)
-routes the integration window through `IntegralProblem`/`solve`.
+a density. A log density is off by up to a few `1e-4` far in a tail, where less
+than `1e-9` of the mass lies beyond. A custom `GaussLegendre(n)` takes `n`
+nodes in each panel instead, for more accuracy, and an Integrals.jl algorithm
+(with the extension loaded) routes the integration window through
+`IntegralProblem`/`solve`.
 
 # See also
 - [`NumericSolver`](@ref): force the quadrature path.

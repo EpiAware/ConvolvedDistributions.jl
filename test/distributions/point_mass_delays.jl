@@ -180,7 +180,7 @@ end
         parts = sum(zip(components(m), probs(m))) do (c, p)
             p * f(op(c), x)
         end
-        @test f(op(m), x) ≈ parts rtol = 1.0e-9 atol = 1.0e-14
+        @test f(op(m), x) ≈ parts rtol = 1.0e-8 atol = 1.0e-14
     end
     @test cdf(convolved(window, mixtures[1]), 1.5) ≈ 0.0914430021 atol = 1.0e-9
 

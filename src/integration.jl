@@ -27,7 +27,8 @@ empty, and the differentiated hot path is a pure weighted sum with no shared
 mutable state.
 
 `n = 64` is the default and needs no heavy dependency; the
-[`AnalyticalSolver`](@ref) docstring gives its accuracy. Load Integrals.jl and pass an Integrals.jl algorithm
+[`AnalyticalSolver`](@ref) docstring gives its accuracy. Load Integrals.jl and
+pass an Integrals.jl algorithm
 (e.g. `QuadGKJL()`) when adaptive accuracy matters more than
 differentiability. AD support for an Integrals.jl-backed solver is
 backend-dependent: ForwardDiff, ReverseDiff, and Mooncake's forward mode

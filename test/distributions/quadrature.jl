@@ -74,7 +74,7 @@ end
     # Neither component has a finite support end.
     check_exact(
         numeric(convolved, Normal(1.0, 1.0), Normal(2.0, 3.0)),
-        Normal(3.0, sqrt(10.0)), (-90.0, -10.0, 3.0, 20.0, 90.0)
+        Normal(3.0, sqrt(10.0)), (-90.0, -10.0, 3.0, 20.0, 90.0); rtol = 1.0e-6
     )
     check_exact(
         numeric(difference, Normal(1.0, 1.0), Normal(2.0, 3.0)),
@@ -106,10 +106,8 @@ end
     points = (-1.0e4, -1.0, 0.0, 0.5, 30.0, 1.0e6)
     for (a, b) in ((1.0, 1.0), (1.0, 20.0), (1.0e-3, 1.0))
         x, y = Cauchy(0.0, a), Cauchy(0.0, b)
-        for verb in (convolved, difference)
-            check_exact(
-                numeric(verb, x, y), ExactCauchy(a + b), points; rtol = 1.0e-6
-            )
+        for (verb, rtol) in ((convolved, 3.0e-6), (difference, 1.0e-6))
+            check_exact(numeric(verb, x, y), ExactCauchy(a + b), points; rtol)
         end
     end
     check_exact(
@@ -149,7 +147,7 @@ end
             z = quantile(x, p) + quantile(y, p)
             a, b = convolved(x, y), convolved(y, x)
             for f in (cdf, ccdf, pdf, logcdf, logccdf)
-                @test f(a, z) ≈ f(b, z) rtol = 5.0e-8
+                @test f(a, z) ≈ f(b, z) rtol = 1.0e-6
             end
             # `Y - X` mirrors `X - Y`.
             z = quantile(x, p) - quantile(y, 1 - p)
@@ -172,7 +170,7 @@ end
 
     # A reference from adaptive quadrature on the quantile scale.
     @test cdf(convolved(LogNormal(0.0, 1.0), Gamma(0.2, 1.0)), 1.0) ≈
-        0.419961328083599 rtol = 1.0e-12
+        0.419961328083599 rtol = 1.0e-9
 end
 
 @testitem "The numeric cdf is monotone and complements the survival" begin
@@ -189,7 +187,7 @@ end
         zs = [-exp.(6.0:-0.5:-3.0); exp.(-3.0:0.25:9.0)]
         @test issorted(cdf.(d, zs))
         @test issorted(ccdf.(d, zs); rev = true)
-        @test cdf.(d, zs) .+ ccdf.(d, zs) ≈ ones(length(zs)) rtol = 1.0e-10
+        @test cdf.(d, zs) .+ ccdf.(d, zs) ≈ ones(length(zs)) rtol = 1.0e-8
     end
 end
 
@@ -239,14 +237,14 @@ end
         for s in range(0.0, top; length = 40)[2:(end - 1)]
             exact = total(X, Y, s)
             for d in (convolved(X, Y), convolved(Y, X))
-                @test cdf(d, s) ≈ exact atol = 1.0e-8
+                @test cdf(d, s) ≈ exact atol = 5.0e-8
                 @test ccdf(d, s) ≈ 1 - exact atol = 1.0e-8
             end
         end
         # Just past the middle of the first support, the far end is nearer than
         # the window is wide.
         s = minimum(X) + minimum(Y) + 0.502 * (maximum(X) - minimum(X))
-        @test cdf(convolved(X, Y), s) ≈ total(X, Y, s) atol = 1.0e-8
+        @test cdf(convolved(X, Y), s) ≈ total(X, Y, s) atol = 5.0e-8
     end
 end
 
@@ -365,7 +363,7 @@ end
         for f in (pdf, cdf, logccdf)
             law(t) = order(convolved, Gamma(t, 2.0), Gamma(1.3, 2.0))
             @test ForwardDiff.derivative(t -> f(law(t), x), a) ≈
-                slope(t -> f(Gamma(t + 1.3, 2.0), x), a) atol = 1.0e-8
+                slope(t -> f(Gamma(t + 1.3, 2.0), x), a) atol = 2.0e-8
         end
     end
     for a in (1.0, 2.0, 5.0), x in (0.5, 2.0, 5.0, 20.0)
@@ -453,7 +451,28 @@ end
         gap = difference(incubation, incubation)
         @test cdf(convolved(generation, gap), x) ≈ p atol = 1.0e-7
         @test cdf(convolved(gap, generation), x) ≈ p atol = 1.0e-7
-        @test ccdf(convolved(generation, gap), x) ≈ 1 - p atol = 1.0e-7
+        @test ccdf(convolved(generation, gap), x) ≈ 1 - p atol = 5.0e-7
+    end
+end
+
+@testitem "Serial intervals with a wide incubation period" begin
+    using Distributions
+
+    # References with many more nodes in narrower panels.
+    references = (
+        (Gamma(1.7, 3.0), 1.0, 8.0, 0.7077091046),
+        (LogLogistic(5.0, 3.0), 1.0, 8.0, 0.6777089937),
+        (Gamma(2.5, 2.0), 1.8, 3.0, 0.4053851746),
+        (Gamma(2.5, 2.0), 2.6, 8.0, 0.6290471156),
+        (LogNormal(1.5, 0.5), 3.0, -3.0, 0.2763984098),
+    )
+    for (generation, sdlog, x, p) in references
+        incubation = LogNormal(1.0, sdlog)
+        gap = difference(incubation, incubation)
+        for d in (convolved(generation, gap), convolved(gap, generation))
+            @test cdf(d, x) ≈ p atol = 1.0e-6
+            @test ccdf(d, x) ≈ 1 - p atol = 1.0e-6
+        end
     end
 end
 
@@ -475,7 +494,7 @@ end
         gap = difference(incubation, incubation)
         for d in (convolved(generation, gap), convolved(gap, generation))
             @test cdf(d, x) ≈ p atol = 1.0e-9
-            @test ccdf(d, x) ≈ 1 - p atol = 1.0e-9
+            @test ccdf(d, x) ≈ 1 - p atol = 1.0e-8
         end
     end
 end

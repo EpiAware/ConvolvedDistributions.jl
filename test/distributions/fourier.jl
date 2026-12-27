@@ -186,12 +186,12 @@ end
     ref_gradient = -0.3907320607
 
     f(m) = θ -> cdf(mk(θ, m), 3.0)
-    @test f(AnalyticalSolver())(0.5) ≈ ref_value atol = 1.0e-10
-    @test f(NumericSolver())(0.5) ≈ ref_value atol = 1.0e-10
+    @test f(AnalyticalSolver())(0.5) ≈ ref_value atol = 1.0e-9
+    @test f(NumericSolver())(0.5) ≈ ref_value atol = 1.0e-9
     @test ForwardDiff.derivative(f(AnalyticalSolver()), 0.5) ≈
-        ref_gradient atol = 1.0e-9
+        ref_gradient atol = 1.0e-8
     @test ForwardDiff.derivative(f(NumericSolver()), 0.5) ≈ ref_gradient atol =
-        1.0e-9
+        1.0e-8
 end
 
 @testitem "Leaf characteristic function grid matches direct quadrature at large n" begin

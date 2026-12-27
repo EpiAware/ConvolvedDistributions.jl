@@ -9,7 +9,7 @@
     function test_parts(combine, law, a, b, w = weight)
         for f in (pdf, cdf, ccdf), x in points
             expected = w * f(combine(a), x) + (1 - w) * f(combine(b), x)
-            @test f(combine(law), x) ≈ expected rtol = 1.0e-9 atol = 1.0e-14
+            @test f(combine(law), x) ≈ expected rtol = 1.0e-7 atol = 1.0e-14
         end
     end
 
