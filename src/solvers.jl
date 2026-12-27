@@ -33,8 +33,9 @@ numerical integration.
 Stores a numerical integration solver for use when no analytical solution
 exists for a given distribution pair. When the numeric path is reached the
 stored payload is honoured: the default `GaussLegendre(; n = 64)` keeps the
-native quantile-panelled quadrature, a custom `GaussLegendre(n)` raises the
-nodal accuracy, and an Integrals.jl algorithm (with the extension loaded)
+native quantile-panelled quadrature, which is within about `1e-6` in a CDF or
+a density. A custom `GaussLegendre(n)` takes `n` nodes in each panel instead,
+for more accuracy, and an Integrals.jl algorithm (with the extension loaded)
 routes the integration window through `IntegralProblem`/`solve`.
 
 # See also

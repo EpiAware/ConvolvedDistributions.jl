@@ -26,9 +26,8 @@ A solver held inside a law that an AD backend differentiates is therefore
 empty, and the differentiated hot path is a pure weighted sum with no shared
 mutable state.
 
-`n = 64` is accurate to about `1e-13` on the smooth, density-weighted
-integrands used in this package. This is the core default and needs no
-heavy dependency. Load Integrals.jl and pass an Integrals.jl algorithm
+`n = 64` is the default and needs no heavy dependency; the
+[`AnalyticalSolver`](@ref) docstring gives its accuracy. Load Integrals.jl and pass an Integrals.jl algorithm
 (e.g. `QuadGKJL()`) when adaptive accuracy matters more than
 differentiability. AD support for an Integrals.jl-backed solver is
 backend-dependent: ForwardDiff, ReverseDiff, and Mooncake's forward mode
@@ -84,9 +83,11 @@ const _PANEL_PROBS = (
     1 - 1.0e-4, 1 - 1.0e-6,
 )
 
-# The rule applied to each quadrature panel. With eight nodes the
-# error of a delay plus the difference of two others passes 1e-6.
+# The rule applied to each quadrature panel.
 const _PANEL_GL = _GL(10)
+# That of the panels between the mesh points of a pair. Its nodes set the
+# accuracy stated for the default solver, and most of the time taken.
+const _MESH_GL = _GL(8)
 
 # The reference rule held at the element type `T`. `Float64` (and every type
 # that is not a `Float16`/`Float32`, such as a `Dual` or `BigFloat`) keeps the
