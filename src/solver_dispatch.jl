@@ -200,10 +200,7 @@ function _collapse_with_head(head, rest::Tuple)
 end
 
 # Fold `components` down to a single analytic distribution by repeated
-# pairwise collapse, or `nothing` when the fold gets stuck. Used both for
-# `_maybe_analytic(d::Convolved)` (TestUtils' generic "is `d` fully
-# analytic" check) and, at construction time only, to help resolve
-# `evaluation_path` (see `_resolve_closed_form` below).
+# pairwise collapse, or `nothing` when the fold gets stuck.
 function _fully_collapse(components::Tuple)
     remaining = components
     while length(remaining) > 1
@@ -613,46 +610,17 @@ end
 # Closed-form resolution
 # ---------------------------------------------------------------------------
 #
-# `evaluation_path`/`has_closed_form`/`is_exact` must answer without a
-# method-table probe on every `pdf`/`cdf` call -- the actual evaluation
-# above never runs one; it is plain dispatch, falling back to the
-# `NumericSolver` arm exactly like CensoredDistributions'
-# `primarycensored_cdf`. A `which()` comparison against the generic
-# `Tuple` fallback IS still how the family-specific pair closed forms
-# (uncollapsible via `convolve_pair`, e.g. the Gamma+Uniform
-# uniform-window forms) get detected for `evaluation_path`'s per-quantity
-# report. It runs only when `evaluation_path`/`has_closed_form`/`is_exact`
-# is asked, from `_is_analytic` below, and its answer is cached per type
-# combination (`_MORE_SPECIFIC_PAIR_CACHE`). Construction and evaluation never
-# run it: building a `Convolved` inside a differentiated function (every
-# gradient evaluation of a model) costs a field copy, not six lock-and-`Dict`
-# lookups.
+# `evaluation_path`, `has_closed_form` and `is_exact` ask these functions which
+# quantities of a sum have a closed form. Building and evaluating a law never
+# do: they rely on plain dispatch.
 
-# Whether `generic`'s `AnalyticalSolver` method for `components` resolves
-# to something more specific than the untyped-`Tuple` fallback -- i.e. a
-# registered pair-specific closed form rather than the collapse-or-numeric
-# fallback itself. Called only from `_resolve_closed_form`, at
-# construction.
+# Whether `generic` has a method for these `components` that is more specific
+# than the one for any tuple, such as the closed form of a `Gamma` and a
+# `Uniform`.
 #
-# Type-keyed cache, not a per-call `which()` probe: the answer is
-# entirely a function of `typeof(generic)`/`typeof(components)`/
-# `typeof(method)`, so it is computed once per distinct type combination
-# and reused after that. A `Convolved` rebuilt on every gradient
-# evaluation inside a Turing model then only ever does a `Dict` lookup
-# and a cheap `Base.get_world_counter()` read, not a `which()` call --
-# `which()` is what was landing in the AD tape as a `foreigncall`
-# Mooncake forward mode has no `frule!!` for; `get_world_counter()`
-# traces through it cleanly. The lock guards concurrent first-touch
-# writes from a multi-threaded sampler (e.g. parallel NUTS chains); a
-# `Dict` read/write race, unlike a stale answer, would corrupt the cache
-# outright.
-#
-# Each entry is stamped with the world it was resolved in and
-# recomputed once the world has moved on, so a pair-specific method
-# defined after a type combination was first cached (e.g. a downstream
-# package loaded mid-session, or a new method added interactively) is
-# picked up on the next construction rather than staying invisible for
-# the rest of the process.
+# The answer depends only on the types, so it is kept for each combination of
+# them. It is found again once the world age has moved on, which picks up a
+# method defined since. The lock is for threads that ask at the same time.
 const _MORE_SPECIFIC_PAIR_CACHE = Dict{
     Tuple{DataType, DataType, DataType}, Tuple{UInt, Bool},
 }()
@@ -689,16 +657,9 @@ const _CONVOLVED_QUANTITY_GENERICS = (
     convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
 )
 
-# Per-quantity closed-form answer for `components` under `method`,
-# resolved once at construction (see the section banner above).
-# `NumericSolver` always answers `false` for every quantity -- that
-# method explicitly requests the numeric path. Under `AnalyticalSolver`,
-# a quantity is analytic when the whole tuple collapses to one
-# distribution via pairwise `convolve_pair` (every quantity is then
-# analytic, since a genuine `Distributions.jl` object answers all of
-# them) OR a pair-specific method is registered for that particular
-# quantity (checked per quantity: a pair may register a closed form for
-# some quantities and not others).
+# Whether each quantity of a sum of `components` has a closed form. All do when
+# the components collapse to one distribution, and otherwise those with a method
+# for these components.
 function _resolve_closed_form(::Tuple, ::AbstractSolverMethod)
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(ntuple(_ -> false, 6))
 end
@@ -717,12 +678,7 @@ function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(flags)
 end
 
-# `Convolved`'s `evaluation_path` route check: the answer
-# `_resolve_closed_form` gives for the component and method types, looked
-# up when asked and never on a `pdf`/`cdf` call. Three-or-more components,
-# `Difference`, `Product`, and `Ratio` answer via
-# `interface.jl`'s generic `_maybe_analytic`-based fallback instead,
-# unaffected by this override.
+# The other laws use the general method in `interface.jl`.
 function _is_analytic(d::Convolved, f::F) where {F}
     i = findfirst(==(nameof(f)), _CONVOLVED_QUANTITY_KEYS)
     i === nothing && return _maybe_analytic(d) !== nothing
