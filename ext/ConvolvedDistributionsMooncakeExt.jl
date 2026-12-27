@@ -142,7 +142,7 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_pair_points), Any, Any, Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_part_points), Any, Any, Any,
+    typeof(_part_points), Any, Any,
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_pair_mesh), Any, Any, Any, Any, Any, Any, Any, Any, Any, Any, Any,

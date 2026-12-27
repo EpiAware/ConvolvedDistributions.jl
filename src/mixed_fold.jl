@@ -426,6 +426,8 @@ _moved_integral(
     q, op, quad::F, ::Val{false}, moved, C, z, tlo, thi, points
 ) where {F} = _pair_integral(q, op, quad, C, moved, z, tlo, thi, points)
 _moved(d, k) = Distributions.AffineDistribution(float(k), 1.0, d)
+_moved_points(p::_SplitPoints, k, of_c) =
+    _SplitPoints(map(x -> _moved_points(x, k, of_c), p.parts))
 function _moved_points(p::_PairPoints{T}, k, ::Val{of_c}) where {T, of_c}
     c = of_c ? map(x -> x + T(k), p.c) : p.c
     r = of_c ? p.r : map(x -> x + T(k), p.r)

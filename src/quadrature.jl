@@ -599,9 +599,20 @@ struct _PairPoints{T}
     cpeaks::NTuple{2, T}
     rpeaks::NTuple{2, T}
 end
+# Those of each part, for a pair with a mixture in it.
+struct _SplitPoints{P}
+    parts::Vector{P}
+end
 @noinline function _pair_points(C, R, ::Type{T}) where {T}
     # A count is summed over, so only what it is added to needs points.
     c, r = last(_count_and_delay(C)), last(_count_and_delay(R))
+    if _is_by_parts(c)
+        parts = [_pair_points(x, r, T) for (_, x) in _mixed_parts(c)]
+        return _SplitPoints(parts)
+    elseif _is_by_parts(r)
+        parts = [_pair_points(c, x, T) for (_, x) in _mixed_parts(r)]
+        return _SplitPoints(parts)
+    end
     return _smooth_pair_points(_between_masses(c), _between_masses(r), T)
 end
 function _smooth_pair_points(C, R, ::Type{T}) where {T}
@@ -616,7 +627,7 @@ end
 # the quantity `q` at `z`; see the top of this file. `quad(g, a, b)` integrates
 # one panel. The point masses of a law are terms of their own.
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
-    (_mixes_masses(C) || _mixes_masses(R)) &&
+    (_is_by_parts(C) || _is_by_parts(R)) &&
         return _mixture_integral(q, op, quad, C, R, z, tlo, thi, points)
     counts, delay = _count_and_delay(C)
     counts === nothing || return _count_integral(
@@ -902,7 +913,8 @@ function _law_points(d, ::Type{Z}) where {Z}
     return _pair_points(C, R, T)
 end
 
-function _law_side(d, z, points)
+_law_side(d, z, ::_SplitPoints) = 0
+function _law_side(d, z, points::_PairPoints)
     op, C, R = _pair(d)
     # The points of a part with a count are those of the delay in it.
     (_adds_count(C) || _adds_count(R)) && return 0
@@ -1058,8 +1070,14 @@ function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
         minimum(X), maximum(X), x
     )
 end
-@noinline _expectation_points(X, points) =
-    _smooth_expectation_points(_between_masses(X), points)
+@noinline function _expectation_points(X, points)
+    _is_by_parts(X) || return _smooth_expectation_points(
+        _between_masses(X), points
+    )
+    return _SplitPoints(
+        [_expectation_points(x, points) for (_, x) in _mixed_parts(X)]
+    )
+end
 function _smooth_expectation_points(X, points)
     x = _mesh_points(X, Float64)
     none = (Inf, Inf)

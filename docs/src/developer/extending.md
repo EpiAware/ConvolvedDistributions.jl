@@ -279,6 +279,7 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
   A combination refuses a part with a weight.
 - `density_breaks(d)` is the points inside the support where the density of `d` jumps or has a corner, and is empty unless the type says otherwise.
   Define a method for a delay that starts, stops or changes its hazard at given times.
+  Define one too for a law that holds a mixture with a narrow part, as [`ConvolvedDistributions.density_breaks`](@ref) shows.
   Without one, a sum with such a delay is less accurate, with no error.
 
 The built-in members follow these rules.

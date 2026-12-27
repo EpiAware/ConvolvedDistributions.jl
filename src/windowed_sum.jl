@@ -29,6 +29,7 @@ struct _PastSupport{T <: Real}
 end
 Base.minimum(::_PastSupport) = -Inf
 Base.maximum(::_PastSupport) = Inf
+_past_support(p::_SplitPoints) = _SplitPoints(map(_past_support, p.parts))
 _past_support(p::_PairPoints{T}) where {T} = _PairPoints{T}(
     p.c, map(_ -> T(NaN), p.r), p.cpowers, (T(Inf), T(Inf)),
     p.cpeaks, (T(Inf), T(Inf))
@@ -47,7 +48,7 @@ _kernel(::_Excess, op, R::_PastSupport, t, r) = R.mean - r
 
 _pair(d::_WindowedSum) = (_Sum(), d.components[2], d.components[1])
 
-function _law_side(d::_WindowedSum, z, points)
+function _law_side(d::_WindowedSum, z, points::_PairPoints)
     window = d.components[3]
     s1, s2 = z - primal(maximum(window)), z - primal(minimum(window))
     _side(_Sum(), s2, points.c, points.r) == -1 && return -1
