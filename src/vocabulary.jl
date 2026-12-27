@@ -375,3 +375,59 @@ function _truncated_parts(d, parts)
     cut = [(p, truncated_ad_safe(c, d.lower, d.upper)) for (p, c) in parts]
     return [(p * c.tp / d.tp, c) for (p, c) in cut if primal(c.tp) > 0]
 end
+
+@doc raw"""
+    density_scale(law)
+
+The width over which the density of `law` changes, or `0.0` when it is not
+known.
+
+A package that scores many dates with one set of points uses it to tell whether
+those points are close enough together.
+It is known for a `Gamma`, `Exponential`, `Weibull`, `LogNormal`, `Normal` and
+`Uniform`, for one of these that is truncated, shifted or scaled, and for a
+mixture of any of them.
+
+Add a method for a law of your own whose density is smooth between its ends and
+its [`density_breaks`](@ref), and is not infinite except at zero.
+Its standard deviation will do for a law with one peak and no sharp start.
+
+# Arguments
+- `law`: a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.density_scale(Normal(5.0, 2.0)),
+ConvolvedDistributions.density_scale(Beta(2.0, 3.0))
+
+# output
+
+(2.0, 0.0)
+```
+"""
+density_scale(law) = 0.0
+density_scale(law::Normal) = Float64(primal(std(law)))
+density_scale(law::Union{Exponential, Gamma, LogNormal, Uniform, Weibull}) =
+    _skewed_scale(primal_distribution(law))
+density_scale(law::Distributions.Truncated) = density_scale(law.untruncated)
+density_scale(law::UnivariateMixture) =
+    minimum(density_scale, components(law))
+# A density that is infinite at zero would be so at another time.
+density_scale(law::Distributions.AffineDistribution) =
+    iszero(law.μ) && law.σ > 0 || !_starts_infinite(law.ρ) ?
+    Float64(primal(abs(law.σ))) * density_scale(law.ρ) : 0.0
+
+# This is well below the standard deviation for a skewed law, whose mass sits
+# near its start.
+function _skewed_scale(law)
+    s, m = Float64(std(law)), Float64(mean(law) - minimum(law))
+    isnan(s) && return s
+    isfinite(s) && isfinite(m) && return s * m / (s + m)
+    return Float64(quantile(law, 0.75) - quantile(law, 0.25))
+end
+function _starts_infinite(law)
+    plain = primal_distribution(law)
+    return isinf(pdf(plain, minimum(plain)))
+end

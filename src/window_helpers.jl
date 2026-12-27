@@ -181,6 +181,8 @@ true
 "
 partial_expectation(component::Union{_TailLaw, _MeanTailLaw}) =
     _partial_mean(component, false)
+partial_expectation(component) =
+    _no_partial_mean(partial_expectation, component)
 
 @doc raw"
 
@@ -207,6 +209,19 @@ true
 "
 upper_partial_expectation(component::Union{_TailLaw, _MeanTailLaw}) =
     _partial_mean(component, true)
+upper_partial_expectation(component) =
+    _no_partial_mean(upper_partial_expectation, component)
+function _no_partial_mean(f, component)
+    name = nameof(typeof(component))
+    throw(
+        ArgumentError(
+            "`$f` has no method for a `$name`. Add " *
+                "`ConvolvedDistributions.$f(::$name)`, pass that function " *
+                "as the last argument, or use " *
+                "`cdf(convolved(component, window), x)`, which needs neither."
+        )
+    )
+end
 
 function _partial_mean(d, upper)
     # An unknown parameter gives `NaN`, as it does in a CDF.
