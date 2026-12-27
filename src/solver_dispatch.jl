@@ -451,7 +451,7 @@ function _analytic(
         generic::F, direct::G, d::Convolved, parts::Tuple, x, method
     ) where {F, G}
     length(parts) == 1 && return _closed(direct, d, parts[1], x)
-    x isa AbstractVector && _has_point_form(generic, d, parts, method) &&
+    x isa AbstractVector && has_point_method(generic, parts) &&
         return _at_each(_by_point_form, d, x, generic, parts, method)
     terms = _sum_terms(parts...)
     length(terms) > length(parts) &&
@@ -462,15 +462,41 @@ function _analytic(
     return generic(Convolved(reduced, method), reduced, x, method)
 end
 
-# Whether `generic` has a method of its own for one point of `parts`. For this
-# marker of a point the general method gives `nothing`, and a method of its own
-# does not. It is settled when compiling.
-struct _AnyPoint <: Real end
-_analytic(
-    generic::F, direct::G, d::Convolved, parts::Tuple, x::_AnyPoint, method
-) where {F, G} = nothing
-_has_point_form(generic::F, d::D, parts::C, method::M) where {F, D, C, M} =
-    Base.promote_op(generic, D, C, _AnyPoint, M) !== Nothing
+@doc raw"""
+    has_point_method(quantity, components)
+
+Whether `quantity`, such as [`convolved_cdf`](@ref), has a method for one point
+of these `components` that a vector of points should use at each point.
+
+Set it to `true` for a pair of your own that you give such a method.
+Leave it for a pair that also has a method for a vector.
+
+# Arguments
+- `quantity`: the function with the method.
+- `components`: the tuple of laws that are added.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: Convolved, convolved_cdf, has_point_method
+
+const WindowedRayleigh = Tuple{Uniform, Rayleigh}
+ConvolvedDistributions.convolved_cdf(
+    d::Convolved, (u, r)::WindowedRayleigh, x::Real, ::AnalyticalSolver
+) = cdf(convolved(r, u), x)
+ConvolvedDistributions.has_point_method(
+    ::typeof(convolved_cdf), ::WindowedRayleigh
+) = true
+
+d = convolved(Uniform(0.0, 1.0), Rayleigh(2.0))
+cdf(d, [1.0, 3.0]) == [cdf(d, 1.0), cdf(d, 3.0)]
+
+# output
+
+true
+```
+"""
+has_point_method(quantity, components) = false
 _by_point_form(d, x, generic::F, parts, method) where {F} =
     generic(d, parts, x, method)
 
@@ -552,7 +578,8 @@ for (L, stem, value) in (
     X = batch && L in (:Convolved, :Compound) ? _Points : Real
     x = quantity === :quantile ? "probability `x`" : "`x`"
     points = batch && L === :Convolved ?
-        "\nA vector of points uses that method at each point." : ""
+        "\nSet [`has_point_method`](@ref) as well for a vector of points to " *
+        "use that\nmethod at each point." : ""
     doc = """
         $generic(d, parts, x, method)
 

@@ -1111,7 +1111,12 @@ end
     ) ≈ slope(s -> cdf(convolved(Exponential(s), window), 3.0))
 
     # Methods for the partial means serve calls that do not pass them.
-    @test_throws MethodError uniform_window_cdf(own, window, 3.0)
+    @test_throws "Add `ConvolvedDistributions.partial_expectation(" (
+        uniform_window_cdf(own, window, 3.0)
+    )
+    @test_throws "Add `ConvolvedDistributions.upper_partial_expectation(" (
+        uniform_window_ccdf(own, window, 3.0, below(own))
+    )
     ConvolvedDistributions.partial_expectation(d::OwnWaiting) = below(d)
     ConvolvedDistributions.upper_partial_expectation(d::OwnWaiting) = above(d)
     @test Base.invokelatest(uniform_window_cdf, own, window, points) ==

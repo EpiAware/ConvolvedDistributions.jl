@@ -1,7 +1,7 @@
 @testitem "a batch uses a closed form given for one point" begin
     using ConvolvedDistributions, Distributions, ForwardDiff
-    using ConvolvedDistributions: Convolved, _has_point_form, convolved_cdf,
-        convolved_logpdf, convolved_pdf
+    using ConvolvedDistributions: Convolved, convolved_cdf, convolved_logpdf,
+        has_point_method
 
     # An exponential delay with no density of its own, so that quadrature fails.
     struct OwnDelay{T <: Real} <: ContinuousUnivariateDistribution
@@ -22,6 +22,9 @@
             calls[] += 1
             return $g(known(d), x)
         end
+        @eval ConvolvedDistributions.has_point_method(
+            ::typeof($f), ::OwnPair
+        ) = true
     end
 
     law(s) = convolved(Uniform(0.0, 1.0), OwnDelay(s))
@@ -35,11 +38,5 @@
         @test ForwardDiff.derivative(s -> sum(f(law(s), xs)), 2.0) ≈
             ForwardDiff.derivative(s -> sum(f(known(law(s)), xs)), 2.0)
     end
-    # The package has forms of its own for neither of these.
-    has(f, d) = _has_point_form(f, d, d.components, d.method)
-    numeric = convolved(Gamma(2.0, 1.0), LogNormal(1.0, 0.5))
-    for f in (convolved_cdf, convolved_pdf, convolved_logpdf)
-        @test !has(f, numeric)
-    end
-    @test has(convolved_cdf, d)
+    @test !has_point_method(convolved_cdf, (Gamma(2.0, 1.0), OwnDelay(1.0)))
 end

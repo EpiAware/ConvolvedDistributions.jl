@@ -263,3 +263,36 @@ end
         @test iszero(cdf_ad_safe(d, minimum(d) - 0.1))
     end
 end
+
+@testitem "density_scale is the width a density changes over" begin
+    using ConvolvedDistributions: density_scale
+    using Distributions, ForwardDiff
+
+    g, n = Gamma(4.0, 1.5), Normal(3.0, 0.5)
+    @test density_scale(n) == 0.5
+    @test density_scale(g) ≈ 3 * 6 / (3 + 6)
+    @test density_scale(truncated(g; upper = 9.0)) == density_scale(g)
+    @test density_scale(2.0 * g + 1.0) ≈ 2 * density_scale(g)
+    @test density_scale(MixtureModel([g, Gamma(400.0, 0.01)])) ==
+        density_scale(Gamma(400.0, 0.01))
+    @test density_scale(MixtureModel([g, n])) == 0.5
+    # Its variance is too large for a number.
+    @test isfinite(density_scale(LogNormal(0.0, 40.0)))
+    @test isnan(density_scale(Gamma(NaN, 1.0; check_args = false)))
+
+    # Not known, or infinite at a time after zero.
+    steep = Gamma(0.5, 2.0)
+    @test density_scale(steep) > 0
+    @test density_scale(3.0 * steep) ≈ 3 * density_scale(steep)
+    for law in (Beta(2.0, 3.0), Poisson(3.0), steep + 1.0, -1.0 * steep)
+        @test density_scale(law) == 0
+    end
+
+    # It is a plain number, also while a parameter is differentiated.
+    ForwardDiff.derivative(2.0) do s
+        for law in (Gamma(s, 1.0), Normal(0.0, s), 2.0 * Gamma(s, s))
+            @test @inferred(density_scale(law)) isa Float64
+        end
+        s
+    end
+end
