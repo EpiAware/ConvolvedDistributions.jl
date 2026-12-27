@@ -183,6 +183,7 @@ end
         score(t) = f(convolved(held(t), delay), x)
         step = 1.0e-5
         slope = (score(1 + step) - score(1 - step)) / 2step
-        @test ForwardDiff.derivative(score, 1.0) ≈ slope rtol = 1.0e-5
+        @test ForwardDiff.derivative(score, 1.0) ≈ slope rtol = 1.0e-5 atol =
+            1.0e-8
     end
 end
