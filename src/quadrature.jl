@@ -926,11 +926,14 @@ end
 (::_PanelRule{Nothing})(g::G, a, b) where {G} =
     gl_integrate(g, a, b, _MESH_GL)
 (rule::_PanelRule)(g::G, a, b) where {G} = integrate(rule.solver, g, a, b)
-_panel_rule(solver) = _PanelRule(solver)
-_panel_rule(::GaussLegendre{_DEFAULT_NODES}) = _PanelRule(nothing)
-
-# That of an expectation, whose integrand can grow into the tails.
-_moment_rule(g::G, a, b) where {G} = gl_integrate(g, a, b, _PANEL_GL)
+# The rule of an expectation, whose integrand can grow into the tails.
+_fine_rule(g::G, a, b) where {G} = gl_integrate(g, a, b, _PANEL_GL)
+# A difference peaks inside its support, as a sum with one in it can, and needs
+# more nodes.
+_panel_rule(d) = _panel_rule(d, d.method.solver)
+_panel_rule(d, solver) = _PanelRule(solver)
+_panel_rule(d, ::GaussLegendre{_DEFAULT_NODES}) =
+    _has_peak(d) ? _fine_rule : _PanelRule(nothing)
 
 # The mesh points of a law's pair, for a point of type `Z`.
 function _law_points(d, ::Type{Z}) where {Z}
@@ -949,14 +952,14 @@ end
 
 function _law_integral(q::_Quantity, d, z, points)
     op, C, R = _pair(d)
-    quad = _panel_rule(d.method.solver)
+    quad = _panel_rule(d)
     return _pair_integral(q, op, quad, C, R, z, minimum(C), maximum(C), points)
 end
 # A denominator on both sides of zero splits there: `R <= z t` turns into
 # `R >= z t` for a negative `t`.
 function _law_integral(q::_Quantity, d::Ratio, z, points)
     op, C, R = _pair(d)
-    quad = _panel_rule(d.method.solver)
+    quad = _panel_rule(d)
     lo, hi = minimum(C), maximum(C)
     result = zero(_pair_float(C, R, _quad_float(typeof(z))))
     if hi > 0
@@ -1092,7 +1095,7 @@ end
 function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
     x = _expectation_points(X, points)
     return _pair_integral(
-        _Expected(g), _Sum(), _moment_rule, X, _Everywhere(), 0.0,
+        _Expected(g), _Sum(), _fine_rule, X, _Everywhere(), 0.0,
         minimum(X), maximum(X), x
     )
 end
