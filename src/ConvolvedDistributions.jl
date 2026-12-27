@@ -83,7 +83,7 @@ import EpiAwareADTools
 using EpiAwareADTools: primal, primal_distribution, pdf_ad_safe,
     cdf_ad_safe, ccdf_ad_safe, logcdf_ad_safe,
     logccdf_ad_safe, logpdf_ad_safe, safe_partype,
-    forward_differentiated, map_params
+    forward_differentiated, map_params, truncated_ad_safe
 
 import FastGaussQuadrature  # Gauss-Legendre nodes for the default solver
 import SpecialFunctions     # gamma() for the native analytic-pair closed forms

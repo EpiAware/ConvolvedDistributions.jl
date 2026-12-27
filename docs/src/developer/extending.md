@@ -258,7 +258,7 @@ The second verifies each leaf you pass it, before the first density computation 
 
 ## Shared vocabulary
 
-This package owns five small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
+This package owns six small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
 They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
 
 - `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped.
@@ -279,8 +279,10 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
   A combination refuses a part with a weight.
 - `density_breaks(d)` is the points inside the support where the density of `d` jumps or has a corner, and is empty unless the type says otherwise.
   Define a method for a delay that starts, stops or changes its hazard at given times.
-  Define one too for a law that holds a mixture with a narrow part, as [`ConvolvedDistributions.density_breaks`](@ref) shows.
   Without one, a sum with such a delay is less accurate, with no error.
+- `mixture_parts(d)` is the `(weight, law)` pairs whose weighted sum is `d`, and is `d` itself with a weight of one unless it is a mixture.
+  Define a method for a type that holds another law, so that a mixture inside it is seen; [`ConvolvedDistributions.mixture_parts`](@ref) has an example.
+  Without one, a part much narrower than the rest can be missed, with no error.
 
 The built-in members follow these rules.
 The function `get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components.

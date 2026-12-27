@@ -606,12 +606,11 @@ end
 @noinline function _pair_points(C, R, ::Type{T}) where {T}
     # A count is summed over, so only what it is added to needs points.
     c, r = last(_count_and_delay(C)), last(_count_and_delay(R))
-    if _is_by_parts(c)
-        parts = [_pair_points(x, r, T) for (_, x) in _mixed_parts(c)]
-        return _SplitPoints(parts)
-    elseif _is_by_parts(r)
-        parts = [_pair_points(c, x, T) for (_, x) in _mixed_parts(r)]
-        return _SplitPoints(parts)
+    cs, rs = _integral_parts(c), _integral_parts(r)
+    if !_is_whole(cs)
+        return _SplitPoints([_pair_points(x, r, T) for (_, x) in cs])
+    elseif !_is_whole(rs)
+        return _SplitPoints([_pair_points(c, x, T) for (_, x) in rs])
     end
     return _smooth_pair_points(_between_masses(c), _between_masses(r), T)
 end
@@ -627,8 +626,10 @@ end
 # the quantity `q` at `z`; see the top of this file. `quad(g, a, b)` integrates
 # one panel. The point masses of a law are terms of their own.
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
-    (_is_by_parts(C) || _is_by_parts(R)) &&
-        return _mixture_integral(q, op, quad, C, R, z, tlo, thi, points)
+    cs, rs = _integral_parts(C), _integral_parts(R)
+    _is_whole(cs) && _is_whole(rs) || return _mixture_integral(
+        q, op, quad, C, R, z, tlo, thi, points, cs, rs
+    )
     counts, delay = _count_and_delay(C)
     counts === nothing || return _count_integral(
         q, op, quad, Val(true), counts, delay, R, z, tlo, thi, points
@@ -1071,12 +1072,11 @@ function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
     )
 end
 @noinline function _expectation_points(X, points)
-    _is_by_parts(X) || return _smooth_expectation_points(
-        _between_masses(X), points
+    xs = _integral_parts(X)
+    _is_whole(xs) || return _SplitPoints(
+        [_expectation_points(x, points) for (_, x) in xs]
     )
-    return _SplitPoints(
-        [_expectation_points(x, points) for (_, x) in _mixed_parts(X)]
-    )
+    return _smooth_expectation_points(_between_masses(X), points)
 end
 function _smooth_expectation_points(X, points)
     x = _mesh_points(X, Float64)

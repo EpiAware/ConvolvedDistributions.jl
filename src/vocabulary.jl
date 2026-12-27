@@ -229,11 +229,8 @@ changes at given times, adds a method that returns them as a tuple or a vector.
 The fallback returns none.
 The ends of the support are known already and need not be listed.
 
-A `MixtureModel` is taken a part at a time and needs no method.
-A law of your own that holds a mixture does, as its parts cannot be seen and a
-narrow one can be missed.
-Give the centre of a narrow part, points about six standard deviations either
-side of it, and where another part starts.
+A law that holds a mixture says so with
+[`ConvolvedDistributions.mixture_parts`](@ref) instead.
 
 # Arguments
 - `d`: a distribution.
@@ -247,34 +244,6 @@ ConvolvedDistributions.density_breaks(Gamma(2.0, 1.5))
 # output
 
 ()
-```
-
-A law with 30% of its mass within a few minutes of 4.5 days:
-
-```jldoctest
-using ConvolvedDistributions, Distributions
-
-struct MostlyGamma <: ContinuousUnivariateDistribution end
-parts(::MostlyGamma) =
-    MixtureModel([Normal(4.5, 0.003), Gamma(3.0, 1.0)], [0.3, 0.7])
-Base.minimum(::MostlyGamma) = -Inf
-Base.maximum(::MostlyGamma) = Inf
-for f in (:pdf, :logpdf, :cdf, :quantile)
-    @eval Distributions.$f(d::MostlyGamma, x::Real) = $f(parts(d), x)
-end
-ConvolvedDistributions.density_breaks(::MostlyGamma) =
-    (0.0, 4.5 - 6 * 0.003, 4.5, 4.5 + 6 * 0.003)
-
-d = MostlyGamma()
-delay = Gamma(2.0, 1.5)
-isapprox(
-    logpdf(convolved(d, delay), 8.0), logpdf(convolved(parts(d), delay), 8.0);
-    atol = 1.0e-6
-)
-
-# output
-
-true
 ```
 """
 density_breaks(d) = ()
@@ -317,4 +286,92 @@ density_breaks(d::Ratio) = _pair_breaks(/, d)
 function _pair_breaks(op, d)
     _smooth_parts(d, (d.x, d.y)) && return ()
     return _meetings(op, _places(d.x), _places(d.y))
+end
+
+@doc raw"""
+    mixture_parts(d)
+
+The laws whose weighted sum is `d`, as `(weight, law)` pairs to iterate over.
+
+A law that is not a mixture gives itself, with a weight of one.
+A `MixtureModel` gives its components, also inside a law that is truncated,
+censored, or shifted and scaled, and each part is then truncated, censored or
+moved in the same way.
+A part that a truncation removes is left out.
+
+An integral over a mixture is taken a part at a time, as a part much narrower
+than the rest can otherwise be missed.
+A package whose distribution wraps another adds a method, so that a mixture
+inside it is seen.
+
+# Arguments
+- `d`: a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: mixture_parts
+
+d = MixtureModel([Gamma(2.0, 1.0), Normal(4.5, 0.01)], [0.7, 0.3])
+[(weight, mean(part)) for (weight, part) in mixture_parts(2.0 * d)]
+
+# output
+
+2-element Vector{Tuple{Float64, Float64}}:
+ (0.7, 4.0)
+ (0.3, 9.0)
+```
+
+A law of your own that is a mixture gives the parts of it:
+
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+struct MostlyGamma <: ContinuousUnivariateDistribution end
+law(::MostlyGamma) =
+    MixtureModel([Normal(4.5, 0.003), Gamma(3.0, 1.0)], [0.3, 0.7])
+Base.minimum(::MostlyGamma) = -Inf
+Base.maximum(::MostlyGamma) = Inf
+for f in (:pdf, :logpdf, :cdf, :quantile)
+    @eval Distributions.$f(d::MostlyGamma, x::Real) = $f(law(d), x)
+end
+ConvolvedDistributions.mixture_parts(d::MostlyGamma) =
+    ConvolvedDistributions.mixture_parts(law(d))
+
+d = MostlyGamma()
+delay = Gamma(2.0, 1.5)
+logpdf(convolved(d, delay), 8.0) ≈ logpdf(convolved(law(d), delay), 8.0)
+
+# output
+
+true
+```
+
+One that changes the law it holds changes each part in the same way:
+
+```julia
+ConvolvedDistributions.mixture_parts(d::Delayed) = [
+    (weight, Delayed(part, d.by))
+        for (weight, part) in ConvolvedDistributions.mixture_parts(d.delay)
+]
+```
+"""
+mixture_parts(d) = ((1, d),)
+mixture_parts(d::UnivariateMixture) = zip(probs(d), components(d))
+mixture_parts(d::Distributions.AffineDistribution) =
+    _map_parts(c -> d.μ + d.σ * c, d, mixture_parts(d.ρ))
+mixture_parts(d::Distributions.Censored) = _map_parts(
+    c -> Distributions.censored(c, d.lower, d.upper), d,
+    mixture_parts(d.uncensored)
+)
+mixture_parts(d::Distributions.Truncated) =
+    _truncated_parts(d, mixture_parts(d.untruncated))
+
+# One part is the law itself.
+_map_parts(f, d, ::Tuple{Any}) = ((1, d),)
+_map_parts(f, d, parts) = [(p, f(c)) for (p, c) in parts]
+_truncated_parts(d, ::Tuple{Any}) = ((1, d),)
+function _truncated_parts(d, parts)
+    cut = [(p, truncated_ad_safe(c, d.lower, d.upper)) for (p, c) in parts]
+    return [(p * c.tp / d.tp, c) for (p, c) in cut if primal(c.tp) > 0]
 end

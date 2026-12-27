@@ -80,30 +80,15 @@ _hides_masses(d::Union{Difference, Product, Ratio}) =
 _hides_masses(d::UnivariateMixture) = any(_hides_masses, components(d))
 _hides_masses(d::Distributions.Truncated) = _has_masses(d.untruncated)
 
-# An integral over a mixture is the sum of those over its parts. It is taken a
-# part at a time, as the quantiles of the mixture do not show a narrow part. A
-# truncated, scaled or censored mixture is a mixture too.
-_is_by_parts(d) = _mixes_masses(d)
-_is_by_parts(::UnivariateMixture{Continuous}) = true
-_is_by_parts(d::Distributions.AffineDistribution) = _is_by_parts(d.ρ)
-_is_by_parts(d::Distributions.Censored) = _is_by_parts(d.uncensored)
-_is_by_parts(d::Distributions.Truncated) =
-    _is_by_parts(d.untruncated) && !_has_masses(d.untruncated)
-_mixed_parts(d::UnivariateMixture) = zip(probs(d), components(d))
-_mixed_parts(d::Distributions.AffineDistribution) =
-    [(p, d.μ + d.σ * c) for (p, c) in _mixed_parts(d.ρ)]
-_mixed_parts(d::Distributions.Censored) = [
-    (p, Distributions.censored(c, d.lower, d.upper))
-        for (p, c) in _mixed_parts(d.uncensored)
-]
-function _mixed_parts(d::Distributions.Truncated)
-    # A part that is cut off altogether has an empty range, and no mass.
-    return map(_mixed_parts(d.untruncated)) do (p, c)
-        lo = _max2(minimum(d), minimum(c))
-        hi = _min2(maximum(d), maximum(c))
-        (p / d.tp, _Between(c, _min2(lo, hi), hi))
-    end
-end
+# The parts an integral over `d` is taken in, as the quantiles of a mixture do
+# not show a narrow part. A count is summed over, and masses that a truncation
+# hides are refused.
+_integral_parts(d) = _component_support(typeof(d)) === Continuous ?
+    mixture_parts(d) : ((1, d),)
+_integral_parts(d::Distributions.Truncated) =
+    _has_masses(d.untruncated) ? ((1, d),) : mixture_parts(d)
+_is_whole(::Tuple{Any}) = true
+_is_whole(parts) = false
 _has_masses(d::UnivariateMixture) = any(_has_masses, components(d))
 _mixes_masses(d) = false
 _mixes_masses(d::UnivariateMixture) =
@@ -130,17 +115,19 @@ end
 _none_below(d::UnivariateMixture, x) = _has_masses(d) ?
     primal(x) < primal(minimum(d)) : primal(x) <= primal(minimum(d))
 
-function _mixture_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
+function _mixture_integral(
+        q, op, quad::F, C, R, z, tlo, thi, points, cs, rs
+    ) where {F}
     total = zero(_pair_float(C, R, typeof(float(z))))
-    if _is_by_parts(C)
-        for (i, (p, c)) in enumerate(_mixed_parts(C))
+    if !_is_whole(cs)
+        for (i, (p, c)) in enumerate(cs)
             lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
             own = _part_points(points, i)
             total += p * _pair_integral(q, op, quad, c, R, z, lo, hi, own)
         end
         return total
     end
-    for (i, (p, r)) in enumerate(_mixed_parts(R))
+    for (i, (p, r)) in enumerate(rs)
         own = _part_points(points, i)
         total += p * _pair_integral(q, op, quad, C, r, z, tlo, thi, own)
     end
