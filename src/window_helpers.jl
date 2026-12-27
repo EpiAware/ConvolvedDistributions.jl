@@ -93,30 +93,13 @@ uniform_window_ccdf(
 function _by_parts(d, window, x::Real, below::F, above::G) where {F, G}
     T, h = _parts_type(d, window, x), x - minimum(window)
     _is_inside(d, h) || return _outside(T, d, h, above)
-    top = _to_point(d, _lifted(d, h, window), below)
-    p = _window_by_parts(d, window, h, top, nothing, below, above)
-    return convert(T, p)
+    return convert(T, _window_by_parts(d, window, h, below, above))
 end
 function _by_parts(
         d, window, xs::AbstractVector, below::F, above::G
     ) where {F, G}
-    T, a = _parts_type(d, window, xs), minimum(window)
-    out = T[_outside(T, d, x - a, above) for x in xs]
-    # The first point inside the support gives `seen` its type.
-    i = firstindex(xs)
-    while i <= lastindex(xs) && !_is_inside(d, xs[i] - a)
-        i += 1
-    end
-    i > lastindex(xs) && return out
-    seen = _to_point(d, _held(_lifted(d, xs[i] - a, window)), below)
-    for j in i:lastindex(xs)
-        h = xs[j] - a
-        _is_inside(d, h) || continue
-        top = _to_point(d, _lifted(d, h, window), below, seen)
-        out[j] = _window_by_parts(d, window, h, top, seen, below, above)
-        seen = top
-    end
-    return out
+    T = _parts_type(d, window, xs)
+    return T[_by_parts(d, window, x, below, above) for x in xs]
 end
 
 # A tape keeps the branch it was recorded with, but takes `max` again on each
@@ -136,26 +119,10 @@ _parts_type(d, window, x) =
 _outside(::Type{T}, d, h, above) where {T} =
     (h <= minimum(d)) == (above === nothing) ? zero(T) : one(T)
 
-# A point with the CDF and the partial mean below it. Two windows of a batch
-# share it where they meet, and `seen` is the last one, or `nothing` for a
-# single `x`. A density term in the point cancels between the two, so a batch
-# takes both at a held point, and sharing loses no first derivative. A point
-# that carries its derivative in its type is neither held nor shared.
-_to_point(d, t, below::F) where {F} = (primal(t), cdf_ad_safe(d, t), below(t))
-_to_point(d, t, below::F, ::Nothing) where {F} = _to_point(d, t, below)
-_to_point(d, t, below::F, seen) where {F} =
-    t isa AbstractFloat && t == first(seen) ? seen :
-    _to_point(d, _held(t), below)
-_held(t) = t
-_held(t::AbstractFloat) = _fixed(t)
-
-function _window_by_parts(
-        d, window, h, top, seen, below::A, above::B
-    ) where {A, B}
+function _window_by_parts(d, window, h, below::A, above::B) where {A, B}
     w = maximum(window) - minimum(window)
     l = h - w
     t, s = _lifted(d, h, window), _lifted(d, l, window)
-    _, F, M = top
     # A window over the edge of the support has no lower term.
     cut = primal(s) <= primal(minimum(d))
     # The terms are far larger than what is left of them in a narrow window.
@@ -163,20 +130,17 @@ function _window_by_parts(
         tail = above === nothing ? cdf_ad_safe : ccdf_ad_safe
         return _within(_window_mean(u -> tail(d, u), l, h))
     end
+    F, M = cdf_ad_safe(d, t), below(t)
     if cut || above === nothing || F < oftype(F, 0.5)
         H = t * F - M
-        if !cut
-            _, F_s, M_s = _to_point(d, s, below, seen)
-            H -= s * F_s - M_s
-        end
+        cut || (H -= s * cdf_ad_safe(d, s) - below(s))
         p = _within(H / w)
         return above === nothing ? p : 1 - p
     end
-    _, F_s, M_s = _to_point(d, s, below, seen)
+    F_s, M_s = cdf_ad_safe(d, s), below(s)
     # What was lifted has a survival of one.
     lifted = (s - l) - (t - h)
-    t_, s_ = seen === nothing ? (t, s) : (_held(t), _held(s))
-    N, N_s = _held_finite(above(t_)), _held_finite(above(s_))
+    N, N_s = _held_finite(above(t)), _held_finite(above(s))
     # The part of the mean in the window, from whichever side has the smaller
     # terms. Those above are about the size of the mean for a heavy tail, and
     # those below lose the far tail of a light one.
@@ -184,7 +148,7 @@ function _window_by_parts(
     from_above = N_s^2 + (s * (1 - F_s))^2
     weight = from_above / (from_below + from_above)
     part = weight * (M - M_s) + (1 - weight) * (N_s - N)
-    S, S_s = ccdf_ad_safe(d, t_), ccdf_ad_safe(d, s_)
+    S, S_s = ccdf_ad_safe(d, t), ccdf_ad_safe(d, s)
     return _within((t * S - s * S_s + part + lifted) / w)
 end
 _within(p) = clamp(p, zero(p), one(p))
