@@ -189,6 +189,8 @@ A *duck-typed* leaf implements the univariate interface that `convolved` calls o
 That interface covers the densities, the CDF quantities, the moments, sampling and element type.
 A downstream author can then use their own `Uniform`-ish type as a component of `convolved`, `difference`, `product`, or `ratio` without filing it in the package's type system.
 A duck-typed component has no registered closed form, so it always evaluates through numeric quadrature rather than an analytic fast path.
+To give a law of your own a closed form beside another, add a method of [`ConvolvedDistributions.convolved_cdf`](@ref), or of its siblings, for the two and one point.
+A vector of points then uses it at each point.
 It may sit in any position, including the integration slot ("last"), where the CDF quantities route through it.
 
 Construction checks **no method list** beyond a density.
@@ -277,6 +279,7 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
   A combination refuses a part with a weight.
 - `density_breaks(d)` is the points inside the support where the density of `d` jumps or has a corner, and is empty unless the type says otherwise.
   Define a method for a delay that starts, stops or changes its hazard at given times.
+  Define one too for a law that holds a mixture with a narrow part, as [`ConvolvedDistributions.density_breaks`](@ref) shows.
   Without one, a sum with such a delay is less accurate, with no error.
 
 The built-in members follow these rules.

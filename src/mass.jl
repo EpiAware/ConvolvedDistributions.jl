@@ -78,8 +78,7 @@ true
 - [`mass`](@ref): the mass itself
 """
 logmass(d, from::Real, to::Real) = _replayed(_logmass, d, from, to)
-function _logmass(d, from, to)
-    p = mass(d, from, to)
+function _logmass(d, from, to, p = mass(d, from, to))
     _underflows(p) || return log(p)
     T = _quad_eltype(d, float(promote(from, to)[1]))
     nothing_there = T(-Inf)

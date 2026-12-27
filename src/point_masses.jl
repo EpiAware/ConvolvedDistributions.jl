@@ -55,10 +55,11 @@ Distributions.cdf(d::_Between, x::Real) =
 Distributions.ccdf(d::_Between, x::Real) =
     mass(d.inner, _max2(_min2(x, d.hi), d.lo), d.hi)
 _asks_quantile(d::_Between) = _asks_quantile(d.inner)
+_has_nan(d::_Between) = _has_nan(d.inner)
 # Where the CDF reaches `p`, which it does up to the mass of the law.
 function Distributions.quantile(d::_Between, p::Real)
     F = cdf(d.inner, d.lo) + p
-    return clamp(quantile(d.inner, min(F, one(F))), d.lo, d.hi)
+    return clamp(_float_quantile(d.inner, min(F, one(F))), d.lo, d.hi)
 end
 _primal_law(d::_Between) =
     _Between(_primal_law(d.inner), primal(d.lo), primal(d.hi))
@@ -79,8 +80,30 @@ _hides_masses(d::Union{Difference, Product, Ratio}) =
 _hides_masses(d::UnivariateMixture) = any(_hides_masses, components(d))
 _hides_masses(d::Distributions.Truncated) = _has_masses(d.untruncated)
 
-# An integral over a mixture is the sum of those over its parts, so a mixture
-# with point masses is taken a part at a time.
+# An integral over a mixture is the sum of those over its parts. It is taken a
+# part at a time, as the quantiles of the mixture do not show a narrow part. A
+# truncated, scaled or censored mixture is a mixture too.
+_is_by_parts(d) = _mixes_masses(d)
+_is_by_parts(::UnivariateMixture{Continuous}) = true
+_is_by_parts(d::Distributions.AffineDistribution) = _is_by_parts(d.ρ)
+_is_by_parts(d::Distributions.Censored) = _is_by_parts(d.uncensored)
+_is_by_parts(d::Distributions.Truncated) =
+    _is_by_parts(d.untruncated) && !_has_masses(d.untruncated)
+_mixed_parts(d::UnivariateMixture) = zip(probs(d), components(d))
+_mixed_parts(d::Distributions.AffineDistribution) =
+    [(p, d.μ + d.σ * c) for (p, c) in _mixed_parts(d.ρ)]
+_mixed_parts(d::Distributions.Censored) = [
+    (p, Distributions.censored(c, d.lower, d.upper))
+        for (p, c) in _mixed_parts(d.uncensored)
+]
+function _mixed_parts(d::Distributions.Truncated)
+    # A part that is cut off altogether has an empty range, and no mass.
+    return map(_mixed_parts(d.untruncated)) do (p, c)
+        lo = _max2(minimum(d), minimum(c))
+        hi = _min2(maximum(d), maximum(c))
+        (p / d.tp, _Between(c, _min2(lo, hi), hi))
+    end
+end
 _has_masses(d::UnivariateMixture) = any(_has_masses, components(d))
 _mixes_masses(d) = false
 _mixes_masses(d::UnivariateMixture) =
@@ -94,34 +117,36 @@ _uncensored(d) = d
 _uncensored(d::Distributions.Censored) = d.uncensored
 # `Distributions` fails to bracket one whose CDF jumps past the level.
 _float_quantile(d::UnivariateMixture, p) = _has_masses(d) ?
-    cdf_bracket_quantile(d, p) : float(quantile(d, p))
+    cdf_bracket_quantile(d, p) : _mixture_quantile(d, p)
+# Before Julia 1.13, Enzyme reverse cannot compile the root finder behind this
+# quantile, even for a constant, so there the call is hidden from it. That costs
+# about a microsecond.
+@static if VERSION < v"1.13-"
+    _mixture_quantile(d, p) =
+        convert(_window_float(d), Base.inferencebarrier(quantile)(d, p))
+else
+    _mixture_quantile(d, p) = float(quantile(d, p))
+end
 _none_below(d::UnivariateMixture, x) = _has_masses(d) ?
     primal(x) < primal(minimum(d)) : primal(x) <= primal(minimum(d))
 
 function _mixture_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
     total = zero(_pair_float(C, R, typeof(float(z))))
-    if _mixes_masses(C)
-        for (c, p) in zip(components(C), probs(C))
+    if _is_by_parts(C)
+        for (i, (p, c)) in enumerate(_mixed_parts(C))
             lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
-            own = _part_points(c, points, true)
+            own = _part_points(points, i)
             total += p * _pair_integral(q, op, quad, c, R, z, lo, hi, own)
         end
         return total
     end
-    for (r, p) in zip(components(R), probs(R))
-        own = _part_points(r, points, false)
+    for (i, (p, r)) in enumerate(_mixed_parts(R))
+        own = _part_points(points, i)
         total += p * _pair_integral(q, op, quad, C, r, z, tlo, thi, own)
     end
     return total
 end
-# The points of a pair with a part in place of `C` or of `R`.
-@noinline function _part_points(part, p::_PairPoints{P}, of_c::Bool) where {P}
-    d = _between_masses(part)
-    x = _mesh_points(d, P)
-    a, b = _mesh_powers(d, x), _peak_powers(d, x)
-    return of_c ? _PairPoints{P}(x, p.r, a, p.rpowers, b, p.rpeaks) :
-        _PairPoints{P}(p.c, x, p.cpowers, a, p.cpeaks, b)
-end
+@noinline _part_points(points::_SplitPoints, i::Int) = points.parts[i]
 
 # The two halves of a sum. Where every delay in one of them has point masses, a
 # delay with some is on its own instead, so that the others keep one without.

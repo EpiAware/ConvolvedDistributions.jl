@@ -21,6 +21,9 @@
 # a tail that underflows.
 
 _ends(::Type, p...) = (0.0, Inf)
+# To compare with `logtwo` itself, Julia rounds it through a `BigFloat` unless
+# it can do so when compiling, and under Enzyme forward it may not.
+const _LOG_TWO = Float64(logtwo)
 
 _setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)
 _slope(::Type{LogNormal}, t, (μ, σ)) =
@@ -147,7 +150,7 @@ _slope(::Type{Weibull}, t, (k, λ)) = primal(k / t * (1 + (t / λ)^k))
 _power(t, k, λ) = exp(clamp(k * log(t / λ), -700, 300))
 @inline function _tails(::Type{Weibull}, t, (k, λ), (_, log_g))
     x, a = _power(t, k, λ), inv(k)
-    sides = (primal(x) > logtwo, primal(x) > primal(a))
+    sides = (primal(x) > _LOG_TWO, primal(x) > primal(a))
     S = exp(-x)
     _, _, above_a = _gamma_tails(sides[2], x, a, log_g)
     return sides, sides[1] ? S : -expm1(-x), t * S * above_a
@@ -162,7 +165,7 @@ _slope(::Type{Exponential}, t, (θ,)) = primal(1 / t + 1 / θ)
 @inline function _tails(::Type{Exponential}, t, (θ,), _)
     y = t / θ
     S = exp(-y)
-    primal(y) > logtwo && return (true, true), S, (t + θ) * S
+    primal(y) > _LOG_TWO && return (true, true), S, (t + θ) * S
     F = -expm1(-y)
     # The first form cancels near zero.
     M = primal(y) > 1.0e-4 ? F - y * S : y^2 * (0.5 - y / 3 + y^2 / 8)
@@ -268,11 +271,11 @@ _logtail(::Type{Normal}, upper, t, (σ,)) =
 @inline function _tails_at(::Type{L}, sides, t, p, shared) where {L}
     lo, hi = _ends(L, p...)
     whole = first(shared)
-    small, F, M = if lo < primal(t) < hi
-        _tails(L, t, p, shared)
-    else
+    small, F, M = if primal(t) <= lo || primal(t) >= hi
         above = primal(t) >= hi
         (above, above), zero(whole), zero(whole)
+    else
+        _tails(L, t, p, shared)
     end
     sides === nothing && return small, F, M
     return sides, sides[1] == small[1] ? F : one(F) - F,
@@ -385,8 +388,9 @@ _carry(::_Window{Q, L}, x, a, b, p::Vararg{Real, N}) where {Q, L, N} =
     h, w = float(x - a), b - a
     isnan(primal(h)) && return T(NaN), state
     lo, hi = _ends(L, p...)
-    primal(h) > lo || return _at_end(q, false, T), state
-    primal(h - w) < hi || return _at_end(q, true, T), state
+    # Written so that an end that is `NaN` is not passed.
+    primal(h) <= lo && return _at_end(q, false, T), state
+    primal(h - w) >= hi && return _at_end(q, true, T), state
     (upper, _), v, state = _mean_tail(L, state, h, w, p)
     log_v() = _log_mean_tail(L, upper, h, w, p)
     return T(_from_tail(q, upper, v, log_v)), state
@@ -403,7 +407,7 @@ function (::_WindowMass{Q, L})(
     l, h = float(from - a), float(to - a)
     (isnan(primal(l)) || isnan(primal(h))) && return T(NaN)
     lo, hi = _ends(L, p...)
-    primal(h) > max(lo, primal(l)) && primal(l - w) < hi ||
+    (primal(h) <= max(lo, primal(l)) || primal(l - w) >= hi) &&
         return T(Q === :logmass ? -Inf : 0)
     state = _start(L, zero_, h, p...)
     if !(primal(h) < Inf)
@@ -449,8 +453,8 @@ function _visit(
     h, w = float(x - a), b - a
     l = h - w
     isnan(primal(h)) && return T(NaN), state
-    primal(h) > primal(lo) || return _at_end(q, false, T), state
-    primal(l) < primal(hi) || return _at_end(q, true, T), state
+    primal(h) <= primal(lo) && return _at_end(q, false, T), state
+    primal(l) >= primal(hi) && return _at_end(q, true, T), state
     above = primal(h) > primal(hi) ? h - hi : zero(h - hi)
     below = primal(l) < primal(lo) ? lo - l : zero(lo - l)
     top = first(primal(h) > primal(hi) ? promote(hi, h) : promote(h, hi))
@@ -566,7 +570,6 @@ const _MeanWindowPair = _BesideWindow{<:_MeanTailLaw}
 _law_and_window(parts::Tuple{Any, Uniform}) = parts
 _law_and_window(parts::Tuple{Uniform, Any}) = reverse(parts)
 _law_and_window(parts::Tuple{Uniform, Uniform}) = parts
-_has_mean(parts::_WindowPair) = true
 _has_mean(parts::_MeanWindowPair) = _has_mean(first(_law_and_window(parts)))
 _has_mean(d::InverseGamma) = primal(shape(d)) > 1
 _has_mean(d::LogLogistic) = primal(last(params(d))) > 1
@@ -593,22 +596,24 @@ for (f, Q) in (
 end
 for (f, generic) in ((:mass, :_mass), (:logmass, :_logmass))
     q = Val(f)
+    closed = Symbol(:_windowed_, f)
+    @eval $closed(d, from, to) =
+        _widened(_window_mass, $q, _law_and_window(d.components)..., from, to)
     @eval $f(
         d::Convolved{<:_BesideWindow{<:_TailLaw}, <:AnalyticalSolver},
         from::Real, to::Real
-    ) = _widened(
-        _window_mass, $q, _law_and_window(d.components)..., from, to
-    )
-    @eval function $f(
-            d::Convolved{<:_BesideWindow{<:_MeanTailLaw}, <:AnalyticalSolver},
-            from::Real, to::Real
-        )
-        _has_mean(d.components) || return _replayed($generic, d, from, to)
-        return _widened(
-            _window_mass, $q, _law_and_window(d.components)..., from, to
-        )
-    end
+    ) = $closed(d, from, to)
+    either = Symbol(:_either_, f)
+    @eval $either(d, from, to) =
+        _has_mean(d.components) ? $closed(d, from, to) : $generic(d, from, to)
+    @eval $f(
+        d::Convolved{<:_BesideWindow{<:_MeanTailLaw}, <:AnalyticalSolver},
+        from::Real, to::Real
+    ) = _keeps_mean(d) ? $closed(d, from, to) : _replayed($either, d, from, to)
 end
+# Whether the law has a mean and will still have it when a tape is replayed.
+_keeps_mean(d::Convolved{<:_WindowPair}) = true
+_keeps_mean(d) = isbits(d) && _has_mean(d.components)
 # These calls have a gradient rule of their own, so a tape needs no other.
 _has_own_rule(
     d::Convolved{<:Union{_WindowPair, _MeanWindowPair}, <:AnalyticalSolver},
@@ -616,4 +621,4 @@ _has_own_rule(
         typeof(convolved_cdf), typeof(convolved_ccdf),
         typeof(convolved_logcdf), typeof(convolved_logccdf),
     }
-) = _has_mean(d.components)
+) = _keeps_mean(d)

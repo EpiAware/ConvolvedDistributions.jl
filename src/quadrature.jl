@@ -599,9 +599,20 @@ struct _PairPoints{T}
     cpeaks::NTuple{2, T}
     rpeaks::NTuple{2, T}
 end
+# Those of each part, for a pair with a mixture in it.
+struct _SplitPoints{P}
+    parts::Vector{P}
+end
 @noinline function _pair_points(C, R, ::Type{T}) where {T}
     # A count is summed over, so only what it is added to needs points.
     c, r = last(_count_and_delay(C)), last(_count_and_delay(R))
+    if _is_by_parts(c)
+        parts = [_pair_points(x, r, T) for (_, x) in _mixed_parts(c)]
+        return _SplitPoints(parts)
+    elseif _is_by_parts(r)
+        parts = [_pair_points(c, x, T) for (_, x) in _mixed_parts(r)]
+        return _SplitPoints(parts)
+    end
     return _smooth_pair_points(_between_masses(c), _between_masses(r), T)
 end
 function _smooth_pair_points(C, R, ::Type{T}) where {T}
@@ -616,7 +627,7 @@ end
 # the quantity `q` at `z`; see the top of this file. `quad(g, a, b)` integrates
 # one panel. The point masses of a law are terms of their own.
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
-    (_mixes_masses(C) || _mixes_masses(R)) &&
+    (_is_by_parts(C) || _is_by_parts(R)) &&
         return _mixture_integral(q, op, quad, C, R, z, tlo, thi, points)
     counts, delay = _count_and_delay(C)
     counts === nothing || return _count_integral(
@@ -902,7 +913,8 @@ function _law_points(d, ::Type{Z}) where {Z}
     return _pair_points(C, R, T)
 end
 
-function _law_side(d, z, points)
+_law_side(d, z, ::_SplitPoints) = 0
+function _law_side(d, z, points::_PairPoints)
     op, C, R = _pair(d)
     # The points of a part with a count are those of the delay in it.
     (_adds_count(C) || _adds_count(R)) && return 0
@@ -952,13 +964,15 @@ function _complemented(q, allowed::Bool, d, z, points)
     return 1 - _law_integral(_opposite(q), d, z, points)
 end
 
+# Whether the point or an end of the support is `NaN`.
+_is_unknown(d, z) = isnan(z) || isnan(minimum(d)) || isnan(maximum(d))
 # Whether nothing of `d` is at or below `z`. A law whose every part has a point
 # mass has one at its lower end.
 _is_below(d, z) = z < minimum(d) || z == minimum(d) && !_hides_masses(d)
 
 function _numeric_pdf(d, z::Real, points = _law_points(d, typeof(z)))
     S = _quad_eltype(d, z)
-    isnan(z) && return convert(S, NaN)
+    _is_unknown(d, z) && return convert(S, NaN)
     (_is_below(d, z) || z >= maximum(d)) && return zero(S)
     f = _law_integral(_Density(), d, z, points)
     return _narrow(S, max(f, zero(f)))
@@ -966,7 +980,7 @@ end
 
 function _numeric_cdf(d, z::Real, points = _law_points(d, typeof(z)))
     S = _quad_eltype(d, z)
-    isnan(z) && return convert(S, NaN)
+    _is_unknown(d, z) && return convert(S, NaN)
     _is_below(d, z) && return zero(S)
     z >= maximum(d) && return _occ_as(S, occurrence_probability(d))
     p = _complemented(_Below(), _survives(d), d, z, points)
@@ -975,7 +989,7 @@ end
 
 function _numeric_ccdf(d, z::Real)
     S = _quad_eltype(d, z)
-    isnan(z) && return convert(S, NaN)
+    _is_unknown(d, z) && return convert(S, NaN)
     _is_below(d, z) && return one(S)
     z >= maximum(d) && return zero(S)
     points = _law_points(d, typeof(z))
@@ -1056,8 +1070,14 @@ function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
         minimum(X), maximum(X), x
     )
 end
-@noinline _expectation_points(X, points) =
-    _smooth_expectation_points(_between_masses(X), points)
+@noinline function _expectation_points(X, points)
+    _is_by_parts(X) || return _smooth_expectation_points(
+        _between_masses(X), points
+    )
+    return _SplitPoints(
+        [_expectation_points(x, points) for (_, x) in _mixed_parts(X)]
+    )
+end
 function _smooth_expectation_points(X, points)
     x = _mesh_points(X, Float64)
     none = (Inf, Inf)
