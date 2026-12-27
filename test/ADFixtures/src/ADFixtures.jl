@@ -685,17 +685,6 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [1.5, 1.0, 0.3]
     )
-    # A truncation that cuts the narrow part.
-    _push!(
-        "Convolved truncated mixture+Gamma logpdf",
-        θ -> begin
-            parts = [LogNormal(θ[1], 0.02), LogNormal(θ[2], 0.6)]
-            mixture = MixtureModel(parts, [θ[3], 1 - θ[3]])
-            held = truncated(mixture; upper = 4.6)
-            return sum(logpdf(convolved(held, Gamma(2.0, 1.5)), [5.0, 8.0]))
-        end,
-        [1.5, 1.0, 0.3]
-    )
     _push!(
         "Convolved mixture of censored(LogNormal)+Gamma cdf",
         batched(

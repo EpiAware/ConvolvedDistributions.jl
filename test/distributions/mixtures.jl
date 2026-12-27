@@ -47,6 +47,15 @@
         sum_with, held(mix(Uniform(8.0, 9.0), wide)), held(wide), held(wide)
     )
 
+    # A mixture inside a mixture, and a count beside two mixtures.
+    test_parts(
+        sum_with, MixtureModel([mix(narrow, wide), wide], [0.5, 0.5]),
+        narrow, wide, weight / 2
+    )
+    test_parts(
+        d -> convolved(Poisson(2.0), d, other), mix(narrow, wide), narrow, wide
+    )
+
     # A part with no weight.
     test_parts(sum_with, mix(narrow, wide, 0.0), narrow, wide, 0.0)
 end
@@ -109,6 +118,11 @@ end
         )
         @test length(@inferred(mixture_parts(d))) == 2
     end
+
+    # A mixture of mixtures gives the parts of each.
+    twice = MixtureModel([mixture, 2.0 * mixture], [0.5, 0.5])
+    @test map(first, mixture_parts(twice)) ≈ [0.15, 0.35, 0.15, 0.35]
+    @test map(last, mixture_parts(twice))[1:2] == [narrow, wide]
 
     # A part the truncation removes.
     cut = truncated(MixtureModel([Uniform(8.0, 9.0), wide]); upper = 6.0)

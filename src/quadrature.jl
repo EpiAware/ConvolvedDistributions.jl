@@ -599,22 +599,21 @@ struct _PairPoints{T}
     cpeaks::NTuple{2, T}
     rpeaks::NTuple{2, T}
 end
-# Those of each part, for a pair with a mixture in it.
-struct _SplitPoints{P}
-    parts::Vector{P}
+# Those of each pair of parts, where one of the two is a mixture.
+struct _SplitPoints{T}
+    parts::Vector{_PairPoints{T}}
 end
 @noinline function _pair_points(C, R, ::Type{T}) where {T}
     # A count is summed over, so only what it is added to needs points.
     c, r = last(_count_and_delay(C)), last(_count_and_delay(R))
     cs, rs = _integral_parts(c), _integral_parts(r)
-    if !_is_whole(cs)
-        return _SplitPoints([_pair_points(x, r, T) for (_, x) in cs])
-    elseif !_is_whole(rs)
-        return _SplitPoints([_pair_points(c, x, T) for (_, x) in rs])
-    end
-    return _smooth_pair_points(_between_masses(c), _between_masses(r), T)
+    _is_whole(cs) && _is_whole(rs) && return _whole_pair_points(c, r, T)
+    return _SplitPoints(
+        [_whole_pair_points(x, y, T) for (_, x) in cs for (_, y) in rs]
+    )
 end
-function _smooth_pair_points(C, R, ::Type{T}) where {T}
+function _whole_pair_points(c, r, ::Type{T}) where {T}
+    C, R = _between_masses(c), _between_masses(r)
     c, r = _mesh_points(C, T), _mesh_points(R, T)
     return _PairPoints{T}(
         c, r, _mesh_powers(C, c), _mesh_powers(R, r),
@@ -626,10 +625,6 @@ end
 # the quantity `q` at `z`; see the top of this file. `quad(g, a, b)` integrates
 # one panel. The point masses of a law are terms of their own.
 function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
-    cs, rs = _integral_parts(C), _integral_parts(R)
-    _is_whole(cs) && _is_whole(rs) || return _mixture_integral(
-        q, op, quad, C, R, z, tlo, thi, points, cs, rs
-    )
     counts, delay = _count_and_delay(C)
     counts === nothing || return _count_integral(
         q, op, quad, Val(true), counts, delay, R, z, tlo, thi, points
@@ -638,6 +633,13 @@ function _pair_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
     counts === nothing || return _count_integral(
         q, op, quad, Val(false), counts, delay, C, z, tlo, thi, points
     )
+    cs, rs = _integral_parts(C), _integral_parts(R)
+    _is_whole(cs) && _is_whole(rs) &&
+        return _whole_integral(q, op, quad, C, R, z, tlo, thi, points)
+    T = _pair_float(C, R, typeof(float(z)))
+    return _mixture_integral(T, q, op, quad, cs, rs, z, tlo, thi, points)
+end
+function _whole_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
     isempty(_masses(C)) && isempty(_masses(R)) &&
         return _smooth_integral(q, op, quad, C, R, z, tlo, thi, points)
     D = _between_masses(C)
@@ -1074,11 +1076,12 @@ end
 @noinline function _expectation_points(X, points)
     xs = _integral_parts(X)
     _is_whole(xs) || return _SplitPoints(
-        [_expectation_points(x, points) for (_, x) in xs]
+        [_whole_expectation_points(x, points) for (_, x) in xs]
     )
-    return _smooth_expectation_points(_between_masses(X), points)
+    return _whole_expectation_points(X, points)
 end
-function _smooth_expectation_points(X, points)
+function _whole_expectation_points(law, points)
+    X = _between_masses(law)
     x = _mesh_points(X, Float64)
     none = (Inf, Inf)
     return _PairPoints{Float64}(

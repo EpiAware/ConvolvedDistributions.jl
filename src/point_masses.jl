@@ -115,21 +115,19 @@ end
 _none_below(d::UnivariateMixture, x) = _has_masses(d) ?
     primal(x) < primal(minimum(d)) : primal(x) <= primal(minimum(d))
 
+# Each pair of parts on its own, in the order of `_pair_points`.
 function _mixture_integral(
-        q, op, quad::F, C, R, z, tlo, thi, points, cs, rs
-    ) where {F}
-    total = zero(_pair_float(C, R, typeof(float(z))))
-    if !_is_whole(cs)
-        for (i, (p, c)) in enumerate(cs)
-            lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
-            own = _part_points(points, i)
-            total += p * _pair_integral(q, op, quad, c, R, z, lo, hi, own)
+        ::Type{T}, q, op, quad::F, cs, rs, z, tlo, thi, points
+    ) where {T, F}
+    total = zero(T)
+    i = 0
+    for (p, c) in cs
+        lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
+        for (w, r) in rs
+            own = _part_points(points, i += 1)
+            total += p * w *
+                _whole_integral(q, op, quad, c, r, z, lo, hi, own)
         end
-        return total
-    end
-    for (i, (p, r)) in enumerate(rs)
-        own = _part_points(points, i)
-        total += p * _pair_integral(q, op, quad, C, r, z, tlo, thi, own)
     end
     return total
 end

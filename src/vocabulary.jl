@@ -297,7 +297,8 @@ A law that is not a mixture gives itself, with a weight of one.
 A `MixtureModel` gives its components, also inside a law that is truncated,
 censored, or shifted and scaled, and each part is then truncated, censored or
 moved in the same way.
-A part that a truncation removes is left out.
+A part that a truncation removes is left out, and a part that is a mixture gives
+its own parts.
 
 An integral over a mixture is taken a part at a time, as a part much narrower
 than the rest can otherwise be missed.
@@ -357,7 +358,11 @@ ConvolvedDistributions.mixture_parts(d::Delayed) = [
 ```
 """
 mixture_parts(d) = ((1, d),)
-mixture_parts(d::UnivariateMixture) = zip(probs(d), components(d))
+function mixture_parts(d::UnivariateMixture)
+    parts = zip(probs(d), components(d))
+    all(c -> _is_whole(mixture_parts(c)), components(d)) && return parts
+    return [(p * w, c) for (p, m) in parts for (w, c) in mixture_parts(m)]
+end
 mixture_parts(d::Distributions.AffineDistribution) =
     _map_parts(c -> d.μ + d.σ * c, d, mixture_parts(d.ρ))
 mixture_parts(d::Distributions.Censored) = _map_parts(
