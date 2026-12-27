@@ -113,6 +113,23 @@ end
     end
 end
 
+@testitem "every quantity agrees at the ends of the support" setup = [
+    LawsOfEachRoute,
+] begin
+    for d in laws
+        @testset "$(nameof(typeof(d))) of $(params(d))" begin
+            for x in unique([float.(extrema(d))...; 0.0; -Inf; Inf])
+                @test exp(logpdf(d, x)) ≈ pdf(d, x) rtol = 1.0e-8
+                @test exp(logcdf(d, x)) ≈ cdf(d, x) atol = 1.0e-8
+                @test exp(logccdf(d, x)) ≈ ccdf(d, x) atol = 1.0e-6
+                @test cdf(d, x) + ccdf(d, x) ≈ 1.0 atol = 2.0e-8
+            end
+            @test logpdf(d, -Inf) == logpdf(d, Inf) == -Inf
+            @test cdf(d, -Inf) == ccdf(d, Inf) == 0.0
+        end
+    end
+end
+
 @testitem "quadrature has no jump where its panels meet" begin
     using Distributions
     using ConvolvedDistributions: _PANEL_PROBS
