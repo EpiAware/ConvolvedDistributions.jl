@@ -20,9 +20,14 @@
     fixed_last(θ) = MixtureModel([Gamma(θ[1], 1.3), fixed()], [θ[2], 1 - θ[2]])
     fixed_first(θ) = MixtureModel([fixed(), Gamma(θ[1], 1.3)], [1 - θ[2], θ[2]])
     fixed_weights(θ) = MixtureModel([fixed(), Gamma(θ[1], θ[2])], [0.4, 0.6])
+    mixed_families = (fixed_last, fixed_first, fixed_weights)
+    one_family = (
+        θ -> MixtureModel([Gamma(θ[1], 1.3), Gamma(2.0, 1.0)], [θ[2], 1 - θ[2]]),
+        θ -> MixtureModel([Gamma(2.0, 1.0), Gamma(θ[1], 1.3)], [1 - θ[2], θ[2]]),
+    )
 
-    function check(f, modes...)
-        for mixture in (fixed_last, fixed_first, fixed_weights)
+    function check(f, modes...; mixtures = mixed_families)
+        for mixture in mixtures
             g(θ) = f(mixture(θ))
             θ = [1.1, 0.4]
             expected = ForwardDiff.gradient(g, θ)
@@ -48,7 +53,12 @@
         check(by_part, mode, runtime)
 
         delay = LogNormal(0.3, 0.5)
-        check(d -> logccdf(convolved(d, Uniform(0.0, 1.0)), 3.0), runtime)
+        window = Uniform(0.0, 1.0)
+        check(d -> logccdf(convolved(d, window), 3.0), runtime)
+        check(
+            d -> sum(cdf(convolved(d, window), [2.0, 3.0])), runtime;
+            mixtures = (mixed_families..., one_family...)
+        )
         check(d -> sum(logpdf(convolved(d, delay), [2.0, 3.0])), runtime)
         check(d -> logpdf(convolved(d, d), 5.0), runtime)
         for held in (
