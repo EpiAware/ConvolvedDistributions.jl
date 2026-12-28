@@ -68,8 +68,9 @@ end
 end
 
 # With runtime activity Enzyme marks a vector as constant by passing it as its
-# own derivative.
-@testitem "Enzyme leaves points that are constant alone" tags = [
+# own derivative. Without it, that is the direction in which each point grows in
+# proportion.
+@testitem "Enzyme tells constant points from their own direction" tags = [
     :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
 ] begin
     using ConvolvedDistributions, Distributions
@@ -77,26 +78,45 @@ end
         autodiff, set_runtime_activity
     import ForwardDiff
 
-    total(days, a, b) =
-        sum(cdf(convolved(Gamma(a, b), Uniform(0.0, 1.0)), days))
-    days = collect(1.0:21.0)
-    expected = ForwardDiff.gradient(x -> total(days, x...), [2.0, 1.5])
-    forward, reverse = map(set_runtime_activity, (Forward, Reverse))
-
-    slope = autodiff(
-        forward, Const(total), Duplicated(days, days), Duplicated(2.0, 1.0),
-        Const(1.5)
-    )[1]
-    @test slope ≈ expected[1]
-    both = autodiff(
-        forward, Const(total), BatchDuplicated(days, (days, days)),
-        BatchDuplicated(2.0, (1.0, 0.0)), BatchDuplicated(1.5, (0.0, 1.0))
-    )[1]
-    @test collect(both) ≈ expected
-    slopes = autodiff(
-        reverse, Const(total), Active, Duplicated(days, days), Active(2.0),
-        Active(1.5)
-    )[1]
-    @test collect(slopes[2:3]) ≈ expected
-    @test days == 1.0:21.0
+    for f in (cdf, logpdf)
+        total(days, a, b) =
+            sum(f(convolved(Gamma(a, b), Uniform(0.0, 1.0)), days))
+        days = collect(1.0:21.0)
+        expected = ForwardDiff.gradient(x -> total(days, x...), [2.0, 1.5])
+        growth = ForwardDiff.derivative(c -> total(c * days, 2.0, 1.5), 1.0)
+        settings = ((set_runtime_activity, 0.0), (identity, growth))
+        for (setting, extra) in settings
+            forward = setting(Forward)
+            slope = autodiff(
+                forward, Const(total), Duplicated(days, days),
+                Duplicated(2.0, 1.0), Const(1.5)
+            )[1]
+            @test slope ≈ expected[1] + extra
+            both = autodiff(
+                forward, Const(total), BatchDuplicated(days, (days, days)),
+                BatchDuplicated(2.0, (1.0, 0.0)),
+                BatchDuplicated(1.5, (0.0, 1.0))
+            )[1]
+            @test collect(both) ≈ expected .+ extra
+            # Points with a derivative of their own have it in both.
+            along = autodiff(
+                forward, Const(total), Duplicated(days, copy(days)),
+                Const(2.0), Const(1.5)
+            )[1]
+            @test along ≈ growth
+            shadow = zero(days)
+            slopes = autodiff(
+                setting(Reverse), Const(total), Active,
+                Duplicated(days, shadow), Active(2.0), Active(1.5)
+            )[1]
+            @test collect(slopes[2:3]) ≈ expected
+            @test sum(shadow .* days) ≈ growth
+        end
+        slopes = autodiff(
+            set_runtime_activity(Reverse), Const(total), Active,
+            Duplicated(days, days), Active(2.0), Active(1.5)
+        )[1]
+        @test collect(slopes[2:3]) ≈ expected
+        @test days == 1.0:21.0
+    end
 end
