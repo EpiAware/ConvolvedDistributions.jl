@@ -145,6 +145,25 @@ ConvolvedDistributions.partial_expectation(d::_PlainWaiting) =
 ConvolvedDistributions.upper_partial_expectation(d::_PlainWaiting) =
     upper_partial_expectation(_OwnWaiting(d.scale))
 
+# A `Gamma` by its mean, computed as the `Gamma` it is.
+struct _GammaByMean{T <: Real} <: ContinuousUnivariateDistribution
+    mean::T
+    shape::T
+end
+Distributions.params(d::_GammaByMean) = (d.mean, d.shape)
+Distributions.partype(::_GammaByMean{T}) where {T} = T
+Distributions.minimum(::_GammaByMean) = 0.0
+Distributions.maximum(::_GammaByMean) = Inf
+ConvolvedDistributions.map_params(g::G, d::_GammaByMean) where {G} =
+    _GammaByMean(g(d.mean), g(d.shape))
+ConvolvedDistributions.has_native_law(d::_GammaByMean) = d.mean > 0
+ConvolvedDistributions.native_law(d::_GammaByMean) =
+    Gamma(d.shape, d.mean / d.shape)
+for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf)
+    @eval Distributions.$f(d::_GammaByMean, x::Real) =
+        $f(ConvolvedDistributions.native_law(d), x)
+end
+
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
 struct _GatedExponential{T <: Real} <: ContinuousUnivariateDistribution
@@ -822,6 +841,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             [2.1, 0.3], points
         )
     end
+    _push!(
+        "Convolved law by its mean+Uniform logpdf and logmass",
+        (θ, xs) -> begin
+            d = convolved(_GammaByMean(θ[1], θ[2]), Uniform(0.0, θ[3]))
+            cut = truncated(_GammaByMean(θ[1], θ[2]); upper = 20.0)
+            sum(logpdf(d, xs)) + logmass(d, xs[1], xs[2]) +
+                cdf(convolved(cut, Uniform(0.0, θ[3])), xs[2])
+        end,
+        [6.1, 2.1, 1.0], [2.0, 5.0, 9.0]
+    )
     # The first two points are inside the first window.
     for (name, make, θ0) in (
             ("Exponential", θ -> Exponential(θ[1]), [1.5, 1.0]),

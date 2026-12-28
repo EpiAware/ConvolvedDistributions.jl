@@ -287,6 +287,11 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
 - `mixture_parts(d)` is the `(weight, law)` pairs whose weighted sum is `d`, and is `d` itself with a weight of one unless it is a mixture.
   Define a method for a type that holds another law, so that a mixture inside it is seen; [`ConvolvedDistributions.mixture_parts`](@ref) has an example.
   Without one, a part much narrower than the rest can be missed, with no error.
+- `native_law(d)` is the law to compute with, and is `d` itself unless the type says otherwise.
+  Define a method for a type that holds a known family by other parameters, and the closed forms of that family then hold for it.
+- `has_native_law(d)` is whether to ask for it, and is `nothing` for a type with no other form.
+  Define it together with `native_law`, and return `false` for parameters that are not valid.
+  A type that holds another law asks that law for both.
 
 The built-in members follow these rules.
 The function `get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components.

@@ -190,6 +190,7 @@ include("mixed.jl")
 include("quantile.jl")
 include("on_numbers.jl")
 include("tape.jl")
+include("native_law.jl")
 include("chain_size.jl")
 
 # Two distributions have no `+`, and `convolve` covers few pairs, so say what to

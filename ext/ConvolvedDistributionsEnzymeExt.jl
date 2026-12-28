@@ -4,7 +4,7 @@ using ConvolvedDistributions: ConvolvedDistributions, _window_quantile,
     _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
     _size_of_top, _size_of_share,
-    _settled_range, _is_rest_done,
+    _settled_range, _is_rest_done, _holds_plain,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
@@ -48,6 +48,8 @@ EnzymeRules.inactive(::typeof(_size_of_share), args...) = nothing
 EnzymeRules.inactive(::typeof(_search_range), args...) = nothing
 EnzymeRules.inactive(::typeof(_settled_range), args...) = nothing
 EnzymeRules.inactive(::typeof(_is_rest_done), args...) = nothing
+# A question about types.
+EnzymeRules.inactive(::typeof(_holds_plain), args...) = nothing
 
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
