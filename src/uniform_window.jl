@@ -8,8 +8,8 @@ function _window_mean(f::F, l, h) where {F}
     return _gl_reduce(s -> f(mid + half * s), _WINDOW_GL) / 2
 end
 
-# f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. A mass at the noise
-# floor is found on the log scale instead. Some families' AD-safe log
+# f_S(x) = (F(x-a) - F(x-b)) / w, exact for any `component`. A mass that
+# underflows is found on the log scale instead. Some families' AD-safe log
 # probabilities are `-Inf` that deep in a tail (traded away for shape
 # differentiability), and a two-point average of the density is used there,
 # where nothing cancels.
@@ -18,7 +18,7 @@ function _uniform_window_pdf(component, x::Real, window::Uniform)
     w = b - a
     hi, lo = x - a, x - b
     held = mass(component, lo, hi)
-    if lo > minimum(component) && held < sqrt(eps(typeof(held)))
+    if lo > minimum(component) && _underflows(held)
         lg = logmass(component, lo, hi)
         isfinite(lg) && return exp(lg) / w
         m = x - (a + b) / 2
