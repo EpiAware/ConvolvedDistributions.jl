@@ -306,7 +306,7 @@ dies out, which is 1 where the mean of `law` is below 1.
 
 # Arguments
 - `law`: a distribution of non-negative counts with a [`pgf`](@ref), a
-  `minimum` and an integer `eltype`.
+  `minimum` and a [`support_kind`](@ref) of `Discrete`.
 
 # Keyword arguments
 - `generations`: the number of generations, 0 or more.

@@ -41,7 +41,7 @@ _residual_pair(d::Convolved, residual::Tuple) = _count_pair(residual, d.method)
 _split_counts() = (), ()
 function _split_counts(c, others...)
     counts, rest = _split_counts(others...)
-    _component_support(typeof(c)) === Discrete && return (c, counts...), rest
+    support_kind(typeof(c)) === Discrete && return (c, counts...), rest
     return counts, (c, rest...)
 end
 
@@ -174,7 +174,7 @@ end
     # limits.
     (
         C isa DiscreteUnivariateDistribution ||
-            _component_support(typeof(C)) === Discrete || !(largest > 0) ||
+            support_kind(typeof(C)) === Discrete || !(largest > 0) ||
             !isone(occurrence_probability(C))
     ) && return t0, t1, t0, t1
     # Finding where `C` settles costs more than a short sum, unless each value

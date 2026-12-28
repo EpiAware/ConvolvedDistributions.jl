@@ -103,7 +103,7 @@ true
 """
 function mixed(family, law)
     _check_parameter_support(family, law)
-    S = _component_support(typeof(family(_median_parameter(law))))
+    S = support_kind(typeof(family(_median_parameter(law))))
     return Mixed{_family_type(family), typeof(law), S}(family, law)
 end
 # A type is its own `Type{T}`, so `Poisson` and `Binomial` stay distinct.
@@ -164,7 +164,8 @@ end
 # A discrete law would give a probability of zero at every point the family
 # can reach, so it is refused rather than mixed over.
 function _check_continuous_law(law)
-    if law isa DiscreteUnivariateDistribution || eltype(law) <: Integer
+    if law isa DiscreteUnivariateDistribution ||
+            support_kind(typeof(law)) === Discrete
         throw(
             ArgumentError(
                 "mixed(family, law) needs a continuous law of the " *

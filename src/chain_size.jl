@@ -58,8 +58,9 @@ generation.
 
 # Arguments
 - `law`: a distribution of non-negative counts with a `mean`, a `var`, a
-  [`pgf`](@ref), a `pdf`, a `minimum`, a `maximum` and an integer `eltype`. One
-  with a [`convolve_power`](@ref) is fast for large sizes.
+  [`pgf`](@ref), a `pdf`, a `minimum`, a `maximum` and a
+  [`support_kind`](@ref) of `Discrete`. One with a
+  [`convolve_power`](@ref) is fast for large sizes.
 
 # Keyword arguments
 - `seeds`: the number of starting cases, 1 or more.

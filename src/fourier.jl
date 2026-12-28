@@ -44,15 +44,15 @@ function _has_finite_variance(d::Difference)
 end
 _has_finite_variance(::DiscreteUnivariateDistribution) = false
 _has_finite_variance(::ContinuousUnivariateDistribution) = true
-_has_finite_variance(d) = _component_support(typeof(d)) === Continuous
+_has_finite_variance(d) = support_kind(typeof(d)) === Continuous
 
 function _supports_fourier(d::Convolved)
     return _components_support(d.components) === Continuous &&
         all(_supports_fourier, d.components)
 end
 function _supports_fourier(d::Difference)
-    return _component_support(typeof(d.x)) === Continuous &&
-        _component_support(typeof(d.y)) === Continuous &&
+    return support_kind(typeof(d.x)) === Continuous &&
+        support_kind(typeof(d.y)) === Continuous &&
         _supports_fourier(d.x) &&
         _supports_fourier(d.y)
 end

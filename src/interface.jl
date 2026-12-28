@@ -58,7 +58,7 @@ abstract type AbstractConvolvedDistribution{
 #
 # A member's `S` type parameter is DERIVED from its components rather than
 # hardcoded: `Discrete` only when every component is discrete AND
-# integer-supported (`eltype <: Integer`), `Continuous` otherwise. A
+# integer-supported (`support_kind`), `Continuous` otherwise. A
 # discrete component on a non-integer grid (e.g. a `DiscreteNonParametric`
 # on halves) reports `Continuous`: the exact discrete routes below scan the
 # integer lattice, and typing a combination `Discrete` with no route that
@@ -69,24 +69,59 @@ abstract type AbstractConvolvedDistribution{
 # `if`) computes this so it folds to a compile-time constant inside each
 # inner constructor, which keeps `@code_warntype` and JET clean.
 
-function _component_support(::Type{D}) where {D <: UnivariateDistribution}
-    return _component_support(
-        Distributions.value_support(D), Base.eltype(D)
-    )
-end
-_component_support(::Type{Discrete}, ::Type{<:Integer}) = Discrete
-_component_support(::Type{<:Distributions.ValueSupport}, ::Type) = Continuous
+@doc raw"""
 
-# A duck-typed component (implements the interface below `convolved`
-# calls on it, without subtyping `UnivariateDistribution`) has no
-# `Distributions.value_support` to read, so support comes from `eltype`
-# alone. Base's `eltype` fallback is `Any`, which lands on the
-# continuous arm.
-function _component_support(::Type{D}) where {D}
-    return _duck_component_support(Base.eltype(D))
+    support_kind(::Type{D})
+
+`Discrete` where a law of type `D` takes only whole numbers, and `Continuous`
+otherwise.
+
+A combination of laws on the whole numbers, such as [`convolved`](@ref) of two
+of them, is a sum over those numbers and not an integral.
+It differs from `Distributions.value_support`, which is `Discrete` for point
+masses at any values.
+
+By default a `Distribution` takes only whole numbers if it is discrete and its
+`eltype` is an `Integer` type, and any other type of law if its `eltype` is one.
+Add a method for a law of your own that takes only whole numbers but draws them
+as floats.
+
+# Arguments
+- `D`: The type of the law.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: support_kind
+
+# A delay in whole days, drawn as a `Float64`.
+struct WholeDays <: DiscreteUnivariateDistribution
+    mean::Float64
 end
-_duck_component_support(::Type{<:Integer}) = Discrete
-_duck_component_support(::Type) = Continuous
+Base.eltype(::Type{WholeDays}) = Float64
+Distributions.minimum(::WholeDays) = 0
+Distributions.maximum(::WholeDays) = Inf
+Distributions.pdf(d::WholeDays, x::Real) = pdf(Poisson(d.mean), x)
+ConvolvedDistributions.support_kind(::Type{WholeDays}) = Discrete
+
+pdf(convolved(WholeDays(2.0), WholeDays(1.0)), 3) ≈ pdf(Poisson(3.0), 3)
+
+# output
+
+true
+```
+"""
+support_kind(::Type{D}) where {D} = _on_integers(Base.eltype(D))
+support_kind(::Type{D}) where {D <: UnivariateDistribution} =
+    Distributions.value_support(D) === Discrete ?
+    _on_integers(Base.eltype(D)) : Continuous
+# A member has it from its parts, whatever type its draws have.
+support_kind(
+    ::Type{<:AbstractConvolvedDistribution{Univariate, S}}
+) where {S} = S
+support_kind(::Type{<:Truncated{D}}) where {D} = support_kind(D)
+_on_integers(::Type{<:Integer}) = Discrete
+_on_integers(::Type) = Continuous
 
 # Any continuous (or non-integer-lattice discrete) component makes the
 # combination continuous.
@@ -103,10 +138,10 @@ end
 # a differentiated function.
 _over_parts(op::O, f::F, parts::Tuple) where {O, F} = op(map(f, parts)...)
 
-_components_support(c::Tuple{Any}) = _component_support(typeof(c[1]))
+_components_support(c::Tuple{Any}) = support_kind(typeof(c[1]))
 function _components_support(c::Tuple)
     return _combine_support(
-        _component_support(typeof(c[1])),
+        support_kind(typeof(c[1])),
         _components_support(Base.tail(c))
     )
 end
@@ -138,7 +173,7 @@ function _mixed_slot(
         (x, y)::Tuple{UnivariateDistribution, UnivariateDistribution}
     )
     return _mixed_slot(
-        _component_support(typeof(x)), _component_support(typeof(y))
+        support_kind(typeof(x)), support_kind(typeof(y))
     )
 end
 _mixed_slot(::AbstractConvolvedDistribution) = nothing
@@ -151,7 +186,7 @@ _split_mixed(::Val{2}, (x, y)) = (y, x)
 # `src/lattice.jl`, the `Product` divisor fold, the `Compound` lattice
 # recursion, or the mixed discrete/continuous fold) is available
 # for `d`. `Discrete`-typed `d` (every component integer-lattice
-# discrete, by `_component_support` above) always has one;
+# discrete, by `support_kind` above) always has one;
 # `Continuous`-typed `d` has one exactly when `_mixed_slot(d)` finds one
 # (a two-component pair with exactly one integer-lattice discrete
 # side), or when the member declares its continuous route exact itself
@@ -532,13 +567,12 @@ function _check_route(d::AbstractConvolvedDistribution, strict::Bool)
 end
 
 # A discrete leaf: a genuine `DiscreteUnivariateDistribution`, or a duck-typed
-# component that declares integer values through `Base.eltype`. A duck-typed
-# component with any other `eltype` declares no value support and is taken at
-# its word, as everywhere else in the package.
+# component whose `support_kind` is `Discrete`. Any other duck-typed component
+# is taken as continuous, as everywhere else in the package.
 function _is_discrete_leaf(c)
     c isa DiscreteUnivariateDistribution && return true
     c isa UnivariateDistribution && return false
-    return _component_support(typeof(c)) === Discrete
+    return support_kind(typeof(c)) === Discrete
 end
 
 # Marked non-differentiable in the ChainRulesCore, Enzyme and Mooncake
@@ -557,7 +591,7 @@ function _check_atoms_visible(d::AbstractConvolvedDistribution)
                 "evaluate by quadrature, which cannot see the point masses " *
                 "of the discrete component(s) $atoms and would return a " *
                 "density of zero everywhere; use integer-lattice discrete " *
-                "components (`Base.eltype <: Integer`) for the exact lattice " *
+                "components (see `support_kind`) for the exact lattice " *
                 "fold, or finite-support `DiscreteNonParametric` components " *
                 "for the exact closed form"
         )
@@ -611,7 +645,7 @@ end
 # such a pair.
 _residual_pair(d, residual::Tuple) = residual
 function _exact_fold_route(d::AbstractConvolvedDistribution, residual::Tuple)
-    all(c -> _component_support(typeof(c)) === Discrete, residual) &&
+    all(c -> support_kind(typeof(c)) === Discrete, residual) &&
         return true
     return _mixed_slot(_residual_pair(d, residual)) !== nothing
 end

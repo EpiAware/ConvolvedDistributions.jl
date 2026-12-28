@@ -136,11 +136,11 @@ end
 # A denominator with an actual discrete atom at zero: a genuine
 # `DiscreteUnivariateDistribution`, or a duck-typed leaf whose `eltype`
 # is an `Integer` (the package's definition of discrete, see
-# `_component_support` in `src/interface.jl`). A continuous density at
+# `support_kind` in `src/interface.jl`). A continuous density at
 # zero is NOT an atom (`pdf(y, 0) > 0` alone means nothing; e.g.
 # `Gamma(1, 1)` has `pdf(0) = 1` but zero mass there), so the check is
 # gated on discreteness. The `isa DiscreteUnivariateDistribution` branch
-# also catches a fractional-grid discrete leaf that `_component_support`
+# also catches a fractional-grid discrete leaf that `support_kind`
 # reads as continuous (only integer lattices count as `Discrete`), so a
 # stable existing behaviour is preserved, while a duck-typed leaf with
 # no `Base.eltype` is taken as continuous and not gated -- matching how
@@ -156,7 +156,7 @@ end
 # it, so the guard never short-circuits the real path.
 function _has_atom_at_zero(y)
     is_discrete = y isa DiscreteUnivariateDistribution ||
-        _component_support(typeof(y)) === Discrete
+        support_kind(typeof(y)) === Discrete
     is_discrete || return false
     hasmethod(insupport, Tuple{typeof(y), Real}) || return false
     return insupport(y, 0) && pdf(y, 0) > 0
