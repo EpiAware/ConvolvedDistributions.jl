@@ -771,7 +771,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.1, 0.6, 1.2], mass_obs
     )
     # A window beside a mixture, and beside a mixture that holds one. The weights
-    # are fitted.
+    # are fitted. The type of the value is not known from that of the mixture, and
+    # Enzyme forward needs it to be.
+    typed(f) = (θ, xs) -> oftype(sum(θ), f(θ, xs))
     for (name, window) in (
             ("Uniform", θ -> Uniform(0.0, θ[end])),
             ("tilted window", θ -> ExponentiallyTilted(0.0, θ[end], 0.4)),
@@ -786,7 +788,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         points = [0.4, 4.0, 12.0]
         _push!(
             "Convolved mixture+$name cdf and logccdf",
-            (θ, xs) -> begin
+            typed() do θ, xs
                 d = convolved(two(θ), window(θ))
                 sum(x -> cdf(d, x) + logccdf(d, x), xs)
             end,
@@ -794,18 +796,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         )
         _push!(
             "Convolved mixture+$name batch logpdf",
-            batched(logpdf, θ -> convolved(nested(θ), window(θ))),
+            typed(batched(logpdf, θ -> convolved(nested(θ), window(θ)))),
             start, points
         )
         _push!(
             "Convolved mixture+$name logmass",
-            (θ, xs) -> logmass(convolved(nested(θ), window(θ)), xs[1], xs[2]),
+            typed() do θ, xs
+                logmass(convolved(nested(θ), window(θ)), xs[1], xs[2])
+            end,
             start, points
         )
         # One part is fixed whole, first or last.
         _push!(
             "Convolved mixture+$name with a fixed part",
-            (θ, xs) -> begin
+            typed() do θ, xs
                 fitted, fixed = Gamma(θ[1], 1.3), LogNormal(1.0, 0.5)
                 first_fixed = MixtureModel([fixed, fitted], [1 - θ[2], θ[2]])
                 last_fixed = MixtureModel([fitted, fixed], [θ[2], 1 - θ[2]])
