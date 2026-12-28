@@ -31,12 +31,12 @@ _moved_part((shift, scale), c) = shift + scale * c
 # fixed.
 _of_part(c, move, window, method) =
     Convolved((_moved_part(move, c), window), method)
-_part_value(f::F, c, move, window, method, x...) where {F} =
+_part_value(f::F, c, move, window, method, x::Vararg{Any, N}) where {F, N} =
     f(_of_part(c, move, window, method), x...)
 
 # `f`, such as `cdf`, of the mixture, from that of each part. The type of the sum
 # is that of its terms, as asking parts of any type for theirs is slow.
-function _sum_parts(f::F, d, x...) where {F}
+function _sum_parts(f::F, d, x::Vararg{Any, N}) where {F, N}
     mix, window = _mixture(d.components)
     ps, cs, move = _weights(mix), _laws(mix), _move(mix)
     total = _weighted(f, ps[1], cs[1], move, window, d.method, x...)
@@ -46,9 +46,9 @@ function _sum_parts(f::F, d, x...) where {F}
     end
     return total
 end
-_weighted(f::F, p, c, rest...) where {F} = p * _part_value(f, c, rest...)
+_weighted(f::F, p, c, rest::Vararg{Any, N}) where {F, N} = p * _part_value(f, c, rest...)
 # The same sum on the log scale, for one too small to add up.
-function _log_sum_parts(f::F, d, x...) where {F}
+function _log_sum_parts(f::F, d, x::Vararg{Any, N}) where {F, N}
     mix, window = _mixture(d.components)
     ps, cs, move = _weights(mix), _laws(mix), _move(mix)
     total = _log_weighted(f, ps[1], cs[1], move, window, d.method, x...)
@@ -59,14 +59,16 @@ function _log_sum_parts(f::F, d, x...) where {F}
     end
     return total
 end
-_log_weighted(f::F, p, c, move, window, method, x...) where {F} =
+_log_weighted(
+    f::F, p, c, move, window, method, x::Vararg{Any, N}
+) where {F, N} =
     log(p) + _part_value(_log_of, c, move, window, method, f, x...)
 # A part that cannot give `x` has a log density with no derivative.
-_log_of(d, f::F, x...) where {F} =
+_log_of(d, f::F, x::Vararg{Any, N}) where {F, N} =
     f === logpdf && !insupport(d, first(x)) ? oftype(float(first(x)), -Inf) :
     f(d, x...)
 
-_log_mixture(f::F, d, p, x...) where {F} =
+_log_mixture(f::F, d, p, x::Vararg{Any, N}) where {F, N} =
     _underflows(p) ? _log_sum_parts(f, d, x...) : log(p)
 
 for W in (:Uniform, :ExponentiallyTilted)
