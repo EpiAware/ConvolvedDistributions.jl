@@ -20,7 +20,7 @@
             LogLogistic(2.0, 3.0), LogNormal(0.5, 0.4), Normal(1.0, 2.0),
             Pareto(2.5, 1.2), Uniform(1.0, 3.0), Weibull(1.5, 2.0),
             Chisq(3.0), Bernoulli(0.3), Geometric(0.3),
-            NegativeBinomial(2.0, 0.4), Poisson(3.0),
+            NegativeBinomial(2.0, 0.4), Poisson(3.0), TDist(4.0),
         )
         @test goes_apart(law)
         @test is_put_back(law)
@@ -33,7 +33,8 @@
         difference(g, cut), product(g, l), ratio(l, g),
         compound(Poisson(2.0), g), mixed(Poisson, l),
         truncated(convolved(g, l); upper = 8.0),
-        convolved(g, l; method = NumericSolver()),
+        convolved(g, l; method = NumericSolver()), 2.0 * g + 1.0,
+        product(2.0 * g, l),
     ]
     for d in combined
         @test goes_apart(d)
