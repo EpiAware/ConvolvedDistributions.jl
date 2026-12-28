@@ -748,6 +748,39 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [0.1, 0.6, 1.2], mass_obs
     )
+    # A window beside a mixture, and beside a mixture that holds one. The weights
+    # are fitted.
+    for (name, window) in (
+            ("Uniform", θ -> Uniform(0.0, θ[end])),
+            ("tilted window", θ -> ExponentiallyTilted(0.0, θ[end], 0.4)),
+        )
+        two = θ -> MixtureModel(
+            [Gamma(θ[1], θ[2]), LogNormal(θ[3], 0.5)], [θ[4], 1 - θ[4]]
+        )
+        nested = θ -> MixtureModel(
+            [two(θ), Gamma(9.0, 0.5)], [θ[5], 1 - θ[5]]
+        )
+        start = [2.1, 1.6, 1.1, 0.3, 0.6, 1.0]
+        points = [0.4, 4.0, 12.0]
+        _push!(
+            "Convolved mixture+$name cdf and logccdf",
+            (θ, xs) -> begin
+                d = convolved(two(θ), window(θ))
+                sum(x -> cdf(d, x) + logccdf(d, x), xs)
+            end,
+            start, points
+        )
+        _push!(
+            "Convolved mixture+$name batch logpdf",
+            batched(logpdf, θ -> convolved(nested(θ), window(θ))),
+            start, points
+        )
+        _push!(
+            "Convolved mixture+$name logmass",
+            (θ, xs) -> logmass(convolved(nested(θ), window(θ)), xs[1], xs[2]),
+            start, points
+        )
+    end
     # The first two points are inside the first window.
     for (name, make, θ0) in (
             ("Exponential", θ -> Exponential(θ[1]), [1.5, 1.0]),
