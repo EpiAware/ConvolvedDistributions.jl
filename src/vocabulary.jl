@@ -179,10 +179,10 @@ occurrence_probability(d::Distributions.AffineDistribution) =
     occurrence_probability(d.ρ)
 # As one less what never occurs, which is exactly one where every part does.
 function occurrence_probability(d::UnivariateMixture)
-    return 1 - sum(_Parts(probs(d), components(d))) do (p, c)
-        p * (1 - occurrence_probability(c))
-    end
+    laws, weights = components(d), probs(d)
+    return 1 - sum(i -> _never_occurs(weights[i], laws[i]), eachindex(weights))
 end
+@noinline _never_occurs(weight, law) = weight * (1 - occurrence_probability(law))
 
 get_dist(d::Convolved) = collect(d.components)
 get_dist(d::Difference) = [d.x, d.y]
@@ -408,6 +408,9 @@ Base.length(parts::_Parts) = length(parts.weights)
 Base.iterate(parts::_Parts, i = 1) = i > length(parts) ? nothing :
     (_pair(parts.weights[i], parts.laws[i]), i + 1)
 @noinline _pair(weight, law) = (weight, law)
+# The same without that call, for a loop that only hands each law to a function.
+_unpaired(parts) = parts
+_unpaired(parts::_Parts) = zip(parts.weights, parts.laws)
 
 @doc raw"""
 

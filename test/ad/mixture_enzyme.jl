@@ -15,10 +15,11 @@
     end
     ConvolvedDistributions.occurrence_probability(d::Rare) = d.p
 
-    fixed = LogNormal(1.0, 0.5)
-    fixed_last(θ) = MixtureModel([Gamma(θ[1], 1.3), fixed], [θ[2], 1 - θ[2]])
-    fixed_first(θ) = MixtureModel([fixed, Gamma(θ[1], 1.3)], [1 - θ[2], θ[2]])
-    fixed_weights(θ) = MixtureModel([fixed, Gamma(θ[1], θ[2])], [0.4, 0.6])
+    # The fixed part is made inside, as one held outside did not show the fault.
+    fixed() = LogNormal(1.0, 0.5)
+    fixed_last(θ) = MixtureModel([Gamma(θ[1], 1.3), fixed()], [θ[2], 1 - θ[2]])
+    fixed_first(θ) = MixtureModel([fixed(), Gamma(θ[1], 1.3)], [1 - θ[2], θ[2]])
+    fixed_weights(θ) = MixtureModel([fixed(), Gamma(θ[1], θ[2])], [0.4, 0.6])
 
     function check(f, modes...)
         for mixture in (fixed_last, fixed_first, fixed_weights)
@@ -34,9 +35,9 @@
     end
     function check_all(mode)
         runtime = set_runtime_activity(mode)
-        rare = Rare(fixed, 0.7)
-        rare_first(θ) = MixtureModel([rare, Gamma(θ[1], θ[2])], [0.4, 0.6])
-        rare_last(θ) = MixtureModel([Gamma(θ[1], θ[2]), rare], [0.6, 0.4])
+        rare() = Rare(fixed(), 0.7)
+        rare_first(θ) = MixtureModel([rare(), Gamma(θ[1], θ[2])], [0.4, 0.6])
+        rare_last(θ) = MixtureModel([Gamma(θ[1], θ[2]), rare()], [0.6, 0.4])
         for mixture in (rare_first, rare_last), m in (mode, runtime)
             occurs = Enzyme.Const(occurrence_probability ∘ mixture)
             slopes = Enzyme.gradient(m, occurs, [1.1, 0.4])
