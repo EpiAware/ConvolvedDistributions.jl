@@ -365,7 +365,7 @@ end
 Mean of the random sum, `mean(count) * mean(summand)` by the law of
 total expectation (Wald's identity). Exact; no quadrature.
 
-See also: [`var`](@ref), [`std`](@ref)
+See also: [`var`](@ref)
 "
 mean(d::Compound) = mean(d.count) * mean(d.summand)
 
@@ -375,7 +375,7 @@ Variance of the random sum,
 `mean(count) * var(summand) + var(count) * mean(summand)^2` by the law
 of total variance. Exact; no quadrature.
 
-See also: [`mean`](@ref), [`std`](@ref)
+See also: [`mean`](@ref)
 "
 function var(d::Compound)
     μ = mean(d.summand)

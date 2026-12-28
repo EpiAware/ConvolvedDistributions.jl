@@ -332,7 +332,7 @@ mean (`NaN` for the zero-mean `Normal`/`Normal` pair, since its ratio is
 no analytic ratio exists: `E[X / Y] = E[X] E[1/Y]` needs an inverse
 moment of the denominator, which is not generally available.
 
-See also: [`var`](@ref), [`std`](@ref)
+See also: [`var`](@ref)
 "
 mean(d::Ratio) = mean(_ratio_moment_source(d))
 
@@ -341,7 +341,7 @@ mean(d::Ratio) = mean(_ratio_moment_source(d))
 Variance of the ratio, delegating to the analytic ratio distribution's
 own variance. See [`mean`](@ref) for when this throws.
 
-See also: [`mean`](@ref), [`std`](@ref)
+See also: [`mean`](@ref)
 "
 var(d::Ratio) = var(_ratio_moment_source(d))
 

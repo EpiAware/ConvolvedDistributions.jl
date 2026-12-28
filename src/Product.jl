@@ -372,7 +372,7 @@ end
 Mean of the product: the product of the component means,
 ``\\mathbb{E}[X]\\,\\mathbb{E}[Y]`` (exact under independence).
 
-See also: [`var`](@ref), [`std`](@ref)
+See also: [`var`](@ref)
 "
 mean(d::Product) = mean(d.x) * mean(d.y)
 
@@ -383,7 +383,7 @@ Variance of the product:
 with ``\\mathbb{E}[W^2] = \\mathrm{Var}[W] + \\mathbb{E}[W]^2``, exact
 under independence.
 
-See also: [`mean`](@ref), [`std`](@ref)
+See also: [`mean`](@ref)
 "
 function var(d::Product)
     mx = mean(d.x)

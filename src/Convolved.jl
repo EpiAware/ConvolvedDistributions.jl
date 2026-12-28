@@ -362,7 +362,7 @@ A [`Convolved`](@ref) is a sum of independent components, so the mean is
 ``\\sum_i \\mathbb{E}[X_i]``. Each component must provide an analytic `mean`;
 a component without one errors (there is no numeric fallback).
 
-See also: [`var`](@ref), [`std`](@ref)
+See also: [`var`](@ref)
 "
 mean(d::Convolved) = _over_parts(+, _component_mean, d.components)
 
@@ -374,7 +374,7 @@ Independence makes the variance additive, ``\\sum_i \\mathrm{Var}[X_i]``. As
 for [`mean`](@ref), each component must provide an analytic `var` or the call
 errors.
 
-See also: [`mean`](@ref), [`std`](@ref)
+See also: [`mean`](@ref)
 "
 var(d::Convolved) = _over_parts(+, _component_var, d.components)
 

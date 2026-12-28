@@ -222,7 +222,7 @@ end
 Mean of the difference: the difference of the component means,
 ``\\mathbb{E}[X] - \\mathbb{E}[Y]``.
 
-See also: [`var`](@ref), [`std`](@ref)
+See also: [`var`](@ref)
 "
 mean(d::Difference) = mean(d.x) - mean(d.y)
 
@@ -232,7 +232,7 @@ Variance of the difference: the sum of the component variances,
 ``\\mathrm{Var}[X] + \\mathrm{Var}[Y]`` (independence makes the variance
 additive even though the means subtract).
 
-See also: [`mean`](@ref), [`std`](@ref)
+See also: [`mean`](@ref)
 "
 var(d::Difference) = var(d.x) + var(d.y)
 
