@@ -146,8 +146,8 @@ const _SMALL_TILT = 1.0e-4
 const _BesideTilt{D} = Union{
     Tuple{D, ExponentiallyTilted}, Tuple{ExponentiallyTilted, D},
 }
-_law_and_tilt(parts::Tuple{Any, ExponentiallyTilted}) = parts
-_law_and_tilt(parts::Tuple{ExponentiallyTilted, Any}) = reverse(parts)
+_law_and_tilt(parts) =
+    parts[2] isa ExponentiallyTilted ? parts : reverse(parts)
 
 # Closed forms cancel, more so in a narrow window, so a smaller number than a
 # `Float64` is widened for them.

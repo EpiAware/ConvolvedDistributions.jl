@@ -990,9 +990,9 @@ end
             logmass(d64, Float64(x - 1), Float64(x)) rtol = 1.0e-5
         law isa Union{InverseGamma, Pareto, Beta, Uniform} && continue
         for f in (cdf, ccdf, pdf), r in (1.2f0, -0.3f0)
+            single = f(tilted(law, 0.0f0, width, r), x)
             wide = tilted(exact, 0.0, Float64(width), Float64(r))
-            @test f(tilted(law, 0.0f0, width, r), x) ≈ f(wide, Float64(x)) rtol =
-                1.0e-6
+            @test single ≈ f(wide, Float64(x)) rtol = 1.0e-6
         end
     end
 end

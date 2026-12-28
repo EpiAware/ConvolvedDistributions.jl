@@ -43,7 +43,8 @@ end
                 @test logpdf(d, x) ≈ log(density) rtol = 1.0e-12 atol = 1.0e-12
                 below = expm1(r * y) / expm1(z)
                 above = (exp(z) - exp(r * y)) / expm1(z)
-                for (f, logf, p) in ((cdf, logcdf, below), (ccdf, logccdf, above))
+                tails = ((cdf, logcdf, below), (ccdf, logccdf, above))
+                for (f, logf, p) in tails
                     @test f(d, x) ≈ Float64(p) rtol = 1.0e-11 atol = 1.0e-300
                     @test logf(d, x) ≈ log(p) rtol = 1.0e-12 atol = 1.0e-12
                 end
@@ -164,6 +165,23 @@ end
         @test mean(after) ≈ mean(window) + mean(delay)
         @test var(after) ≈ var(window) + var(delay)
         @test cdf(after, quantile(after, 0.3)) ≈ 0.3 rtol = 1.0e-6
+    end
+end
+
+@testitem "two tilted windows add" begin
+    using Distributions
+
+    # With one rate the density is a triangle times `exp(r x)`.
+    r = 0.7
+    window = ExponentiallyTilted(0.0, 1.0, r)
+    d = convolved(window, window)
+    density(x) = (r / expm1(r))^2 * exp(r * x) * min(x, 2 - x)
+    for x in (0.3, 0.9, 1.4)
+        @test pdf(d, x) ≈ density(x) rtol = 1.0e-6
+    end
+    for x in (0.3, 0.9)
+        below = ((r * x - 1) * exp(r * x) + 1) / expm1(r)^2
+        @test cdf(d, x) ≈ below rtol = 1.0e-6
     end
 end
 
