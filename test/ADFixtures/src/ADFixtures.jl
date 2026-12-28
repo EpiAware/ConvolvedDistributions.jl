@@ -1398,6 +1398,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         log.([2.5, 0.16]), [0.2, 0.7]
     )
+    _push!(
+        "Top share and top fraction of continuous laws",
+        (θ, xs) -> sum(xs) do x
+            law = Gamma(θ[2], θ[1])
+            heavy = LogNormal(θ[1], θ[2])
+            top_share(law; top = x) + top_fraction(law; share = x) +
+                top_share(heavy; top = x) + top_fraction(heavy; share = x)
+        end,
+        [1.3, 0.4], [0.2, 0.7]
+    )
     _push!("pgf of a Poisson", θ -> pgf(Poisson(θ[1]), 0.6), [2.0])
 
     return out

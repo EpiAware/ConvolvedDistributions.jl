@@ -136,13 +136,16 @@ end
 # uses, so a missing one is named rather than left as a `MethodError` from
 # inside the quadrature, and a value that is not a law at all gets the same
 # error. `minimum` and `maximum` exist for any iterable, so they are called
-# rather than looked up.
-function _check_law_methods(law, who)
-    for f in (pdf, cdf)
-        applicable(f, law, 0.5) ||
+# rather than looked up. `ofpoint` are the methods called at a point, and
+# `point` is one of the kind the caller uses.
+function _check_law_methods(
+        law, who, oflaw = (maximum,), ofpoint = (pdf, cdf), point = 0.5
+    )
+    for f in ofpoint
+        applicable(f, law, point) ||
             throw(ArgumentError(_missing_law_method(f, law, who)))
     end
-    for f in (minimum, maximum)
+    for f in (minimum, oflaw...)
         try
             f(law)
         catch err
