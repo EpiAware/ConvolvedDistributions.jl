@@ -26,9 +26,9 @@ A solver held inside a law that an AD backend differentiates is therefore
 empty, and the differentiated hot path is a pure weighted sum with no shared
 mutable state.
 
-`n = 64` is accurate to about `1e-13` on the smooth, density-weighted
-integrands used in this package. This is the core default and needs no
-heavy dependency. Load Integrals.jl and pass an Integrals.jl algorithm
+`n = 64` is the default and needs no heavy dependency; the
+[`AnalyticalSolver`](@ref) docstring gives its accuracy. Load Integrals.jl and
+pass an Integrals.jl algorithm
 (e.g. `QuadGKJL()`) when adaptive accuracy matters more than
 differentiability. AD support for an Integrals.jl-backed solver is
 backend-dependent: ForwardDiff, ReverseDiff, and Mooncake's forward mode
@@ -84,15 +84,17 @@ const _PANEL_PROBS = (
     1 - 1.0e-4, 1 - 1.0e-6,
 )
 
-# The rule applied to each quadrature panel. With eight nodes the
-# error of a delay plus the difference of two others passes 1e-6.
+# The rule applied to each quadrature panel.
 const _PANEL_GL = _GL(10)
+# That of the panels between the mesh points of a pair. Its nodes set the
+# accuracy stated for the default solver, and most of the time taken.
+const _MESH_GL = _GL(8)
 
 # The reference rule held at the element type `T`. `Float64` (and every type
 # that is not a `Float16`/`Float32`, such as a `Dual` or `BigFloat`) keeps the
 # rule as built; a `Float16`/`Float32` bound gets the nodes and weights
 # converted once, so the quadrature runs in that type instead of widening to
-# `Float64`. The two default rules have their `Float32` copy built at load.
+# `Float64`. The default rules have their `Float32` copy built at load.
 _as_eltype(rule::_GL, ::Type) = rule
 function _as_eltype(rule::_GL, ::Type{T}) where {T <: Union{Float16, Float32}}
     return _GL(T.(rule.nodes), T.(rule.weights))
@@ -100,10 +102,12 @@ end
 
 const _CONVOLVED_GL_F32 = _as_eltype(_CONVOLVED_GL, Float32)
 const _PANEL_GL_F32 = _as_eltype(_PANEL_GL, Float32)
+const _MESH_GL_F32 = _as_eltype(_MESH_GL, Float32)
 
 function _as_eltype(rule::_GL, ::Type{Float32})
     rule === _CONVOLVED_GL && return _CONVOLVED_GL_F32
     rule === _PANEL_GL && return _PANEL_GL_F32
+    rule === _MESH_GL && return _MESH_GL_F32
     return _GL(Float32.(rule.nodes), Float32.(rule.weights))
 end
 
