@@ -190,6 +190,23 @@ include("on_numbers.jl")
 include("tape.jl")
 include("chain_size.jl")
 
+# Two distributions have no `+`, and `convolve` covers few pairs, so say what to
+# use instead.
+function _hint_combination(io, exc, argtypes, kwargs)
+    verbs = (
+        (+) => "convolved", Distributions.convolve => "convolved",
+        (-) => "difference",
+        (*) => "product", (/) => "ratio",
+    )
+    i = findfirst(v -> exc.f === first(v), verbs)
+    i === nothing && return nothing
+    length(argtypes) == 2 &&
+        all(T -> T <: UnivariateDistribution, argtypes) || return nothing
+    return print(io, "\nUse `$(last(verbs[i]))(x, y)` for two distributions.")
+end
+__init__() =
+    Base.Experimental.register_error_hint(_hint_combination, MethodError)
+
 # Interface-contract verifiers, shipped so downstream family members can
 # self-verify (mirrors CensoredDistributions.TestUtils).
 include("TestUtils.jl")
