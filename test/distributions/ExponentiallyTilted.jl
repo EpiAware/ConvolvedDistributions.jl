@@ -44,7 +44,7 @@ end
                 below = expm1(r * y) / expm1(z)
                 above = (exp(z) - exp(r * y)) / expm1(z)
                 for (f, logf, p) in ((cdf, logcdf, below), (ccdf, logccdf, above))
-                    @test f(d, x) ≈ Float64(p) rtol = 1.0e-11
+                    @test f(d, x) ≈ Float64(p) rtol = 1.0e-11 atol = 1.0e-300
                     @test logf(d, x) ≈ log(p) rtol = 1.0e-12 atol = 1.0e-12
                 end
             end

@@ -83,6 +83,17 @@ _mirror(d::ExponentiallyTilted) =
     return expm1(v) / v
 end
 
+# `log((exp(v) - 1) / v)`
+function _log_exp_rel_expm1(v::Real)
+    a = abs(v / 2)
+    if primal(a) < 0.1
+        s = a^2
+        coefs = (1 / 6, -1 / 180, 1 / 2835, -1 / 37800)
+        return v / 2 + oftype(s, s * evalpoly(s, coefs))
+    end
+    return v / 2 + a + log1p(-exp(-2a)) - log(2a)
+end
+
 # `log(1 + u) / u`
 function _log1p_ratio(u::Real)
     abs(primal(u)) < 1.0e-2 || return log1p(u) / u
@@ -108,44 +119,39 @@ function _unit_var(z::Real)
     return 1 / b^2 - exp(-b) / expm1(-b)^2
 end
 
-# The density at the end where it is larger, and the distance `x` is from it.
-function _from_the_top(d::ExponentiallyTilted, x)
-    w = d.b - d.a
-    primal(d.r) > 0 && return inv(w * _exp_rel_expm1(-d.r * w)), x - d.b
-    return inv(w * _exp_rel_expm1(d.r * w)), x - d.a
-end
+# Both are measured from the end where the density is larger.
 function _tilt_pdf(d, x)
-    top, from = _from_the_top(d, x)
-    p = top * exp(d.r * from)
+    w = d.b - d.a
+    grows = primal(d.r) > 0
+    from = grows ? x - d.b : x - d.a
+    p = exp(d.r * from) / (w * _exp_rel_expm1(grows ? -d.r * w : d.r * w))
     return insupport(d, x) ? p : zero(p)
 end
-function _tilt_logpdf(d, x)
-    top, from = _from_the_top(d, x)
-    lp = log(top) + d.r * from
-    return insupport(d, x) ? lp : oftype(lp, -Inf)
-end
-
-# The CDF inside the window is `scale * exp(growth)`.
-function _tilt_cdf_parts(d, x)
-    w, u = d.b - d.a, x - d.a
-    if primal(d.r) > 0
-        share = u * _exp_rel_expm1(-d.r * u) / (w * _exp_rel_expm1(-d.r * w))
-        return share, d.r * (x - d.b)
-    end
-    share = u * _exp_rel_expm1(d.r * u) / (w * _exp_rel_expm1(d.r * w))
-    return share, zero(share)
-end
 function _tilt_cdf(d, x)
-    share, growth = _tilt_cdf_parts(d, x)
-    F = share * exp(growth)
+    w, u = d.b - d.a, x - d.a
+    F = if primal(d.r) > 0
+        exp(d.r * (x - d.b)) * u * _exp_rel_expm1(-d.r * u) /
+            (w * _exp_rel_expm1(-d.r * w))
+    else
+        u * _exp_rel_expm1(d.r * u) / (w * _exp_rel_expm1(d.r * w))
+    end
     x <= d.a && return zero(F)
     return x >= d.b ? one(F) : _min2(one(F), F)
 end
+
+function _tilt_logpdf(d, x)
+    w = d.b - d.a
+    lp = d.r * (x - d.a) - log(w) - _log_exp_rel_expm1(d.r * w)
+    return insupport(d, x) ? lp : oftype(lp, -Inf)
+end
 function _tilt_logcdf(d, x)
-    share, growth = _tilt_cdf_parts(d, x)
-    x <= d.a && return oftype(float(share), -Inf)
-    lF = log(share) + growth
-    return x >= d.b ? zero(lF) : _min2(zero(lF), lF)
+    w, u = d.b - d.a, x - d.a
+    T = typeof(u / w * d.r)
+    x <= d.a && return convert(T, -Inf)
+    x >= d.b && return zero(T)
+    lF = log(u / w) + _log_exp_rel_expm1(d.r * u) -
+        _log_exp_rel_expm1(d.r * w)
+    return _min2(zero(lF), lF)
 end
 _tilt_ccdf(d, x) = _tilt_cdf(_mirror(d), -x)
 _tilt_logccdf(d, x) = _tilt_logcdf(_mirror(d), -x)
@@ -162,20 +168,6 @@ function _tilt_quantile(d, p)
     return p == 1 ? oftype(x, d.b) : clamp(x, d.a, d.b)
 end
 
-# One call on a ReverseDiff tape, which would otherwise keep the choice between
-# a series and a closed form.
-for (f, value) in (
-        (:pdf, :_tilt_pdf), (:logpdf, :_tilt_logpdf), (:cdf, :_tilt_cdf),
-        (:logcdf, :_tilt_logcdf), (:ccdf, :_tilt_ccdf),
-        (:logccdf, :_tilt_logccdf),
-    )
-    @eval $f(d::ExponentiallyTilted, x::Real) = _replayed($value, d, x)
-end
-function quantile(d::ExponentiallyTilted, p::Real)
-    0 <= p <= 1 || throw(ArgumentError("`p` must be in [0, 1], got $p"))
-    return _replayed(_tilt_quantile, d, p)
-end
-
 function _tilt_mean(d)
     w = d.b - d.a
     return (d.a + d.b) / 2 + w * _unit_mean_shift(d.r * w)
@@ -184,10 +176,25 @@ function _tilt_var(d)
     w = d.b - d.a
     return w^2 * _unit_var(d.r * w)
 end
-for (f, value) in ((:mean, :_tilt_mean), (:var, :_tilt_var))
-    @eval $f(d::ExponentiallyTilted) =
-        isbits(d) ? $value(d) : forward_differentiated($value, d)
+# One call on a ReverseDiff tape, which would otherwise keep the choice between
+# a series and a closed form.
+function _one_node(f::F, d, x...) where {F}
+    isbits((d, x...)) && return f(d, x...)
+    return forward_differentiated(f, d, x...)
 end
+for (f, value) in (
+        (:pdf, :_tilt_pdf), (:logpdf, :_tilt_logpdf), (:cdf, :_tilt_cdf),
+        (:logcdf, :_tilt_logcdf), (:ccdf, :_tilt_ccdf),
+        (:logccdf, :_tilt_logccdf),
+    )
+    @eval $f(d::ExponentiallyTilted, x::Real) = _one_node($value, d, x)
+end
+function quantile(d::ExponentiallyTilted, p::Real)
+    0 <= p <= 1 || throw(ArgumentError("`p` must be in [0, 1], got $p"))
+    return _one_node(_tilt_quantile, d, p)
+end
+mean(d::ExponentiallyTilted) = _one_node(_tilt_mean, d)
+var(d::ExponentiallyTilted) = _one_node(_tilt_var, d)
 
 Base.rand(rng::AbstractRNG, d::ExponentiallyTilted{T}) where {T} =
     quantile(d, rand(rng, float(typeof(primal(zero(T))))))
