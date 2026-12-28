@@ -250,9 +250,11 @@ function _log_at(f::F, d::Convolved{<:_BesideTilt}, x, p) where {F}
     total = oftype(p, -Inf)
     lo < hi || return total
     mid, half = (lo + hi) / 2, (hi - lo) / 2
-    for (node, weight) in zip(_CONVOLVED_GL.nodes, _CONVOLVED_GL.weights)
-        u = mid + half * node
-        term = f(comp, x - u) + logpdf(window, u) + log(weight * half)
+    nodes, weights = _CONVOLVED_GL.nodes, _CONVOLVED_GL.weights
+    # By index, as Enzyme forward refuses a `zip` of the two.
+    for i in eachindex(nodes, weights)
+        u = mid + half * nodes[i]
+        term = f(comp, x - u) + logpdf(window, u) + log(weights[i] * half)
         primal(term) == -Inf && continue
         total = primal(total) == -Inf ? oftype(total, term) :
             oftype(total, logaddexp(total, term))
