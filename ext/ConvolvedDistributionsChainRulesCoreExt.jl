@@ -2,7 +2,7 @@ module ConvolvedDistributionsChainRulesCoreExt
 
 using ConvolvedDistributions: _window_quantile, _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
-    _size_of_top, _size_of_share,
+    _size_of_top, _size_of_share, _is_lost,
     _settled_range, _is_rest_done,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
@@ -28,6 +28,7 @@ ChainRulesCore.@non_differentiable _window_quantile(::Any, ::Any)
 ChainRulesCore.@non_differentiable _is_tail_done(
     ::Any, ::Any, ::Any, ::Any, ::Any
 )
+ChainRulesCore.@non_differentiable _is_lost(::Any, ::Any, ::Any)
 # Searches for a size, on primal values.
 ChainRulesCore.@non_differentiable _size_of_top(::Any, ::Any)
 ChainRulesCore.@non_differentiable _size_of_share(::Any, ::Any)

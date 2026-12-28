@@ -2,7 +2,7 @@ module ConvolvedDistributionsMooncakeExt
 
 using ConvolvedDistributions: _window_quantile, _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
-    _size_of_top, _size_of_share,
+    _size_of_top, _size_of_share, _is_lost,
     _settled_range, _is_rest_done,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
@@ -45,6 +45,9 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 # Where the sum over a law's counts ends.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_is_tail_done), Any, Any, Any, Any, Any,
+}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_is_lost), Any, Any, Any,
 }
 # Searches for a size, on primal values.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
