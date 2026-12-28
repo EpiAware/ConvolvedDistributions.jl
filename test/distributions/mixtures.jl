@@ -132,8 +132,24 @@ end
     @test maximum(part) == 6.0
 end
 
+@testitem "map_parts changes the law of each part" begin
+    using ConvolvedDistributions: map_parts, mixture_parts
+    using Distributions
+
+    a, b = Gamma(2.0, 1.0), Normal(4.5, 0.5)
+    twice(d) = 2.0 * d
+    expected = [(0.7, 2.0 * a), (0.3, 2.0 * b)]
+    parts = mixture_parts(MixtureModel([a, b], [0.7, 0.3]))
+    # Pairs that a package made itself are taken too.
+    for given in (parts, collect(parts), Tuple(parts))
+        @test collect(map_parts(twice, given)) == expected
+    end
+    @test map_parts(twice, mixture_parts(a)) === ((1, 2.0 * a),)
+end
+
 @testitem "a law of your own shows the mixture it holds" begin
-    using ConvolvedDistributions: ConvolvedDistributions, mixture_parts
+    using ConvolvedDistributions: ConvolvedDistributions, map_parts,
+        mixture_parts
     using Distributions
 
     # `law` moved by a fixed time, with no sign that it is a mixture.
@@ -147,9 +163,8 @@ end
         @eval Distributions.$f(d::MovedLaw, x::Real) = $f(d.law, x - d.by)
     end
     Distributions.quantile(d::MovedLaw, p::Real) = quantile(d.law, p) + d.by
-    ConvolvedDistributions.mixture_parts(d::MovedLaw) = map(
-        ((p, c),) -> (p, MovedLaw(c, d.by)), mixture_parts(d.law)
-    )
+    ConvolvedDistributions.mixture_parts(d::MovedLaw) =
+        map_parts(c -> MovedLaw(c, d.by), mixture_parts(d.law))
 
     delay = Gamma(2.0, 1.5)
     mixture = MixtureModel([Normal(4.5, 0.003), Gamma(3.0, 1.0)], [0.3, 0.7])

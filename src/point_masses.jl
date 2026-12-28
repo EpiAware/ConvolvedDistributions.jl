@@ -121,9 +121,9 @@ function _mixture_integral(
     ) where {T, F}
     total = zero(T)
     i = 0
-    for (p, c) in cs
+    for (p, c) in _unpaired(cs)
         lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
-        for (w, r) in rs
+        for (w, r) in _unpaired(rs)
             own = _part_points(points, i += 1)
             total += p * w *
                 _whole_integral(q, op, quad, c, r, z, lo, hi, own)
