@@ -1042,14 +1042,17 @@ _route_ccdf(d, z) = _survives(d) ? _ccdf_route(d, z) : 1 - _cdf_route(d, z)
 function _route_logcdf(d, z)
     p = _cdf_route(d, z)
     primal(p) > _NEAR_ONE && _survives(d) && return log1p(-_ccdf_route(d, z))
-    return p <= 0 ? oftype(float(p), -Inf) : log(p)
+    return _log_at(logcdf_ad_safe, d, z, float(p))
 end
 
 function _route_logccdf(d, z)
     p = _route_ccdf(d, z)
     primal(p) > _NEAR_ONE && return log1p(-_cdf_route(d, z))
-    return p <= 0 ? oftype(float(p), -Inf) : log(p)
+    return _log_at(logccdf_ad_safe, d, z, float(p))
 end
+# The log of the value `p` of a quantity at `z`. `f` is the log of the same
+# quantity of a part, for a law that can go on from there where `p` underflows.
+_log_at(f, d, z, p) = p <= 0 ? oftype(p, -Inf) : log(p)
 
 # ---------------------------------------------------------------------------
 # The expectation of a function
