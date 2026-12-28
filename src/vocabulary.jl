@@ -179,7 +179,7 @@ occurrence_probability(d::Distributions.AffineDistribution) =
     occurrence_probability(d.ρ)
 # As one less what never occurs, which is exactly one where every part does.
 function occurrence_probability(d::UnivariateMixture)
-    return 1 - sum(zip(components(d), probs(d))) do (c, p)
+    return 1 - sum(_Parts(probs(d), components(d))) do (p, c)
         p * (1 - occurrence_probability(c))
     end
 end
@@ -348,20 +348,25 @@ logpdf(convolved(d, delay), 8.0) ≈ logpdf(convolved(law(d), delay), 8.0)
 true
 ```
 
-One that changes the law it holds changes each part in the same way:
+One that changes the law it holds changes each part in the same way, with
+[`ConvolvedDistributions.map_parts`](@ref):
 
 ```julia
-ConvolvedDistributions.mixture_parts(d::Delayed) = [
-    (weight, Delayed(part, d.by))
-        for (weight, part) in ConvolvedDistributions.mixture_parts(d.delay)
-]
+ConvolvedDistributions.mixture_parts(d::Delayed) =
+    ConvolvedDistributions.map_parts(
+        part -> Delayed(part, d.by),
+        ConvolvedDistributions.mixture_parts(d.delay)
+    )
 ```
 """
 mixture_parts(d) = ((1, d),)
 function mixture_parts(d::UnivariateMixture)
-    parts = zip(probs(d), components(d))
-    all(c -> _is_whole(mixture_parts(c)), components(d)) && return parts
-    return [(p * w, c) for (p, m) in parts for (w, c) in mixture_parts(m)]
+    parts = _Parts(probs(d), components(d))
+    all(c -> _is_whole(mixture_parts(c)), parts.laws) && return parts
+    return _Parts(
+        [p * w for (p, m) in parts for (w, _) in mixture_parts(m)],
+        [c for (_, m) in parts for (_, c) in mixture_parts(m)]
+    )
 end
 mixture_parts(d::Distributions.AffineDistribution) =
     _map_parts(c -> d.μ + d.σ * c, d, mixture_parts(d.ρ))
@@ -374,12 +379,65 @@ mixture_parts(d::Distributions.Truncated) =
 
 # One part is the law itself.
 _map_parts(f, d, ::Tuple{Any}) = ((1, d),)
-_map_parts(f, d, parts) = [(p, f(c)) for (p, c) in parts]
+_map_parts(f, d, parts) = map_parts(f, parts)
 _truncated_parts(d, ::Tuple{Any}) = ((1, d),)
 function _truncated_parts(d, parts)
-    cut = [(p, truncated_ad_safe(c, d.lower, d.upper)) for (p, c) in parts]
-    return [(p * c.tp / d.tp, c) for (p, c) in cut if primal(c.tp) > 0]
+    cut = map_parts(c -> truncated_ad_safe(c, d.lower, d.upper), parts)
+    kept = _Parts(
+        [p for (p, c) in cut if primal(c.tp) > 0],
+        [c for (_, c) in cut if primal(c.tp) > 0]
+    )
+    return _Parts([p * c.tp / d.tp for (p, c) in kept], kept.laws)
 end
+
+# The parts of a mixture as pairs `(weight, law)`. A pair of a number and a law
+# whose type is not known gets a wrong derivative from Enzyme, or none, once it
+# is stored. So the two are kept apart, and a pair is made where it is read, in
+# a call that knows its type.
+struct _Parts{W, L}
+    weights::W
+    laws::L
+end
+Base.length(parts::_Parts) = length(parts.weights)
+Base.iterate(parts::_Parts, i = 1) = i > length(parts) ? nothing :
+    (_pair(parts.weights[i], parts.laws[i]), i + 1)
+@noinline _pair(weight, law) = (weight, law)
+
+@doc raw"""
+
+    map_parts(f, parts)
+
+The `parts` that [`mixture_parts`](@ref) gives, with `f` applied to the law of
+each and the weights as they were.
+
+Use it for a law of your own that changes the law it holds.
+A list of new pairs would lose derivatives in Enzyme where the parts are of
+different types.
+
+# Arguments
+- `f`: a function of one distribution that gives another.
+- `parts`: the pairs of a weight and a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: map_parts, mixture_parts
+
+d = MixtureModel([Gamma(2.0, 1.0), Normal(4.5, 0.5)], [0.7, 0.3])
+parts = map_parts(part -> 2.0 * part, mixture_parts(d))
+[(weight, mean(part)) for (weight, part) in parts]
+
+# output
+
+2-element Vector{Tuple{Float64, Float64}}:
+ (0.7, 4.0)
+ (0.3, 9.0)
+```
+"""
+map_parts(f, parts::_Parts) = _Parts(parts.weights, map(f, parts.laws))
+map_parts(f, ((weight, law),)::Tuple{Any}) = ((weight, f(law)),)
+map_parts(f, parts) =
+    _Parts([p for (p, _) in parts], [f(c) for (_, c) in parts])
 
 @doc raw"""
     density_scale(law)
