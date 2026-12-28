@@ -16,8 +16,8 @@ component is unbounded.
 # Value support
 
 The value support is derived from the components, not hardcoded: when
-every component is an integer-lattice discrete distribution (discrete
-with `eltype <: Integer`), `Convolved` is itself `Discrete` and its
+every component is on the integer lattice (discrete
+by [`support_kind`](@ref)), `Convolved` is itself `Discrete` and its
 density/CDF are computed by an exact fold over the integer lattice
 instead of quadrature (see [`is_exact`](@ref)). Otherwise it is
 `Continuous`. The lattice fold costs `O(window)` lattice
@@ -25,10 +25,9 @@ points per evaluation (and multiplies across nested components), so
 evaluating at a very large point is correspondingly expensive; no cap is
 imposed.
 
-A duck-typed component carries no `Distributions.value_support`, so its
-support is read from `Base.eltype` alone. Base's fallback returns `Any`,
-which reads as continuous. A discrete duck-typed leaf must therefore
-define `Base.eltype` as an `Integer` type to reach the exact fold.
+A duck-typed component is taken as continuous unless its `Base.eltype` is
+an `Integer` type or it has a method of [`support_kind`](@ref), so a discrete
+one must define one of the two to reach the exact fold.
 Without it the leaf is integrated by quadrature over a comb of point
 masses and the answer is wrong with no error.
 
@@ -143,8 +142,7 @@ distribution.
   [`convolve_pair`](@ref) closed form, so it always routes through
   numeric quadrature rather than an analytic fast path. A discrete
   duck-typed component must define `Base.eltype` as an `Integer` type
-  to reach the exact lattice route; Base's `eltype` fallback is `Any`,
-  which reads as continuous.
+  or a method of [`support_kind`](@ref) to reach the exact lattice route.
 
 # Keyword Arguments
 - `method`: The solver method, an [`AnalyticalSolver`](@ref) (the default)

@@ -345,8 +345,8 @@ end
 
     # Base's `eltype` fallback is `Any`, which reads as continuous.
     @test Base.eltype(SilentDuckPoisson) === Any
-    @test CD._component_support(SilentDuckPoisson) === Continuous
-    @test CD._component_support(LatticeDuckPoisson) === Discrete
+    @test CD.support_kind(SilentDuckPoisson) === Continuous
+    @test CD.support_kind(LatticeDuckPoisson) === Discrete
 
     # The declared leaf types the combination `Discrete` and takes the
     # exact lattice fold, matching the closed-form Poisson sum.

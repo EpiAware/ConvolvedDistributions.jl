@@ -28,9 +28,10 @@ For an outbreak the answer depends on what `law` describes:
 
 # Arguments
 - `law`: a distribution of non-negative counts with a `mean`, a `pdf`, a
-  `minimum`, a `maximum` and an integer `eltype`, or a continuous distribution
-  of non-negative sizes with a `mean`, a `pdf`, a `ccdf`, a `logccdf`, a
-  `minimum`, a `maximum` and an [`upper_partial_expectation`](@ref).
+  `minimum`, a `maximum` and a [`support_kind`](@ref) of `Discrete`, or a
+  continuous distribution of non-negative sizes with a `mean`, a `pdf`, a
+  `ccdf`, a `logccdf`, a `minimum`, a `maximum` and an
+  [`upper_partial_expectation`](@ref).
 
 # Keyword arguments
 - `top`: the fraction of units, above 0 and at most 1.
@@ -65,7 +66,7 @@ round(ConvolvedDistributions.top_share(rate; top = 0.2); digits = 3)
     return _replayed(_top_share, law, top)
 end
 _top_share(law, top) =
-    _top_share(_component_support(typeof(law)), law, top)
+    _top_share(support_kind(typeof(law)), law, top)
 function _top_share(::Type{Discrete}, law, top)
     m = _positive_mean(law)
     k, mass = 0, pdf(law, 0)
@@ -93,9 +94,10 @@ case, this is the fraction of cases behind a given share of transmission.
 
 # Arguments
 - `law`: a distribution of non-negative counts with a `mean`, a `pdf`, a
-  `minimum`, a `maximum` and an integer `eltype`, or a continuous distribution
-  of non-negative sizes with a `mean`, a `pdf`, a `ccdf`, a `logccdf`, a
-  `minimum`, a `maximum` and an [`upper_partial_expectation`](@ref).
+  `minimum`, a `maximum` and a [`support_kind`](@ref) of `Discrete`, or a
+  continuous distribution of non-negative sizes with a `mean`, a `pdf`, a
+  `ccdf`, a `logccdf`, a `minimum`, a `maximum` and an
+  [`upper_partial_expectation`](@ref).
 
 # Keyword arguments
 - `share`: the share of the total, above 0 and at most 1.
@@ -118,7 +120,7 @@ round(ConvolvedDistributions.top_fraction(law; share = 0.8); digits = 3)
     return _replayed(_top_fraction, law, share)
 end
 _top_fraction(law, share) =
-    _top_fraction(_component_support(typeof(law)), law, share)
+    _top_fraction(support_kind(typeof(law)), law, share)
 function _top_fraction(::Type{Discrete}, law, share)
     m = _positive_mean(law)
     target = share * m
@@ -234,7 +236,7 @@ function _check_fraction(x, name)
 end
 
 function _check_size_law(law, who)
-    _component_support(typeof(law)) === Discrete &&
+    support_kind(typeof(law)) === Discrete &&
         return _check_count_law(law, who, (mean, maximum), (pdf,))
     _check_law_methods(law, who, (mean, maximum), (pdf, ccdf, logccdf))
     minimum(law) >= 0 || throw(
@@ -250,10 +252,11 @@ end
 # called at a point.
 function _check_count_law(law, who, oflaw, ofpoint)
     _check_law_methods(law, who, oflaw, ofpoint, 0)
-    eltype(law) <: Integer && minimum(law) >= 0 || throw(
+    support_kind(typeof(law)) === Discrete && minimum(law) >= 0 || throw(
         ArgumentError(
-            "$who needs a law of non-negative counts, not one with eltype " *
-                "$(eltype(law)) and minimum $(minimum(law))"
+            "$who needs a law of non-negative counts, not a " *
+                "$(nameof(typeof(law))) with eltype $(eltype(law)) and " *
+                "minimum $(minimum(law))"
         )
     )
     return nothing

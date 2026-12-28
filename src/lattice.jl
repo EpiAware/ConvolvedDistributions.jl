@@ -2,7 +2,7 @@
 #
 # `Convolved`, `Difference`, and `Product` each compute an exact pmf/cdf
 # by summing over the integer lattice when every component is
-# integer-lattice discrete (see `_component_support`/`_exact_discrete_route`
+# integer-lattice discrete (see `support_kind`/`_exact_discrete_route`
 # in `src/interface.jl`). These helpers do the actual summation; the
 # per-type fold functions (`_convolved_lattice_pdf` etc.) build the
 # window and the summand.
