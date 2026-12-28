@@ -815,6 +815,14 @@ function _at_each(f::F, d, xs, rest...) where {F}
     return out
 end
 
+# A batch where a law has no way of its own to share work between points.
+# `Distributions` has a deprecated method for it, which strict Enzyme refuses for
+# a law that holds an array.
+for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf)
+    @eval $f(d::AbstractConvolvedDistribution, xs::AbstractVector{<:Real}) =
+        _at_each($f, d, xs)
+end
+
 # Batched numeric quadrature: the components' mesh points are found once and
 # shared by every point, and each point is then integrated as in the scalar
 # method.
