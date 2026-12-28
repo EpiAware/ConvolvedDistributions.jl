@@ -168,6 +168,7 @@ include("window_tails.jl")
 include("window_helpers.jl")
 include("uniform_window.jl")
 include("mixture_window.jl")
+include("moved_window.jl")
 include("windowed_sum.jl")
 include("point_masses.jl")
 # Exact closed forms for finite-support discrete components

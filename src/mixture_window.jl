@@ -1,12 +1,7 @@
 # A mixture beside a window is the mixture of its parts beside the window. One
 # at a time the parts keep their closed forms.
 
-const _Mixture = Union{
-    UnivariateMixture{Continuous},
-    Distributions.AffineDistribution{
-        <:Real, Continuous, <:UnivariateMixture{Continuous},
-    },
-}
+const _Mixture = UnivariateMixture{Continuous}
 const _MixtureBeside{W} = Union{Tuple{_Mixture, W}, Tuple{W, _Mixture}}
 const _WindowedMixture = Convolved{
     <:Union{_MixtureBeside{Uniform}, _MixtureBeside{ExponentiallyTilted}},
@@ -15,33 +10,23 @@ const _WindowedMixture = Convolved{
 
 _mixture(parts::Tuple{_Mixture, Any}) = parts
 _mixture(parts) = reverse(parts)
-_weights(d::UnivariateMixture) = probs(d)
-_weights(d) = _weights(d.ρ)
-_laws(d::UnivariateMixture) = components(d)
-_laws(d) = _laws(d.ρ)
-# How the mixture is shifted and scaled, and a part `c` moved in that way.
-_move(::UnivariateMixture) = nothing
-_move(d) = d.μ, d.σ
-_moved_part(::Nothing, c) = c
-_moved_part((shift, scale), c) = shift + scale * c
 
 # The law of one part beside the window. This and the function that uses it are
 # called for each part, as the parts can be of any type. A part must not be
 # stored beside its weight: Enzyme then gives a wrong gradient if the part is
 # fixed.
-_of_part(c, move, window, method) =
-    Convolved((_moved_part(move, c), window), method)
-_part_value(f::F, c, move, window, method, x::Vararg{Any, N}) where {F, N} =
-    f(_of_part(c, move, window, method), x...)
+_of_part(c, window, method) = Convolved((c, window), method)
+_part_value(f::F, c, window, method, x::Vararg{Any, N}) where {F, N} =
+    f(_of_part(c, window, method), x...)
 
 # `f`, such as `cdf`, of the mixture, from that of each part. The sum has the
 # type of its terms, as asking parts of any type for theirs is slow.
 function _sum_parts(f::F, d, x::Vararg{Any, N}) where {F, N}
     mix, window = _mixture(d.components)
-    ps, cs, move = _weights(mix), _laws(mix), _move(mix)
-    total = _weighted(f, ps[1], cs[1], move, window, d.method, x...)
+    ps, cs = probs(mix), components(mix)
+    total = _weighted(f, ps[1], cs[1], window, d.method, x...)
     for i in 2:length(ps)
-        term = _weighted(f, ps[i], cs[i], move, window, d.method, x...)
+        term = _weighted(f, ps[i], cs[i], window, d.method, x...)
         total += term
     end
     return total
@@ -51,19 +36,19 @@ _weighted(f::F, p, c, rest::Vararg{Any, N}) where {F, N} =
 # The same sum on the log scale, for one too small to add up.
 function _log_sum_parts(f::F, d, x::Vararg{Any, N}) where {F, N}
     mix, window = _mixture(d.components)
-    ps, cs, move = _weights(mix), _laws(mix), _move(mix)
-    total = _log_weighted(f, ps[1], cs[1], move, window, d.method, x...)
+    ps, cs = probs(mix), components(mix)
+    total = _log_weighted(f, ps[1], cs[1], window, d.method, x...)
     for i in 2:length(ps)
-        term = _log_weighted(f, ps[i], cs[i], move, window, d.method, x...)
+        term = _log_weighted(f, ps[i], cs[i], window, d.method, x...)
         primal(term) == -Inf && continue
         total = primal(total) == -Inf ? term : logaddexp(total, term)
     end
     return total
 end
 _log_weighted(
-    f::F, p, c, move, window, method, x::Vararg{Any, N}
+    f::F, p, c, window, method, x::Vararg{Any, N}
 ) where {F, N} =
-    log(p) + _part_value(_log_of, c, move, window, method, f, x...)
+    log(p) + _part_value(_log_of, c, window, method, f, x...)
 # A part that cannot give `x` has a log density with no derivative.
 _log_of(d, f::F, x::Vararg{Any, N}) where {F, N} =
     f === logpdf && !insupport(d, first(x)) ? oftype(float(first(x)), -Inf) :
@@ -138,8 +123,8 @@ function _resolve_closed_form(
         }, m::AnalyticalSolver
     )
     mix, window = _mixture(parts)
-    return mapreduce((a, b) -> map(&, a, b), _laws(mix)) do c
-        d = _computed(_of_part(c, _move(mix), window, m))
+    return mapreduce((a, b) -> map(&, a, b), components(mix)) do c
+        d = _computed(_of_part(c, window, m))
         _resolve_closed_form(d.components, m)
     end
 end
