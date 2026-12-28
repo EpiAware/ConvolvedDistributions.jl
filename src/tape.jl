@@ -5,7 +5,14 @@
 # runs over. As one node, the call makes them again on every replay, with the
 # law rebuilt by `map_params`. Inlined, as a call that is compiled for any `f`
 # allocates.
-@inline function _replayed(f::F, d, x, rest...) where {F}
+@inline _replayed(f::F, d, x, rest...) where {F} =
+    has_native_law(d) === nothing ? _on_tape(f, d, x, rest...) :
+    _on_tape(_natively, d, x, f, rest...)
+# Whether the law is valid is asked again on each replay too.
+@inline _natively(d, x, f::F, rest...) where {F} =
+    has_native_law(d) ? _on_tape(f, native_law(d), x, rest...) :
+    f(d, x, rest...)
+@inline function _on_tape(f::F, d, x, rest...) where {F}
     _in_numbers(typeof((d, rest...)), typeof(x)) &&
         return _on_numbers(f, (d, rest...), x)
     # A number on a tape is not held in plain bits.

@@ -108,11 +108,12 @@ public cdf_bracket_quantile, root_with_derivatives
 # observed of it (`observed_distribution`), the probability its event ever
 # occurs (`occurrence_probability`), whether its log density carries a weight
 # (`has_weight`), where its density has a corner (`density_breaks`) and how fast
-# it changes (`density_scale`), and what it is a mixture of (`mixture_parts`,
-# `map_parts`). Wrapper packages add methods for their own types.
+# it changes (`density_scale`), what it is a mixture of (`mixture_parts`,
+# `map_parts`), and the law to compute it with (`native_law`,
+# `has_native_law`). Wrapper packages add methods for their own types.
 public support_kind, get_dist, get_dist_recursive, observed_distribution,
     occurrence_probability, has_weight, density_breaks, density_scale,
-    mixture_parts, map_parts
+    mixture_parts, map_parts, native_law, has_native_law
 
 # The AD-safe CDF/PDF-family hooks live in EpiAwareADTools.jl, under the
 # names (`cdf_ad_safe`, `logcdf_ad_safe`, `ccdf_ad_safe`,

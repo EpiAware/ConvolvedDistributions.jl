@@ -220,7 +220,7 @@ end
 # discrete summand.
 _check_summand_route(::Type{Discrete}, summand) = nothing
 function _check_summand_route(::Type{Continuous}, summand)
-    _summand_power(summand, 2) === nothing && throw(
+    _summand_power(_computed(summand), 2) === nothing && throw(
         ArgumentError(
             "compound can add up a random number of continuous values " *
                 "only where the sum of a fixed number of them has a " *
