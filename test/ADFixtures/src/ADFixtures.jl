@@ -819,6 +819,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             end,
             start, points
         )
+        _push!(
+            "Convolved mixture+$name of one family, batch cdf",
+            batched(
+                cdf, θ -> convolved(
+                    window(θ), MixtureModel(
+                        [Gamma(θ[1], θ[2]), Gamma(θ[3], 0.5)], [θ[4], 1 - θ[4]]
+                    )
+                )
+            ),
+            [2.0, 1.5, 1.2, 0.3, 1.0], collect(1.0:21.0)
+        )
         # One part is fixed whole, first or last.
         _push!(
             "Convolved mixture+$name with a fixed part",

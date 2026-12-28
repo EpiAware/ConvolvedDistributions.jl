@@ -3,7 +3,7 @@ module ConvolvedDistributionsChainRulesCoreExt
 using ConvolvedDistributions: _window_quantile, _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
     _size_of_top, _size_of_share,
-    _settled_range, _is_rest_done,
+    _settled_range, _is_rest_done, _holds_plain,
     _check_atoms_visible, _adaptive_breaks, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
     _last_size, _extinction_root, _slope,
@@ -35,6 +35,7 @@ ChainRulesCore.@non_differentiable _size_of_share(::Any, ::Any)
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 ChainRulesCore.@non_differentiable _search_range(::Any, ::Any, ::Any, ::Any)
 ChainRulesCore.@non_differentiable _settled_range(::Any, ::Any, ::Any, ::Any)
+ChainRulesCore.@non_differentiable _holds_plain(::Any)
 ChainRulesCore.@non_differentiable _is_rest_done(
     ::Any, ::Any, ::Any, ::Any, ::Any, ::Any
 )
