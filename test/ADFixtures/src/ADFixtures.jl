@@ -132,6 +132,18 @@ ConvolvedDistributions.partial_expectation(d::_OwnWaiting) =
 ConvolvedDistributions.upper_partial_expectation(d::_OwnWaiting) =
     t -> (t + d.scale) * exp(-t / d.scale)
 
+# The same delay as a type that is not a `Distribution`.
+struct _PlainWaiting{T <: Real}
+    scale::T
+end
+Base.minimum(::_PlainWaiting) = 0.0
+Distributions.cdf(d::_PlainWaiting, t::Real) = cdf(_OwnWaiting(d.scale), t)
+Distributions.ccdf(d::_PlainWaiting, t::Real) = ccdf(_OwnWaiting(d.scale), t)
+ConvolvedDistributions.partial_expectation(d::_PlainWaiting) =
+    partial_expectation(_OwnWaiting(d.scale))
+ConvolvedDistributions.upper_partial_expectation(d::_PlainWaiting) =
+    upper_partial_expectation(_OwnWaiting(d.scale))
+
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
 struct _GatedExponential{T <: Real} <: ContinuousUnivariateDistribution
@@ -541,6 +553,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(uniform_window_cdf(delay, window, xs, below)) +
                 sum(x -> uniform_window_cdf(delay, window, x, below), xs) +
                 sum(abs2, uniform_window_ccdf(delay, window, xs, below, above))
+        end,
+        [1.5, 1.0], [0.5, 1.5, 2.5, 8.0, 30.0]
+    )
+    _push!(
+        "User type that is no Distribution+Uniform cdf and ccdf",
+        (θ, xs) -> begin
+            delay, window = _PlainWaiting(θ[1]), Uniform(0.0, θ[2])
+            sum(uniform_window_cdf(delay, window, xs)) +
+                sum(abs2, uniform_window_ccdf(delay, window, xs))
         end,
         [1.5, 1.0], [0.5, 1.5, 2.5, 8.0, 30.0]
     )
