@@ -202,6 +202,38 @@ end
     end
 end
 
+@testitem "a family whose support depends on the parameter is refused" begin
+    using ConvolvedDistributions: compound
+    using Distributions
+
+    moving = (
+        s -> Uniform(0.0, s), s -> Pareto(2.0, s), s -> s + Exponential(1.0),
+        s -> truncated(Normal(0.0, 1.0); upper = s),
+    )
+    positive = 0.5 + LogNormal(0.0, 3.0)
+    for family in moving, law in (Uniform(1.0, 3.0), positive)
+        @test_throws "support of `family(p)`" mixed(family, law)
+    end
+    # The size of a `Binomial` can move with a parameter too.
+    @test_throws "support of `family(p)`" mixed(
+        n -> Binomial(round(Int, n), 0.5), Uniform(3.0, 20.0)
+    )
+
+    # The parameter moves the mass and leaves the support alone. An end that
+    # differs by rounding is the same end.
+    fixed = (
+        s -> Beta(s, 2.0), s -> truncated(Normal(s, 1.0); lower = 0, upper = 4),
+        s -> truncated(Exponential(s); upper = 7.0), s -> Dirac(3),
+        s -> Uniform(0.1 + s - s, 1.0),
+        s -> compound(Bernoulli(s / (1 + s)), Poisson(2.0)),
+    )
+    for family in fixed, law in (Uniform(1.0, 3.0), positive)
+        @test mixed(family, law) isa ConvolvedDistributions.Mixed
+    end
+    # At each end one of the two values of a `Bernoulli` has no mass.
+    @test mixed(Bernoulli, Beta(0.5, 0.5)) isa ConvolvedDistributions.Mixed
+end
+
 @testitem "mixed random sum with a random probability" begin
     using Distributions
     using Random: Xoshiro
