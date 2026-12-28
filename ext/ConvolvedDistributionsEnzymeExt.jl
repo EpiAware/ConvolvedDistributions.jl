@@ -19,6 +19,8 @@ using Enzyme.EnzymeRules: EnzymeRules
 using ForwardDiff: Dual
 
 ConvolvedDistributions._hidden_orders(::Dual) = Int(Enzyme.within_autodiff())
+ConvolvedDistributions._may_be_nested(::AbstractFloat) =
+    Enzyme.within_autodiff()
 
 # `_window_quantile(comp, p)` returns a quadrature-window endpoint — the
 # *location* at which to clamp an infinite integration limit. It is a

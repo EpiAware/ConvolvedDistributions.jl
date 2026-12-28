@@ -44,6 +44,78 @@ end
     @test DI.jacobian(slopes, AutoMooncake(), at) ≈ expected
 end
 
+# Another package finds a quantile of its own law and asks only for the
+# derivatives. The quantile of a `Weibull` is known, so both can be checked.
+@testsnippet OwnRoot begin
+    using ConvolvedDistributions: root_with_derivatives
+    using EpiAwareADTools: nondifferentiable
+    import DifferentiationInterface as DI
+    using DifferentiationInterface: SecondOrder
+    using ADTypes: AutoEnzyme, AutoForwardDiff, AutoMooncake,
+        AutoMooncakeForward
+    import ForwardDiff
+
+    struct OwnWeibull{T <: Real}
+        shape::T
+        scale::T
+    end
+    own_cdf(d, q) = -expm1(-(q / d.scale)^d.shape)
+    own_miss(q, d, p) = p - own_cdf(d, q)
+    # The place and the density there, as a search on plain numbers would give.
+    function own_search(shape, scale, p)
+        q = scale * (-log1p(-p))^(1 / shape)
+        u = q / scale
+        return q, shape / scale * u^(shape - 1) * exp(-u^shape)
+    end
+    function own_quantile(t)
+        q, density = nondifferentiable(own_search)(t[1], t[2], t[3])
+        return root_with_derivatives(
+            own_miss, q, density, OwnWeibull(t[1], t[2]), t[3]
+        )
+    end
+    known_quantile(t) = t[2] * (-log1p(-t[3]))^(1 / t[1])
+    function test_own_root(outer, inner)
+        for t in ([1.7, 2.3, 0.4], [0.6, 1.0, 0.97])
+            hessian = DI.hessian(own_quantile, SecondOrder(outer, inner), t)
+            @test hessian ≈ ForwardDiff.hessian(known_quantile, t)
+        end
+    end
+end
+
+@testitem "ForwardDiff derivatives of a root of any order" setup = [
+    OwnRoot,
+] tags = [:ad, :forwarddiff] begin
+    test_own_root(AutoForwardDiff(), AutoForwardDiff())
+    derivative(f) = t -> ForwardDiff.derivative(f, t)
+    own(shape) = own_quantile([shape, 2.3, 0.4])
+    known(shape) = known_quantile([shape, 2.3, 0.4])
+    third = derivative ∘ derivative ∘ derivative
+    @test own(1.7) == known(1.7)
+    @test third(own)(1.7) ≈ third(known)(1.7)
+end
+
+@testitem "Enzyme second derivatives of a root" setup = [OwnRoot] tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] begin
+    using Enzyme: Enzyme
+    enzyme(mode) =
+        AutoEnzyme(; mode, function_annotation = Enzyme.Const)
+    forward, reverse = enzyme(Enzyme.Forward), enzyme(Enzyme.Reverse)
+    test_own_root(forward, AutoForwardDiff())
+    test_own_root(reverse, AutoForwardDiff())
+    test_own_root(forward, forward)
+    test_own_root(forward, reverse)
+end
+
+@testitem "Mooncake second derivatives of a root" setup = [OwnRoot] tags = [
+    :ad, :mooncake, :mooncake_forward, :mooncake_reverse,
+] begin
+    import Mooncake
+    test_own_root(AutoMooncakeForward(), AutoForwardDiff())
+    test_own_root(AutoMooncake(), AutoForwardDiff())
+    test_own_root(AutoMooncakeForward(), AutoMooncake())
+end
+
 # The ends of the window move with every number here.
 @testsnippet OwnDelayWindow begin
     using ADFixtures: _OwnWaiting
