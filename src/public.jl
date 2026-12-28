@@ -99,12 +99,12 @@ public extinction_probability, chain_size, ChainSize, top_share, top_fraction
 public cdf_bracket_quantile
 
 # Shared vocabulary: whether a law takes only whole numbers (`support_kind`),
-# unwrap a wrapper distribution (`get_dist`, `get_dist_recursive`), the quantity observed of it (`observed_distribution`),
-# the probability its event ever occurs (`occurrence_probability`), whether its
-# log density carries a weight (`has_weight`), where its density has a corner
-# (`density_breaks`) and how fast it changes (`density_scale`), and what it is a
-# mixture of (`mixture_parts`). Wrapper packages add methods for their own
-# types.
+# unwrap a wrapper distribution (`get_dist`, `get_dist_recursive`), the quantity
+# observed of it (`observed_distribution`), the probability its event ever
+# occurs (`occurrence_probability`), whether its log density carries a weight
+# (`has_weight`), where its density has a corner (`density_breaks`) and how fast
+# it changes (`density_scale`), and what it is a mixture of (`mixture_parts`).
+# Wrapper packages add methods for their own types.
 public support_kind, get_dist, get_dist_recursive, observed_distribution,
     occurrence_probability, has_weight, density_breaks, density_scale,
     mixture_parts

@@ -27,8 +27,9 @@ naming what to define. Verify a leaf up front with
 registered [`product_pair`](@ref) closed form, so it routes through
 numeric quadrature rather than an analytic fast path; a discrete duck-
 typed component must define `Base.eltype` as an `Integer` type or a
-method of [`support_kind`](@ref) to reach the exact divisor fold. Such a component next to a continuous one throws
-an `ArgumentError`, as quadrature cannot see its point masses.
+method of [`support_kind`](@ref) to reach the exact divisor fold. Such a
+component next to a continuous one throws an `ArgumentError`, as
+quadrature cannot see its point masses.
 
 # Value support
 

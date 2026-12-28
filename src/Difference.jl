@@ -29,9 +29,9 @@ naming what to define. Verify a leaf up front with
 registered [`difference_pair`](@ref) closed form, so it routes through
 numeric quadrature rather than an analytic fast path; a discrete leaf
 must define `Base.eltype` as an `Integer` type or a method of
-[`support_kind`](@ref) to reach the exact lattice fold. Such a leaf next to a continuous
-component throws an `ArgumentError`, as quadrature cannot see its point
-masses.
+[`support_kind`](@ref) to reach the exact lattice fold. Such a leaf
+next to a continuous component throws an `ArgumentError`, as quadrature
+cannot see its point masses.
 
 # Value support
 

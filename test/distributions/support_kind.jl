@@ -40,7 +40,8 @@ end
     end
     Distributions.mean(d::FloatCount) = d.mean
     Distributions.var(d::FloatCount) = d.mean
-    Base.rand(rng::AbstractRNG, d::FloatCount) = float(rand(rng, Poisson(d.mean)))
+    Base.rand(rng::AbstractRNG, d::FloatCount) =
+        float(rand(rng, Poisson(d.mean)))
 
     a, b = FloatCount(2.0), FloatCount(1.0)
     delay = Gamma(2.0, 1.0)
