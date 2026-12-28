@@ -224,6 +224,20 @@ for (f, D) in (
     ) = _tilted_value($f, d, parts, x, m)
 end
 
+# For these a closed form at each point is faster than a batch that shares its
+# quadrature. Near no tilt there is no closed form. An `Erlang` is left out, as
+# its gradient at each point is slow with Mooncake.
+const _QuickTilted = Union{Exponential, Normal, Gamma, Chisq}
+function has_point_method(
+        ::Union{
+            typeof(convolved_cdf), typeof(convolved_pdf),
+            typeof(convolved_logpdf),
+        }, parts::_BesideTilt{<:_QuickTilted}
+    )
+    _, window = _law_and_tilt(parts)
+    return abs(primal(window.r * (window.b - window.a))) >= _SMALL_TILT
+end
+
 # The numeric route integrates over the window, which is bounded and smooth.
 _pair(d::Convolved{<:Tuple{ExponentiallyTilted, Any}}) =
     _Sum(), d.components[1], d.components[2]

@@ -187,6 +187,26 @@ end
     end
 end
 
+@testitem "a batch beside a tilted window is each of its points" setup = [
+    TiltedSum,
+] begin
+    using Distributions
+
+    xs = [-1.0, 0.4, 2.0, 7.4, 15.0, 80.0]
+    quick = (Exponential(2.0), Normal(2.0, 0.7), Gamma(2.0, 1.5), Chisq(4.0))
+    for delay in quick, r in (-0.3, 1.2), f in (cdf, pdf, logpdf)
+        d = tilted(delay, 0.0, 2.0, r)
+        @test f(d, xs) == map(x -> f(d, x), xs)
+        @test f(d, Float64[]) == Float64[]
+    end
+    # By quadrature, near no tilt and for a law with no quick form.
+    others = ((Gamma(2.0, 1.5), 1.0e-6), (LogNormal(1.0, 0.5), 0.8))
+    for (delay, r) in others, f in (cdf, pdf, logpdf)
+        d = tilted(delay, 0.0, 2.0, r)
+        @test f(d, xs) ≈ map(x -> f(d, x), xs) rtol = 1.0e-6
+    end
+end
+
 @testitem "tilted windows where a closed form cancels" setup = [
     TiltedReference, TiltedSum,
 ] begin
