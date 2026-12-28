@@ -266,9 +266,61 @@ function _numeric_quantile(d, p::Real)
 end
 _level_miss(q, d, p) = p - cdf(d, q)
 
-# The root `q` of `miss(q, args...)`, found on plain numbers, with the
-# derivatives that `args` give it. `miss` falls at the rate `slope` there. Each
-# step is zero in value and makes one more order of derivative right.
+@doc raw"""
+
+    root_with_derivatives(miss, q, slope, args...)
+
+The root `q` of `miss(q, args...)` with the derivatives that `args` give it.
+
+A root found by a search, such as a quantile found from its `cdf`, has the right
+value and no derivative.
+This returns the same value, and derivatives of any order with ForwardDiff
+nested in itself, or once in Enzyme or Mooncake.
+
+# Arguments
+- `miss`: a function that is zero at the root and falls as `q` grows, such as
+  `(q, d, p) -> p - cdf(d, q)`. It must not capture a number that is fitted;
+  pass that in `args`.
+- `q`: the root, found on plain numbers.
+- `slope`: how fast `miss` falls there, also a plain number. For a quantile it
+  is the density at `q`.
+- `args`: what the root depends on.
+
+Find `q` and `slope` in one function wrapped in
+`EpiAwareADTools.nondifferentiable`.
+No backend then differentiates the search, and a compiled ReverseDiff tape runs
+it again at new values.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, ForwardDiff
+using ConvolvedDistributions: root_with_derivatives
+
+# The square root of `x`, from a root found by hand.
+root(x) = root_with_derivatives((q, x) -> x - q^2, 3.0, 6.0, x)
+slope(x) = ForwardDiff.derivative(root, x)
+
+(root(9.0), slope(9.0), ForwardDiff.derivative(slope, 9.0)) .≈
+    (3, 1 / 6, -1 / 108)
+
+# output
+
+(true, true, true)
+```
+
+See also: [`cdf_bracket_quantile`](@ref)
+"""
+function root_with_derivatives(
+        miss::F, q, slope, args::Vararg{Any, N}
+    ) where {F, N}
+    y = _with_derivatives(miss, q, slope, args...)
+    return _may_be_nested(y) ? _derivative_step(miss, y, slope, args...) : y
+end
+# Enzyme cannot tell when it is inside itself, so its extension says that any
+# plain number might be. The laws here do not compile that way, so their
+# quantiles go without the step it costs.
+_may_be_nested(y) = false
+
 function _with_derivatives(
         miss::F, q, slope, args::Vararg{Any, N}
     ) where {F, N}
@@ -278,6 +330,7 @@ function _with_derivatives(
     end
     return y
 end
+# Each step is zero in value and makes one more order of derivative right.
 function _derivative_step(miss::F, q, slope, args::Vararg{Any, N}) where {F, N}
     left = miss(q, args...)
     return q + (left - primal(left)) / slope

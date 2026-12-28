@@ -17,7 +17,7 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    mass, logmass,
+    mass, logmass, root_with_derivatives,
     partial_expectation, upper_partial_expectation, uniform_window_cdf,
     uniform_window_ccdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
@@ -32,7 +32,7 @@ using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
 using Integrals: QuadGKJL
-using EpiAwareADTools: EpiAwareADTools, truncated_ad_safe
+using EpiAwareADTools: EpiAwareADTools, nondifferentiable, truncated_ad_safe
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
@@ -131,6 +131,19 @@ ConvolvedDistributions.partial_expectation(d::_OwnWaiting) =
     t -> d.scale - (t + d.scale) * exp(-t / d.scale)
 ConvolvedDistributions.upper_partial_expectation(d::_OwnWaiting) =
     t -> (t + d.scale) * exp(-t / d.scale)
+
+# The same delay as a type that is not a `Distribution`.
+struct _PlainWaiting{T <: Real}
+    scale::T
+end
+Base.minimum(::_PlainWaiting) = 0.0
+Base.maximum(::_PlainWaiting) = Inf
+Distributions.cdf(d::_PlainWaiting, t::Real) = cdf(_OwnWaiting(d.scale), t)
+Distributions.ccdf(d::_PlainWaiting, t::Real) = ccdf(_OwnWaiting(d.scale), t)
+ConvolvedDistributions.partial_expectation(d::_PlainWaiting) =
+    partial_expectation(_OwnWaiting(d.scale))
+ConvolvedDistributions.upper_partial_expectation(d::_PlainWaiting) =
+    upper_partial_expectation(_OwnWaiting(d.scale))
 
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
@@ -541,6 +554,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             sum(uniform_window_cdf(delay, window, xs, below)) +
                 sum(x -> uniform_window_cdf(delay, window, x, below), xs) +
                 sum(abs2, uniform_window_ccdf(delay, window, xs, below, above))
+        end,
+        [1.5, 1.0], [0.5, 1.5, 2.5, 8.0, 30.0]
+    )
+    _push!(
+        "User type that is no Distribution+Uniform cdf and ccdf",
+        (θ, xs) -> begin
+            delay, window = _PlainWaiting(θ[1]), Uniform(0.0, θ[2])
+            sum(uniform_window_cdf(delay, window, xs)) +
+                sum(abs2, uniform_window_ccdf(delay, window, xs))
         end,
         [1.5, 1.0], [0.5, 1.5, 2.5, 8.0, 30.0]
     )
@@ -1407,6 +1429,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             )
         ),
         [1.5, 1.0, 2.5], cdf_obs
+    )
+
+    # A quantile found by another package, which asks only for the derivatives.
+    _push!(
+        "Derivatives of a root found elsewhere",
+        (θ, ps) -> sum(ps) do p
+            search(scale, level) =
+                (-scale * log1p(-level), (1 - level) / scale)
+            q, density = nondifferentiable(search)(θ[1], p * θ[2])
+            miss(q, scale, level) = level + expm1(-q / scale)
+            return root_with_derivatives(miss, q, density, θ[1], p * θ[2])
+        end,
+        [1.6, 0.8], [0.2, 0.9]
     )
 
     # In log mean and log dispersion of the law of offspring.
