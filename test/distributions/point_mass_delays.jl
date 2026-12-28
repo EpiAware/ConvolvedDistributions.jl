@@ -58,8 +58,9 @@ end
     end
 end
 
-@testitem "delays with point masses and a window" begin
-    using ConvolvedDistributions: tilted_window_cdf
+@testitem "delays with point masses and a window" setup = [
+    TiltedSum,
+] begin
     using Distributions
 
     window = Uniform(0.0, 1.0)
@@ -82,7 +83,7 @@ end
             @test ccdf(d, x) ≈ 1 - ref atol = 1.0e-6
             @test pdf(d, x) ≈ cdf(l, x) - cdf(l, x - 1) rtol = 1.0e-9
         end
-        @test tilted_window_cdf(l, 0.0, 1.0, 1.0e-9, x) ≈ ref atol = 1.0e-6
+        @test cdf(tilted(l, 0.0, 1.0, 1.0e-9), x) ≈ ref atol = 1.0e-6
 
         # Two delays and a window, against the mean over the window.
         for other in (Gamma(2.0, 1.5), Uniform(0.0, 2.0))

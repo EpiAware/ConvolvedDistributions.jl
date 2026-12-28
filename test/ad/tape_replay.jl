@@ -111,21 +111,19 @@ end
     :ad, :reversediff_compiled,
 ] begin
     using ConvolvedDistributions, Distributions
-    using ConvolvedDistributions: tilted_window_cdf, tilted_window_logcdf,
-        tilted_window_ccdf, tilted_window_pdf
     import ForwardDiff, ReverseDiff
 
-    functions = (
-        tilted_window_cdf, tilted_window_logcdf, tilted_window_ccdf,
-        tilted_window_pdf,
-    )
+    functions = (cdf, logcdf, ccdf, logccdf, pdf, logpdf)
     # The parameters of the delay, the tilt, the window's end and the point.
     points = (
         [2.0, 1.5, 0.25, 2.0, 3.0], [2.4, 1.1, 0.0, 2.0, 1.2],
         [0.7, 0.4, -0.9, 1.0, 9.0],
     )
     for delay in (Gamma, LogNormal, Weibull, LogLogistic), f in functions
-        g(x) = f(delay(x[1], x[2]), 0.0, x[4], x[3], x[5])
+        function g(x)
+            window = ExponentiallyTilted(0.0, x[4], x[3])
+            return f(convolved(delay(x[1], x[2]), window), x[5])
+        end
         for recorded in points, replayed in points
             recorded === replayed && continue
             tape = ReverseDiff.compile(ReverseDiff.GradientTape(g, recorded))
@@ -136,6 +134,34 @@ end
             value = ReverseDiff.value(tape.tape.output)
             @test value ≈ g(replayed) rtol = 1.0e-10
         end
+    end
+end
+
+# Near no tilt each function of the window is a series.
+@testitem "A compiled tape of a tilted law replays across no tilt" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    import ForwardDiff, ReverseDiff
+
+    functions = (
+        (d, x) -> pdf(d, x), (d, x) -> logpdf(d, x), (d, x) -> cdf(d, x),
+        (d, x) -> logcdf(d, x), (d, x) -> ccdf(d, x), (d, x) -> logccdf(d, x),
+        (d, x) -> quantile(d, x / 3), (d, x) -> mean(d), (d, x) -> var(d),
+        (d, x) -> logpdf(convolved(d, Gamma(2.0, 1.5)), x),
+        (d, x) -> logccdf(convolved(d, Gamma(2.0, 1.5)), x),
+    )
+    tilts = (1.2, 0.0, 1.0e-9, -1.0e-9, -40.0)
+    for f in functions, recorded in tilts, replayed in tilts
+        g(v) = f(ExponentiallyTilted(v[1], v[2], v[3]), v[4])
+        at(r) = [0.1, 2.0, r, 0.7]
+        tape = ReverseDiff.compile(ReverseDiff.GradientTape(g, at(recorded)))
+        gradient = zeros(4)
+        ReverseDiff.gradient!(gradient, tape, at(replayed))
+        fresh = ForwardDiff.gradient(g, at(replayed))
+        @test gradient ≈ fresh rtol = 1.0e-8 atol = 1.0e-12
+        value = ReverseDiff.value(tape.tape.output)
+        @test value ≈ g(at(replayed)) rtol = 1.0e-12
     end
 end
 
