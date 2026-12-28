@@ -139,8 +139,8 @@ function _windowed_sum((a, b, c)::Tuple{Any, Any, Any}, method)
 end
 
 function _with_window(x, y, window, method)
-    _component_support(typeof(x)) === Continuous &&
-        _component_support(typeof(y)) === Continuous || return nothing
+    support_kind(typeof(x)) === Continuous &&
+        support_kind(typeof(y)) === Continuous || return nothing
     (_mixes_masses(x) || _mixes_masses(y)) && return nothing
     components = x isa _TailLaw ? (x, y, window) :
         y isa _TailLaw ? (y, x, window) : return nothing

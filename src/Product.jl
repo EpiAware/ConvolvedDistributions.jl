@@ -26,9 +26,10 @@ naming what to define. Verify a leaf up front with
 `TestUtils.test_component_interface`. A duck-typed component has no
 registered [`product_pair`](@ref) closed form, so it routes through
 numeric quadrature rather than an analytic fast path; a discrete duck-
-typed component must define `Base.eltype` as an `Integer` type to reach
-the exact divisor fold. Such a component next to a continuous one throws
-an `ArgumentError`, as quadrature cannot see its point masses.
+typed component must define `Base.eltype` as an `Integer` type or a
+method of [`support_kind`](@ref) to reach the exact divisor fold. Such a
+component next to a continuous one throws an `ArgumentError`, as
+quadrature cannot see its point masses.
 
 # Value support
 
@@ -148,7 +149,7 @@ function _check_mixed_atom_at_zero(
         y,
     )
     slot = _mixed_slot(
-        _component_support(typeof(x)), _component_support(typeof(y))
+        support_kind(typeof(x)), support_kind(typeof(y))
     )
     slot === nothing && return nothing
     discrete_comp, _ = _split_mixed(slot, (x, y))

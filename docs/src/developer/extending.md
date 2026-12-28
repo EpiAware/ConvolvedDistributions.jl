@@ -204,7 +204,8 @@ It splits core density and support methods, plus `integration_slot = true` CDF m
 The optional methods warn by default and fail under `strict = true`.
 See `?TestUtils.test_component_interface` for the full per-tier method list.
 
-For a discrete leaf on an integer lattice, defining `Base.eltype` as an `Integer` type is essential: `convolved` reads support from `eltype` alone, so Base's `Any` fallback quietly routes it to quadrature instead of the exact discrete fold.
+For a discrete leaf on an integer lattice, defining `Base.eltype` as an `Integer` type, or a method of [`support_kind`](@ref ConvolvedDistributions.support_kind), is essential.
+Without either, `convolved` takes it as continuous and quietly routes it to quadrature instead of the exact discrete fold.
 A duck-typed discrete leaf can only be combined with other integer-lattice leaves.
 Beside a continuous leaf it would be integrated as a density, so the constructor throws an `ArgumentError` instead of returning a wrong number.
 

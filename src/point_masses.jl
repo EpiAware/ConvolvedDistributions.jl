@@ -83,7 +83,7 @@ _hides_masses(d::Distributions.Truncated) = _has_masses(d.untruncated)
 # The parts an integral over `d` is taken in, as the quantiles of a mixture do
 # not show a narrow part. A count is summed over, and masses that a truncation
 # hides are refused.
-_integral_parts(d) = _component_support(typeof(d)) === Continuous ?
+_integral_parts(d) = support_kind(typeof(d)) === Continuous ?
     mixture_parts(d) : ((1, d),)
 _integral_parts(d::Distributions.Truncated) =
     _has_masses(d.untruncated) ? ((1, d),) : mixture_parts(d)

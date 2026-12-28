@@ -261,7 +261,7 @@ _joined(breaks) = reduce(vcat, map(collect, breaks))
 # count. Without either it lists none, though it may have corners at the ends
 # alone, which the quadrature finds for itself.
 function _places(d)
-    _component_support(typeof(d)) === Discrete || return collect(
+    support_kind(typeof(d)) === Discrete || return collect(
         promote(minimum(d), maximum(d), density_breaks(d)...)
     )
     # The values the count can take, but for a mass too small to matter.

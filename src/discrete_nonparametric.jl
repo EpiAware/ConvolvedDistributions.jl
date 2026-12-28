@@ -3,7 +3,7 @@
 # ============================================================================
 #
 # `DiscreteNonParametric` is a common discretised-delay type across the
-# EpiAware stack, yet `_component_support` reads
+# EpiAware stack, yet `support_kind` reads
 # it as `Continuous`: its `eltype` is the float type of its support, so
 # the integer-lattice folds cannot serve it, and a combination of two
 # such components was routed to Gauss-Legendre quadrature, whose nodes
@@ -31,7 +31,7 @@
 # None of this changes a combination's value-support type parameter. `S`
 # is derived from the component TYPES (`_components_support`), and a
 # `DiscreteNonParametric` is `Continuous` there by design (a grid is a
-# runtime value; see `_component_support`). A pair of atom sets is
+# runtime value; see `support_kind`). A pair of atom sets is
 # therefore a `Continuous`-typed combination whose every quantity is
 # exact: `is_exact` is the predicate to consult, not `value_support`.
 

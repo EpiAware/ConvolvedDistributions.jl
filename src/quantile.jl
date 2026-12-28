@@ -22,7 +22,7 @@ The smallest `x` with `cdf(dist, x) >= p`, found by bracketing and bisecting.
 Use it for a law that has a `cdf` but no `quantile`.
 `minimum` and `maximum` bound the search where `dist` has them.
 That holds where the `cdf` jumps, where it is flat and far into a tail, and a
-law with an integer `eltype` gives an integer.
+law on the whole numbers, by [`support_kind`](@ref), gives an integer.
 Where the `cdf` never reaches `p`, as for a law that may not occur, it is
 `maximum(dist)`.
 
@@ -115,7 +115,7 @@ function cdf_bracket_quantile(
         )
     )
     # A law on the integers is only asked for its `cdf` at integers.
-    lattice = _component_support(typeof(dist)) === Discrete
+    lattice = support_kind(typeof(dist)) === Discrete
     snap = lattice ? round : identity
     x = _search_start(start, lo, hi)
     bracket = _bracket_level(level, target, lo, hi, snap(x), snap)
@@ -260,7 +260,7 @@ const _QUANTILE_UPPER = 0.9
 # quantile is that end.
 function _numeric_quantile(d, p::Real)
     q, density = _quantile_search(d, p)
-    _component_support(typeof(d)) === Discrete && return q
+    support_kind(typeof(d)) === Discrete && return q
     iszero(density) && return float(q)
     return _with_derivatives(_level_miss, q, density, d, p)
 end
@@ -349,7 +349,7 @@ _hidden_orders(y) = 0
 @noinline function _quantile_search(d, p::Real)
     level = Float64(primal(p))
     dp = _primal_law(d)
-    lattice = _component_support(typeof(d)) === Discrete
+    lattice = support_kind(typeof(d)) === Discrete
     search(tail) = cdf_bracket_quantile(
         dp, level; start = _quantile_start(dp, level), tail
     )
