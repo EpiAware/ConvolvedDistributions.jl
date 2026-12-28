@@ -25,8 +25,8 @@ A mixed Poisson law has them in closed form from the moments of `law`, and its
 probability generating function is the mgf of `law` at ``s - 1``.
 A draw takes `p` from `law`, then a draw from `family(p)`.
 
-The support is read from `family` at the median of `law`, so it must not depend
-on the parameter.
+The support of `family(p)` must be the same for every `p`, so a family such as
+`p -> Uniform(0, p)` is refused with an error.
 Build one with [`mixed`](@ref).
 
 # Fields
@@ -63,7 +63,8 @@ The law of `family(p)` with the parameter `p` drawn from `law`; see
 
 # Arguments
 - `family`: A callable from a parameter to a distribution, such as `Poisson`
-  or `p -> Binomial(10, p)`.
+  or `p -> Binomial(10, p)`. The support of what it returns must not depend on
+  the parameter.
   If it is a function that captures a value, such as `σ` in
   `m -> Normal(m, σ)`, a compiled ReverseDiff tape gives an error when it is
   replayed. A callable struct that holds the value in a field does not, if the
@@ -129,8 +130,27 @@ function _check_parameter_support(family, law)
             )
         )
     end
+    # Not at an end, where a family can lose part of its support, as it does at
+    # a probability of zero.
+    middle = _median_parameter(law)
+    _check_fixed_support(family, (lo + middle) / 2, middle)
     return nothing
 end
+
+function _check_fixed_support(family, p, q)
+    at_p, at_q = _support_ends(family(p)), _support_ends(family(q))
+    all(map((a, b) -> isapprox(a, b; nans = true), at_p, at_q)) || throw(
+        ArgumentError(
+            "mixed(family, law) needs the support of `family(p)` to be the " *
+                "same for every `p`, but that of `family($p)` is " *
+                "[$(at_p[1]), $(at_p[2])] and that of `family($q)` is " *
+                "[$(at_q[1]), $(at_q[2])]"
+        )
+    )
+    return nothing
+end
+_support_ends(d) =
+    (_support_bound(minimum, d, -Inf), _support_bound(maximum, d, Inf))
 
 # A law that is not a `Distribution` must still have the methods a caller
 # uses, so a missing one is named rather than left as a `MethodError` from
