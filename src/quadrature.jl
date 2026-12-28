@@ -100,16 +100,61 @@ const _MeshPoints{T} = NTuple{length(_MESH_LEVELS), T}
 # cannot be bounded gives points that constrain no panel.
 @noinline function _mesh_points(comp, ::Type{T}) where {T}
     _bounds_quantiles(comp) || return map(_ -> T(NaN), _MESH_LEVELS)
+    return map(T, panel_points(_primal_law(comp), _MESH_LEVELS))
+end
+
+@doc raw"""
+
+    panel_points(d, levels)
+
+The points where the CDF of `d` passes each of `levels`, to place the panels of
+an integral over `d`.
+
+A sum, difference, product or ratio with `d` asks for them before it integrates.
+By default they are the quantiles of `d`, one at a time.
+Add a method for a law of your own whose `cdf` is itself an integral, where one
+pass over its density gives all of them.
+
+The points only place the panels, so they need not be exact.
+One that is off by 1% of its distance from the nearer end of the support, or
+from the median where that end is infinite, changes a CDF by less than `1e-7`.
+Two of them should be equal only where `d` has a point mass or no density
+between them, as equal points are read as a jump.
+
+# Arguments
+- `d`: a distribution whose parameters are plain numbers, even inside a
+  gradient. The points carry no derivative, and a method needs no rule for it.
+- `levels`: a tuple of increasing probabilities. For a law that may never occur
+  they are shares of the probability that it does.
+
+# Returns
+- A tuple of as many points, in increasing order.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+ConvolvedDistributions.panel_points(Exponential(1.0), (0.1, 0.5, 0.9)) ==
+    quantile.(Exponential(1.0), (0.1, 0.5, 0.9))
+
+# output
+
+true
+```
+"""
+function panel_points(d, levels::Tuple)
     # A loop has one call to infer where a `map` over the tuple has thirteen.
     # Inside a broadcast over a tuple that inference is not cached, and a
     # nested sum repeats it at every depth.
-    points = map(_ -> T(NaN), _MESH_LEVELS)
+    points = map(_ -> _window_float(d)(NaN), levels)
     for i in eachindex(points)
-        x = T(_window_quantile(comp, _MESH_LEVELS[i]))
-        points = Base.setindex(points, x, i)
+        points = Base.setindex(points, _window_quantile(d, levels[i]), i)
     end
     return points
 end
+# As the quantiles of a sum are taken to be.
+panel_points(d::Convolved, levels::Tuple) =
+    _over_parts(.+, c -> panel_points(c, levels), d.components)
 
 function _bounds_quantiles(comp)
     _asks_quantile(comp) || return true

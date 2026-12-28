@@ -239,7 +239,8 @@ const _FOLD_LEVELS = (_CONVOLVED_TAIL, 0.01, 0.5, 0.99, 1 - _CONVOLVED_TAIL)
 function _far_positions(d, slot, z, C)
     _bounds_quantiles(C) || return map(_ -> NaN, _FOLD_LEVELS)
     return map(
-        p -> _fold_position(d, slot, z, _window_quantile(C, p)), _FOLD_LEVELS
+        x -> _fold_position(d, slot, z, x),
+        panel_points(_primal_law(C), _FOLD_LEVELS)
     )
 end
 const _FOLD_BULK = 1.0e-4
