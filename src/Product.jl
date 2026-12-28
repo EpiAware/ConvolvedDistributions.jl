@@ -237,10 +237,6 @@ function product(
     return d
 end
 
-# The component-family names for a `strict = true` construction error
-# (see `_check_strict` in interface.jl).
-_family_names(d::Product) = (nameof(typeof(d.x)), nameof(typeof(d.y)))
-
 # Build the k-fold `Product` from `k` copies of `d` by iterative binary
 # folding: `Product` always holds exactly two components, so a `k`-fold
 # product of a family with no closed form nests `k - 1` `Product`
@@ -360,8 +356,6 @@ function Base.rand(rng::AbstractRNG, d::Product)
     return rand(rng, d.x) * rand(rng, d.y)
 end
 
-sampler(d::Product) = d
-
 # ---------------------------------------------------------------------------
 # Moments: exact for independent components
 # ---------------------------------------------------------------------------
@@ -397,30 +391,6 @@ function var(d::Product)
     ex2 = var(d.x) + mx^2
     ey2 = var(d.y) + my^2
     return ex2 * ey2 - (mx * my)^2
-end
-
-@doc "
-
-Standard deviation of the product, ``\\sqrt{\\mathrm{Var}[Z]}``.
-
-See also: [`var`](@ref), [`mean`](@ref)
-"
-std(d::Product) = sqrt(var(d))
-
-# ---------------------------------------------------------------------------
-# Analytical fast path for LogNormal * LogNormal
-# ---------------------------------------------------------------------------
-
-# `product_pair` (solver_dispatch.jl) is the analytic-pair hook: only
-# LogNormal * LogNormal is enabled, since on the log scale the product
-# is a sum of two independent normals, so the log-parameters add and the
-# log-variances sum.
-
-# The analytic product to use for `d`, or `nothing` when none exists or
-# when `d.method` is a `NumericSolver` requesting the numeric path.
-function _maybe_analytic(d::Product)
-    d.method isa NumericSolver && return nothing
-    return product_pair(d.x, d.y)
 end
 
 @doc "
@@ -536,92 +506,3 @@ _pdf_route(d::Product, z::Real) = _mixed_pdf(_mixed_slot(d), d, z)
 _pdf_route(d::_DiscreteProduct, z::Real) = _product_lattice_pdf(d, z)
 _cdf_route(d::Product, z::Real) = _mixed_cdf(_mixed_slot(d), d, z)
 _cdf_route(d::_DiscreteProduct, z::Real) = _product_lattice_cdf(d, z)
-
-# ---------------------------------------------------------------------------
-# CDF / logcdf / pdf / logpdf
-# ---------------------------------------------------------------------------
-
-@doc "
-
-Compute the cumulative distribution function.
-
-Uses the analytic `LogNormal`-`LogNormal` product where it applies,
-otherwise AD-safe numeric quadrature of
-``\\int F_X(z / y) f_Y(y)\\,\\mathrm{d}y`` in its survival form
-``F_Y(u) - \\int \\bar{F}_X(z / y) f_Y(y)\\,\\mathrm{d}y``, which stays
-accurate when `Y`'s density diverges at zero (shape below one).
-
-See also: [`logcdf`](@ref)
-"
-function cdf(d::Product, z::Real)
-    return _answer(product_cdf, d, z)
-end
-
-@doc "
-
-Compute the log cumulative distribution function.
-
-See also: [`cdf`](@ref)
-"
-function logcdf(d::Product, z::Real)
-    return _answer(product_logcdf, d, z)
-end
-
-@doc "
-
-Compute the complementary cumulative distribution function.
-
-It is `1 - cdf(d, x)`. For a defective law that counts the mass that never
-occurs as the event `X = Inf`, so `ccdf(d, Inf)` is
-`1 - occurrence_probability(d)` and not zero; the survival conditional on
-occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
-[`occurrence_probability`](@ref).
-
-See also: [`cdf`](@ref)
-"
-function ccdf(d::Product, z::Real)
-    return _answer(product_ccdf, d, z)
-end
-
-function logccdf(d::Product, z::Real)
-    return _answer(product_logccdf, d, z)
-end
-
-@doc "
-
-Compute the probability density function.
-
-Uses the exact analytic `LogNormal`-`LogNormal` density where it
-applies, otherwise the AD-safe numeric Mellin convolution
-``f_Z(z) = \\int f_X(z / y) f_Y(y) \\frac{\\mathrm{d}y}{y}``.
-
-See also: [`logpdf`](@ref)
-"
-function pdf(d::Product, z::Real)
-    return _answer(product_pdf, d, z)
-end
-
-@doc "
-
-Compute the log probability density function.
-
-See also: [`pdf`](@ref), [`logcdf`](@ref)
-"
-function logpdf(d::Product, z::Real)
-    return _answer(product_logpdf, d, z)
-end
-
-@doc "
-
-Compute the quantile (inverse CDF) of the product.
-
-Routes through [`product_quantile`](@ref), so a registered analytic
-pair (currently `LogNormal`*`LogNormal`) is answered exactly. Any other
-pair falls through to the `NumericSolver` arm, which inverts the `cdf`
-in core.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::Product, p::Real)
-    return _replayed(_direct_quantile, d, p, product_quantile)
-end

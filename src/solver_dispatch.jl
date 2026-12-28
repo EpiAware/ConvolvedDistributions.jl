@@ -424,6 +424,7 @@ _thinned_succprob(p, q) = p / (p + q * (1 - p))
 const _Points = Union{Real, AbstractVector{<:Real}}
 
 # The closed form of a pair, or `nothing`.
+_closed_pair(::Convolved, parts) = _fully_collapse(parts)
 _closed_pair(::Difference, parts) = difference_pair(parts...)
 _closed_pair(::Product, parts) = product_pair(parts...)
 _closed_pair(::Ratio, parts) = ratio_pair(parts...)
@@ -559,6 +560,61 @@ const _QUANTITIES = (
 )
 _fourier_quantile(d, n, p) = _numeric_quantile(d, p)
 
+@doc """
+The probability that a sum, difference, product, ratio or random sum is at most
+`x`, a number or a vector of numbers.
+
+A closed form is used where the laws have one, and otherwise an exact sum over
+counts or numerical integration; [`evaluation_path`](@ref) says which.
+A sum, and a random sum of counts, shares work between the points of a vector,
+so one call is quicker than one for each point.
+
+See also: [`ccdf`](@ref), [`logcdf`](@ref), [`quantile`](@ref)
+""" cdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc """
+The log of the [`cdf`](@ref), which stays finite where the `cdf` underflows.
+""" logcdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc """
+The probability that a sum, difference, product, ratio or random sum is above
+`x`, which is `1 - cdf(d, x)` without the loss of digits.
+
+A law that may never occur counts that as the event `X = Inf`, so
+`ccdf(d, Inf)` is `1 - occurrence_probability(d)` and not zero.
+The survival of what does occur is `1 - cdf(d, x) / occurrence_probability(d)`.
+
+See also: [`cdf`](@ref), [`logccdf`](@ref), [`occurrence_probability`](@ref)
+""" ccdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc """
+The log of the [`ccdf`](@ref), which stays finite where the `ccdf` underflows.
+""" logccdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc """
+The density of a sum, difference, product, ratio or random sum at `x`, a number
+or a vector of numbers, or its probability at `x` if it is a count.
+
+It is found in the same way as the [`cdf`](@ref).
+A random sum of continuous values has a point mass at zero, where no event
+happens, and `pdf(d, 0)` is that mass.
+
+See also: [`logpdf`](@ref)
+""" pdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc """
+The log of the [`pdf`](@ref), which stays finite where the `pdf` underflows.
+""" logpdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc """
+The smallest value whose [`cdf`](@ref) reaches `p`, for a sum, difference,
+product, ratio or random sum.
+
+It is exact where the laws have a closed form.
+Otherwise the `cdf` is inverted with [`cdf_bracket_quantile`](@ref).
+It is an integer for a count.
+""" quantile(::AbstractConvolvedDistribution, ::Real)
+
 for (L, stem, value) in (
             (:Convolved, :convolved, "the sum of `parts`"),
             (:Difference, :difference, "`parts[1] - parts[2]`"),
@@ -604,6 +660,13 @@ for (L, stem, value) in (
     L in (:Convolved, :Difference) && @eval $generic(
         d::$L, ::Tuple, x::$X, method::FourierSolver
     ) = $fourier(d, method.n, x)
+    answer = quantity === :quantile ?
+        :(_replayed(_direct_quantile, d, x, $generic)) :
+        :(_answer($generic, d, x))
+    @eval $quantity(d::$L, x::Real) = $answer
+    # Two methods, as one for both would be ambiguous with the vector method of
+    # a law that shares no work.
+    X === Real || @eval $quantity(d::$L, x::AbstractVector{<:Real}) = $answer
 end
 
 # ---------------------------------------------------------------------------

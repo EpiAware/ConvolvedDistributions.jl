@@ -227,10 +227,6 @@ function ratio(
     return d
 end
 
-# The component-family names for a `strict = true` construction error
-# (see `_check_strict` in interface.jl).
-_family_names(d::Ratio) = (nameof(typeof(d.x)), nameof(typeof(d.y)))
-
 # A `Ratio` has no lattice or mixed fold: a residual pair with a
 # discrete leaf always means quadrature over its point masses (see
 # `_check_atoms_visible`, interface.jl).
@@ -300,8 +296,6 @@ function Base.rand(rng::AbstractRNG, d::Ratio)
     return rand(rng, d.x) / rand(rng, d.y)
 end
 
-sampler(d::Ratio) = d
-
 # ---------------------------------------------------------------------------
 # Moments: no honest exact algebra in general
 # ---------------------------------------------------------------------------
@@ -351,31 +345,6 @@ See also: [`mean`](@ref), [`std`](@ref)
 "
 var(d::Ratio) = var(_ratio_moment_source(d))
 
-@doc "
-
-Standard deviation of the ratio, delegating to the analytic ratio
-distribution's own standard deviation. See [`mean`](@ref) for when this
-throws.
-
-See also: [`var`](@ref), [`mean`](@ref)
-"
-std(d::Ratio) = std(_ratio_moment_source(d))
-
-# ---------------------------------------------------------------------------
-# Analytical fast paths
-# ---------------------------------------------------------------------------
-
-# `ratio_pair` (solver_dispatch.jl) is the analytic-pair hook: the
-# zero-mean Normal/Normal pair (Cauchy), Gamma/Gamma (scaled BetaPrime),
-# and Chisq/Chisq (scaled FDist).
-
-# The analytic ratio to use for `d`, or `nothing` when none exists or
-# when `d.method` is a `NumericSolver` requesting the numeric path.
-function _maybe_analytic(d::Ratio)
-    d.method isa NumericSolver && return nothing
-    return ratio_pair(d.x, d.y)
-end
-
 # A `Ratio` has quadrature as its only numeric route.
 _pdf_route(d::Ratio, z::Real) = _numeric_pdf(d, z)
 _cdf_route(d::Ratio, z::Real) = _numeric_cdf(d, z)
@@ -417,91 +386,4 @@ function _throw_ratio_window(d::Ratio)
                 "denominator, or place the ratio outermost"
         )
     )
-end
-
-# ---------------------------------------------------------------------------
-# CDF / logcdf / pdf / logpdf
-# ---------------------------------------------------------------------------
-
-@doc "
-
-Compute the cumulative distribution function.
-
-Uses the analytic ratio where one applies, otherwise AD-safe numeric
-quadrature split into the `Y > 0` / `Y < 0` branches (see the `Ratio`
-docstring's *Density and CDF computation* section).
-
-See also: [`logcdf`](@ref)
-"
-function cdf(d::Ratio, z::Real)
-    return _answer(ratio_cdf, d, z)
-end
-
-@doc "
-
-Compute the log cumulative distribution function.
-
-See also: [`cdf`](@ref)
-"
-function logcdf(d::Ratio, z::Real)
-    return _answer(ratio_logcdf, d, z)
-end
-
-@doc "
-
-Compute the complementary cumulative distribution function.
-
-It is `1 - cdf(d, x)`. For a defective law that counts the mass that never
-occurs as the event `X = Inf`, so `ccdf(d, Inf)` is
-`1 - occurrence_probability(d)` and not zero; the survival conditional on
-occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
-[`occurrence_probability`](@ref).
-
-See also: [`cdf`](@ref)
-"
-function ccdf(d::Ratio, z::Real)
-    return _answer(ratio_ccdf, d, z)
-end
-
-function logccdf(d::Ratio, z::Real)
-    return _answer(ratio_logccdf, d, z)
-end
-
-@doc "
-
-Compute the probability density function.
-
-Uses the exact analytic ratio density where one applies, otherwise the
-AD-safe numeric quadrature ``f_Z(z) = \\int |y| f_X(z y) f_Y(y)
-\\,\\mathrm{d}y``.
-
-See also: [`logpdf`](@ref)
-"
-function pdf(d::Ratio, z::Real)
-    return _answer(ratio_pdf, d, z)
-end
-
-@doc "
-
-Compute the log probability density function.
-
-See also: [`pdf`](@ref), [`logcdf`](@ref)
-"
-function logpdf(d::Ratio, z::Real)
-    return _answer(ratio_logpdf, d, z)
-end
-
-@doc "
-
-Compute the quantile (inverse CDF) of the ratio.
-
-Routes through [`ratio_quantile`](@ref), so a registered analytic pair
-(currently `Normal`/`Normal` with both means zero, `Gamma`/`Gamma` and
-`Chisq`/`Chisq`) is answered exactly. Any other pair falls through to
-the `NumericSolver` arm, which inverts the `cdf` in core.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::Ratio, p::Real)
-    return _replayed(_direct_quantile, d, p, ratio_quantile)
 end

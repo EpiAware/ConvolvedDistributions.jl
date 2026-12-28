@@ -179,10 +179,6 @@ function difference(
     return d
 end
 
-# The component-family names for a `strict = true` construction error
-# (see `_check_strict` in interface.jl).
-_family_names(d::Difference) = (nameof(typeof(d.x)), nameof(typeof(d.y)))
-
 # ---------------------------------------------------------------------------
 # Interface: params / support / sampling
 # ---------------------------------------------------------------------------
@@ -210,8 +206,6 @@ end
 function Base.rand(rng::AbstractRNG, d::Difference)
     return rand(rng, d.x) - rand(rng, d.y)
 end
-
-sampler(d::Difference) = d
 
 # ---------------------------------------------------------------------------
 # Moments: exact for independent components
@@ -242,29 +236,6 @@ See also: [`mean`](@ref), [`std`](@ref)
 "
 var(d::Difference) = var(d.x) + var(d.y)
 
-@doc "
-
-Standard deviation of the difference, ``\\sqrt{\\mathrm{Var}[Z]}``.
-
-See also: [`var`](@ref), [`mean`](@ref)
-"
-std(d::Difference) = sqrt(var(d))
-
-# ---------------------------------------------------------------------------
-# Analytical fast path for Normal - Normal
-# ---------------------------------------------------------------------------
-
-# `difference_pair` (solver_dispatch.jl) is the analytic-pair hook: only
-# Normal - Normal is enabled, since the difference of two independent
-# normals is normal with the means subtracted and the variances summed.
-
-# The analytic difference to use for `d`, or `nothing` when none exists or
-# when `d.method` is a `NumericSolver` requesting the numeric path.
-function _maybe_analytic(d::Difference)
-    d.method isa NumericSolver && return nothing
-    return difference_pair(d.x, d.y)
-end
-
 # ---------------------------------------------------------------------------
 # Numeric cross-correlation (AD-safe Gauss-Legendre dot product)
 # ---------------------------------------------------------------------------
@@ -280,89 +251,3 @@ end
 
 _pdf_route(d::Difference, z::Real) = _mixed_pdf(_mixed_slot(d), d, z)
 _cdf_route(d::Difference, z::Real) = _mixed_cdf(_mixed_slot(d), d, z)
-
-# ---------------------------------------------------------------------------
-# CDF / logcdf / pdf / logpdf
-# ---------------------------------------------------------------------------
-
-@doc "
-
-Compute the cumulative distribution function.
-
-Uses the analytic `Normal`-`Normal` difference where it applies, otherwise
-AD-safe numeric quadrature of ``\\int F_X(z + y) f_Y(y)\\,\\mathrm{d}y``.
-
-See also: [`logcdf`](@ref)
-"
-function cdf(d::Difference, z::Real)
-    return _answer(difference_cdf, d, z)
-end
-
-@doc "
-
-Compute the log cumulative distribution function.
-
-See also: [`cdf`](@ref)
-"
-function logcdf(d::Difference, z::Real)
-    return _answer(difference_logcdf, d, z)
-end
-
-@doc "
-
-Compute the complementary cumulative distribution function.
-
-It is `1 - cdf(d, x)`. For a defective law that counts the mass that never
-occurs as the event `X = Inf`, so `ccdf(d, Inf)` is
-`1 - occurrence_probability(d)` and not zero; the survival conditional on
-occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
-[`occurrence_probability`](@ref).
-
-See also: [`cdf`](@ref)
-"
-function ccdf(d::Difference, z::Real)
-    return _answer(difference_ccdf, d, z)
-end
-
-function logccdf(d::Difference, z::Real)
-    return _answer(difference_logccdf, d, z)
-end
-
-@doc "
-
-Compute the probability density function.
-
-Uses the exact analytic `Normal`-`Normal` density where it applies,
-otherwise the AD-safe numeric cross-correlation
-``f_Z(z) = \\int f_X(z + y) f_Y(y)\\,\\mathrm{d}y``.
-
-See also: [`logpdf`](@ref)
-"
-function pdf(d::Difference, z::Real)
-    return _answer(difference_pdf, d, z)
-end
-
-@doc "
-
-Compute the log probability density function.
-
-See also: [`pdf`](@ref), [`logcdf`](@ref)
-"
-function logpdf(d::Difference, z::Real)
-    return _answer(difference_logpdf, d, z)
-end
-
-@doc "
-
-Compute the quantile (inverse CDF) of the difference.
-
-Routes through [`difference_quantile`](@ref), so a registered analytic
-pair (currently `Normal`-`Normal`) is answered exactly. Any other pair
-falls through to the `NumericSolver` arm, which inverts the `cdf` in
-core.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::Difference, p::Real)
-    return _replayed(_direct_quantile, d, p, difference_quantile)
-end

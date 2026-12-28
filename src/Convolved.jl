@@ -213,10 +213,6 @@ function convolved(
     return d
 end
 
-# The component-family names for a `strict = true` construction error
-# (see `_check_strict` in interface.jl).
-_family_names(d::Convolved) = nameof.(typeof.(d.components))
-
 # What the numeric route integrates over once the pairwise analytic
 # collapse (`_collapse_analytic_pair`, solver_dispatch.jl) has folded
 # every pair it can: the stuck residue, or the components themselves
@@ -341,8 +337,6 @@ function Base.rand(rng::AbstractRNG, d::Convolved)
     return _over_parts(+, c -> rand(rng, c), d.components)
 end
 
-sampler(d::Convolved) = d
-
 # ---------------------------------------------------------------------------
 # Moments: exact analytic sum of independent components
 # ---------------------------------------------------------------------------
@@ -383,46 +377,6 @@ errors.
 See also: [`mean`](@ref), [`std`](@ref)
 "
 var(d::Convolved) = _over_parts(+, _component_var, d.components)
-
-@doc "
-
-Standard deviation of the convolution, ``\\sqrt{\\mathrm{Var}[X]}``.
-
-See also: [`var`](@ref), [`mean`](@ref)
-"
-std(d::Convolved) = sqrt(var(d))
-
-# ---------------------------------------------------------------------------
-# Analytical fast path: pairwise collapse for any number of components
-# ---------------------------------------------------------------------------
-#
-# `convolve_pair` (defined in solver_dispatch.jl, S1) returns the
-# analytically convolved distribution when a closed form exists for a
-# pair, otherwise `nothing`. Dispatch (rather than `try`/`catch`) keeps
-# the path differentiable under every AD backend — Mooncake reverse
-# cannot differentiate through `try`/`catch`. Both continuous and
-# discrete families are enabled, wherever `Distributions.convolve`
-# always succeeds for the given parameters; several families
-# additionally need a matching parameter (`Gamma`/`Exponential` equal
-# scale, `Binomial`/`NegativeBinomial` equal success probability,
-# mirroring `Distributions._check_convolution_args`'s own guard) — else
-# the runtime `convolve` would throw — so a parameter check guards those
-# and falls through to the exact discrete lattice fold (still exact,
-# just not a closed form) rather than to quadrature. Every component
-# count routes through `convolve_pair` the SAME way, via
-# `_collapse_analytic_pair`/`_fully_collapse` in solver_dispatch.jl
-# a pair need not be adjacent, or even both original
-# components (a partial fold's merged result can itself collapse
-# further with a remaining raw component).
-
-# The analytic convolution to use for `d` -- the fully collapsed single
-# distribution `_fully_collapse` (solver_dispatch.jl) returns, or
-# `nothing` when the fold gets stuck or when `d.method` is a
-# `NumericSolver` requesting the numeric quadrature path.
-function _maybe_analytic(d::Convolved)
-    d.method isa NumericSolver && return nothing
-    return _fully_collapse(d.components)
-end
 
 # Fraction of probability trimmed from each tail of an unbounded
 # integration component when clamping an infinite quadrature window.
@@ -691,114 +645,8 @@ function _convolved_numeric_cdf_batched(
 end
 
 # ---------------------------------------------------------------------------
-# CDF / logcdf / pdf / logpdf
+# A vector of points
 # ---------------------------------------------------------------------------
-
-@doc "
-
-Compute the cumulative distribution function.
-
-Routes through [`convolved_cdf`](@ref) analytical
-fast path where a component pair collapses (`d1 + d2` names a
-distribution) or a component-specific method exists, otherwise AD-safe
-numeric quadrature. Any number of components is handled uniformly --
-there is no separate two-component-only path.
-
-See also: [`logcdf`](@ref)
-"
-function cdf(d::Convolved, x::Real)
-    return _answer(convolved_cdf, d, x)
-end
-
-@doc "
-
-Compute the log cumulative distribution function.
-
-See also: [`cdf`](@ref)
-"
-function logcdf(d::Convolved, x::Real)
-    return _answer(convolved_logcdf, d, x)
-end
-
-@doc "
-
-Compute the complementary cumulative distribution function.
-
-It is `1 - cdf(d, x)`. For a defective law that counts the mass that never
-occurs as the event `X = Inf`, so `ccdf(d, Inf)` is
-`1 - occurrence_probability(d)` and not zero; the survival conditional on
-occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
-[`occurrence_probability`](@ref).
-
-See also: [`cdf`](@ref)
-"
-function ccdf(d::Convolved, x::Real)
-    return _answer(convolved_ccdf, d, x)
-end
-
-function logccdf(d::Convolved, x::Real)
-    return _answer(convolved_logccdf, d, x)
-end
-
-@doc "
-
-Compute the probability density function.
-
-Routes through [`convolved_pdf`](@ref) analytical
-fast path where one applies, otherwise the AD-safe numeric density
-convolution ``f_X(x) = \\int f_R(x - t) f_C(t) \\, dt``. Any number of
-components is handled uniformly.
-
-See also: [`logpdf`](@ref)
-"
-function pdf(d::Convolved, x::Real)
-    return _answer(convolved_pdf, d, x)
-end
-
-@doc "
-
-Compute the log probability density function.
-
-See also: [`pdf`](@ref), [`logcdf`](@ref)
-"
-function logpdf(d::Convolved, x::Real)
-    return _answer(convolved_logpdf, d, x)
-end
-
-@doc "
-
-Compute the quantile (inverse CDF) of the convolution.
-
-Routes through [`convolved_quantile`](@ref) exact
-where the components collapse to a named distribution (e.g.
-`Normal`+`Normal`, equal-scale `Gamma`, equal-rate `Exponential`). A
-fold that gets stuck inverts its `cdf` with
-[`cdf_bracket_quantile`](@ref), for any number of components. A
-`Discrete`-typed convolution has an integer quantile.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::Convolved, p::Real)
-    return _replayed(_direct_quantile, d, p, convolved_quantile)
-end
-
-# ---------------------------------------------------------------------------
-# Batched cdf / logpdf: a single quadrature solve for a vector of points
-# ---------------------------------------------------------------------------
-
-@doc "
-
-Compute the CDF for a vector of evaluation points, analytically where
-[`convolved_cdf`](@ref) has an exact route, otherwise by quadrature.
-
-Each numeric point is integrated as in the scalar method. The components'
-quantiles, which place the quadrature panels, are found once for the batch.
-
-See also: [`cdf`](@ref)
-"
-function cdf(d::Convolved, x::AbstractVector{<:Real})
-    return _answer(convolved_cdf, d, x)
-end
 
 # `f(d, x, rest...)` at each of `xs`. A loop, as strict Enzyme refuses a closure
 # over a law that holds constant arrays next to live parameters, as a mixture
@@ -830,29 +678,6 @@ end
 
 function _convolved_numeric_pdf_batched(d::Convolved, x::AbstractVector{<:Real})
     return _at_each(_numeric_pdf, d, x, _law_points(d, eltype(x)))
-end
-
-@doc "
-
-Compute densities for a vector of points (see the batched [`cdf`](@ref)
-method for the analytic-vs-numeric routing).
-
-See also: [`pdf`](@ref)
-"
-function pdf(d::Convolved, x::AbstractVector{<:Real})
-    return _answer(convolved_pdf, d, x)
-end
-
-@doc "
-
-Compute log densities for a vector of points, analytically where
-[`convolved_logpdf`](@ref) has an exact route, otherwise as the log of the
-batched [`pdf`](@ref).
-
-See also: [`logpdf`](@ref), [`pdf`](@ref)
-"
-function logpdf(d::Convolved, x::AbstractVector{<:Real})
-    return _answer(convolved_logpdf, d, x)
 end
 
 # Batched numeric logpdf: log of the numeric pdf batch (or, for a
