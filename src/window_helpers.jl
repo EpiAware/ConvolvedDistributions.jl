@@ -190,7 +190,8 @@ partial_expectation(component) =
 
 The upper partial first moment ``t \mapsto \int_t^\infty u f(u) \, \mathrm{d}u``
 of `component`.
-[`uniform_window_ccdf`](@ref) needs a method of it for a delay of your own.
+[`uniform_window_ccdf`](@ref) needs a method of it for a delay of your own, and
+[`top_share`](@ref) and [`top_fraction`](@ref) for a continuous law of your own.
 
 # Arguments
 - `component`: The distribution whose upper partial first moment is wanted.
@@ -216,9 +217,9 @@ function _no_partial_mean(f, component)
     throw(
         ArgumentError(
             "`$f` has no method for a `$name`. Add " *
-                "`ConvolvedDistributions.$f(::$name)`, pass that function " *
-                "as the last argument, or use " *
-                "`cdf(convolved(component, window), x)`, which needs neither."
+                "`ConvolvedDistributions.$f(::$name)`. For the CDF of a sum " *
+                "with a window, `cdf(convolved(component, window), x)` " *
+                "needs no such method."
         )
     )
 end

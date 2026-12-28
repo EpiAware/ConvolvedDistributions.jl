@@ -55,6 +55,79 @@ end
     @test @inferred(top_fraction(Poisson(1.5); share = 0.2)) isa Float64
 end
 
+@testitem "top share of a continuous law" begin
+    using ConvolvedDistributions: ConvolvedDistributions, top_share,
+        top_fraction, upper_partial_expectation
+    using Distributions
+
+    # Forms known for these families.
+    lognormal_share(x) = ccdf(Normal(), cquantile(Normal(), x) - 1.2)
+    known = (
+        Exponential(2.0) => x -> x * (1 - log(x)),
+        Uniform(0.0, 3.0) => x -> 1 - (1 - x)^2,
+        Pareto(1.5, 2.0) => x -> x^(1 / 3),
+        LogNormal(0.3, 1.2) => lognormal_share,
+    )
+    for (law, share) in known, top in (0.001, 0.2, 0.5, 0.99)
+        @test top_share(law; top) ≈ share(top) rtol = 1.0e-10
+        @test top_fraction(law; share = share(top)) ≈ top rtol = 1.0e-10
+    end
+
+    # A small shape puts nearly all units next to zero.
+    laws = (
+        Gamma(0.16, 2.5 / 0.16), Gamma(40.0, 0.1), Weibull(0.5, 1.0),
+        Beta(0.3, 4.0), Uniform(1.0, 3.0), InverseGamma(1.5, 2.0),
+        LogLogistic(2.0, 1.3), Chisq(3), Erlang(3, 1.0), first.(known)...,
+    )
+    for law in laws
+        for x in (1.0e-6, 0.05, 0.3, 0.8, 0.95, 0.9999)
+            top = top_fraction(law; share = x)
+            @test top_share(law; top) ≈ x rtol = 1.0e-8
+        end
+        @test top_share(law; top = 1) ≈ 1
+        @test top_fraction(law; share = 1) ≈ 1
+        @test @inferred(top_share(law; top = 0.2)) isa Float64
+        @test @inferred(top_fraction(law; share = 0.2)) isa Float64
+    end
+
+    # The spread in how many people each case infects adds to the inequality.
+    m, k = 2.5, 0.16
+    counts = NegativeBinomial(k, k / (k + m))
+    @test top_share(Gamma(k, m / k); top = 0.2) < top_share(counts; top = 0.2)
+
+    # A law that is not a `Distribution`.
+    struct Sized end
+    law = Exponential(2.0)
+    for f in (:pdf, :ccdf, :logccdf)
+        @eval Distributions.$f(::Sized, x::Real) = $f($law, x)
+    end
+    Distributions.mean(::Sized) = 2.0
+    Distributions.minimum(::Sized) = 0.0
+    Distributions.maximum(::Sized) = Inf
+    @test_throws "no method for a `Sized`" top_share(Sized(); top = 0.2)
+    ConvolvedDistributions.upper_partial_expectation(::Sized) =
+        upper_partial_expectation(law)
+    @test top_share(Sized(); top = 0.2) ≈ top_share(law; top = 0.2)
+    @test top_fraction(Sized(); share = 0.2) ≈ top_fraction(law; share = 0.2)
+end
+
+@testitem "slopes and curvatures of a continuous top share" begin
+    using ConvolvedDistributions: top_share, top_fraction
+    using Distributions, ForwardDiff
+
+    # Where every unit is in, the smallest has size 2 and the mean is 6.
+    law = Pareto(1.5, 2.0)
+    slope(f) = ForwardDiff.derivative(f, 1.0)
+    @test slope(x -> top_share(law; top = x)) ≈ 1 / 3
+    @test slope(x -> top_fraction(law; share = x)) ≈ 3
+
+    # The share is `x * (1 - log(x))`, and the fraction `1 - sqrt(1 - x)`.
+    curvature(f) = ForwardDiff.hessian(z -> f(only(z)), [0.3])[1]
+    @test curvature(x -> top_share(Exponential(2.0); top = x)) ≈ -1 / 0.3
+    @test curvature(x -> top_fraction(Uniform(0.0, 3.0); share = x)) ≈
+        0.7^(-3 / 2) / 4
+end
+
 @testitem "top share of a law with gaps" begin
     using ConvolvedDistributions: top_share, top_fraction
     using Distributions
@@ -117,8 +190,13 @@ end
         @test_throws ArgumentError top_fraction(bad; share = 0.2)
         @test_throws ArgumentError extinction_probability(bad; generations = 5)
     end
-    for bad in (Gamma(2.0, 1.0), Poisson(2.0) - 1)
-        @test_throws "non-negative counts" top_share(bad; top = 0.2)
+    @test_throws "non-negative counts" top_share(Poisson(2.0) - 1; top = 0.2)
+    for f in (l -> top_share(l; top = 0.2), l -> top_fraction(l; share = 0.2))
+        @test_throws "non-negative sizes" f(Normal(1.0, 1.0))
+        @test_throws "finite mean" f(Pareto(0.9, 1.0))
+        @test_throws "Add `ConvolvedDistributions.upper_partial" f(
+            convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
+        )
     end
     @test_throws "`pgf`" extinction_probability(Gamma(); generations = 5)
 

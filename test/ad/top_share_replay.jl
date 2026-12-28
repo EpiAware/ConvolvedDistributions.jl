@@ -11,6 +11,7 @@
     laws = (
         named, x -> convolved(Poisson(x[1]), geometric(x)),
         x -> compound(Poisson(x[1]), geometric(x)),
+        x -> Gamma(x[2], x[1]),
     )
     recorded = [2.5, 0.16]
     # The last reaches far past where the sum stopped when it was recorded.
