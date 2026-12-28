@@ -2,7 +2,7 @@
 #
 # The infinite end of a law scaled by `σ` is `σ * Inf`, whose slope in `σ` is
 # infinite. A reverse pass multiplies it by zero, which gives `NaN`. An infinite
-# end does not move, so it is found from plain numbers and has no derivative.
+# end does not move, so it is a constant, chosen by its sign.
 
 _lower(d) = minimum(d)
 _upper(d) = maximum(d)
@@ -10,11 +10,26 @@ _lower(d::Distributions.AffineDistribution) =
     _moved_end(d, primal(d.σ) > 0 ? _lower(d.ρ) : _upper(d.ρ))
 _upper(d::Distributions.AffineDistribution) =
     _moved_end(d, primal(d.σ) > 0 ? _upper(d.ρ) : _lower(d.ρ))
-function _moved_end(d, x)
-    isinf(primal(x)) || return d.μ + d.σ * x
-    T = float(promote_type(typeof(d.μ), typeof(d.σ), typeof(x)))
-    return convert(T, primal(d.σ) * primal(x))
+_moved_end(d, x) = isinf(primal(x)) ?
+    _infinity(_end_type(d.μ, d.σ, x), primal(d.σ) * primal(x)) :
+    _finite_end(_shifted, d.μ, d.σ, x)
+_shifted(μ, σ, x) = μ + σ * x
+# `u * v` for two ends. A zero end by an infinite one gives zero, not `NaN`.
+function _end_product(u, v)
+    (iszero(primal(u)) || iszero(primal(v))) && return zero(u) * zero(v)
+    return isinf(primal(u)) || isinf(primal(v)) ?
+        _infinity(_end_type(u, v), primal(u) * primal(v)) :
+        _finite_end(*, u, v)
 end
+# `u / v` for two ends, which is infinite where `v` is zero.
+_end_ratio(u, v) = iszero(primal(v)) ?
+    _infinity(_end_type(u, v), primal(u) / primal(v)) : _finite_end(/, u, v)
+
+_end_type(xs...) = float(promote_type(map(typeof, xs)...))
+_infinity(::Type{T}, x) where {T} =
+    convert(T, x > 0 ? Inf : x < 0 ? -Inf : NaN)
+# Out of line, as the compiler could otherwise take this branch as well.
+@noinline _finite_end(f::F, xs::Vararg{Real, N}) where {F, N} = f(xs...)
 
 _lower(d::UnivariateMixture) = mapreduce(_lower, _min2, components(d))
 _upper(d::UnivariateMixture) = mapreduce(_upper, _max2, components(d))

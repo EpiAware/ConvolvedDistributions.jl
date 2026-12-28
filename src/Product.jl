@@ -344,7 +344,7 @@ end
 # unbounded maximum propagates as Inf, guarded so a degenerate zero
 # component gives 0 rather than the indeterminate 0 * Inf = NaN.
 minimum(d::Product) = _lower(d.x) * _lower(d.y)
-maximum(d::Product) = _ratio_bound(_upper(d.x), _upper(d.y))
+maximum(d::Product) = _end_product(_upper(d.x), _upper(d.y))
 
 function insupport(d::Product, z::Real)
     return _on_lattice(d, z) && minimum(d) <= z <= maximum(d)

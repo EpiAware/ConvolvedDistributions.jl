@@ -142,10 +142,9 @@ include("quadrature.jl")
 # shared by the sum, the difference and the product.
 include("mixed_fold.jl")
 # Compound (Z = X_1 + ... + X_N), the random-length sum. After
-# Convolved.jl for `_window_quantile` / `_CONVOLVED_TAIL`, after Ratio.jl
-# for the `_ratio_bound` support guard, and before solver_dispatch.jl
-# since the `compound_*` generics there dispatch on the `Compound` type
-# itself.
+# Convolved.jl for `_window_quantile` / `_CONVOLVED_TAIL`, and before
+# solver_dispatch.jl since the `compound_*` generics there dispatch on the
+# `Compound` type itself.
 include("Compound.jl")
 # Shared vocabulary (`get_dist`, `get_dist_recursive`,
 # `occurrence_probability`), with methods for the combination types above:

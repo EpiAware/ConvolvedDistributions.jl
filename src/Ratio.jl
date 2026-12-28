@@ -250,28 +250,20 @@ function Base.eltype(::Type{<:Ratio{X, Y}}) where {X, Y}
     return float(promote_type(eltype(X), eltype(Y)))
 end
 
-# The product of two ends of a support. A zero end paired with an unbounded one
-# gives 0, not the indeterminate 0 * Inf = NaN. An infinite end has no
-# derivative, so its factors are taken as plain numbers.
-function _ratio_bound(u, v)
-    (iszero(u) || iszero(v)) && return zero(u) * zero(v)
-    isinf(u) || isinf(v) || return u * v
-    return oftype(zero(u) * zero(v), primal(u) * primal(v))
-end
-
 # The reciprocal interval 1/Y, by cases on where the denominator's
 # support sits relative to zero (`_check_denominator` has already ruled
 # out a denominator confined to {0}). An end straddling zero maps to an
 # infinite reciprocal end.
 function _ratio_reciprocal_interval(ymin, ymax)
+    low, high = _end_ratio(1, ymax), _end_ratio(1, ymin)
     if ymin > 0 || ymax < 0
-        return 1 / ymax, 1 / ymin
+        return low, high
     elseif iszero(ymin) && ymax > 0
-        return 1 / ymax, oftype(1 / ymax, Inf)
+        return low, oftype(low, Inf)
     elseif iszero(ymax) && ymin < 0
-        return oftype(1 / ymin, -Inf), 1 / ymin
+        return oftype(high, -Inf), high
     else
-        return oftype(1 / ymin, -Inf), oftype(1 / ymax, Inf)
+        return oftype(high, -Inf), oftype(low, Inf)
     end
 end
 
@@ -283,8 +275,8 @@ end
 function _ratio_corners(d::Ratio)
     xmin, xmax = _lower(d.x), _upper(d.x)
     rlo, rhi = _ratio_reciprocal_interval(_lower(d.y), _upper(d.y))
-    return _ratio_bound(xmin, rlo), _ratio_bound(xmin, rhi),
-        _ratio_bound(xmax, rlo), _ratio_bound(xmax, rhi)
+    return _end_product(xmin, rlo), _end_product(xmin, rhi),
+        _end_product(xmax, rlo), _end_product(xmax, rhi)
 end
 
 function minimum(d::Ratio)

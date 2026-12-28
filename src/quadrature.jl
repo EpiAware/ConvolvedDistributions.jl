@@ -37,11 +37,8 @@ _partner(::_Scaled, z, t) = z / t
 _partner(::_Quotient, z, t) = z * t
 _inverse(::_Sum, z, r) = z - r
 _inverse(::_Gap, z, r) = r - z
-_inverse(::_Scaled, z, r) = _reached(z, r)
-_inverse(::_Quotient, z, r) = _reached(r, z)
-# `a / b`. Where `b` is zero that is an infinite end, which has no derivative.
-_reached(a, b) =
-    iszero(primal(b)) ? oftype(a / one(b), primal(a) / primal(b)) : a / b
+_inverse(::_Scaled, z, r) = _end_ratio(z, r)
+_inverse(::_Quotient, z, r) = _end_ratio(r, z)
 _inverse_slope(::Union{_Sum, _Gap}, z, r) = one(r)
 _inverse_slope(::_Scaled, z, r) = z / r^2
 _inverse_slope(::_Quotient, z, r) = inv(abs(z))
