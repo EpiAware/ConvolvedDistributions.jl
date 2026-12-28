@@ -22,10 +22,11 @@ function _ends_over(window, σ)
     a, b = minimum(window) / σ, maximum(window) / σ
     return primal(σ) < 0 ? (b, a) : (a, b)
 end
-# An infinite end stays where it is, with no derivative.
+# An infinite end is never divided, as a reverse pass would then find infinity
+# times zero.
 function _unmoved_at(x::Real, μ, σ)
-    y = (x - μ) / σ
-    return isinf(primal(x)) ? oftype(y, primal(y)) : y
+    isinf(primal(x)) || return (x - μ) / σ
+    return oftype((zero(x) - μ) / σ, primal(σ) < 0 ? -x : x)
 end
 _unmoved_at(xs, μ, σ) = map(x -> _unmoved_at(x, μ, σ), xs)
 
