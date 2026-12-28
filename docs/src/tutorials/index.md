@@ -2,7 +2,8 @@
 
 `ConvolvedDistributions` builds the distribution of a sum (`X + Y`, a convolution), a signed gap (`X - Y`), a product (`X * Y`), a ratio (`X / Y`), or a random sum (`X_1 + ... + X_N`).
 The variables are independent and can follow any `Distributions.jl` univariate distributions.
-Closed forms are used where they exist and an AD-safe Gauss-Legendre quadrature everywhere else, so the results can be scored, truncated, and differentiated inside a fitting loop.
+An exact formula is used where one exists and numerical integration everywhere else.
+The result can be truncated, scored and differentiated, so it can be used in a model fit.
 This page walks through the main entry points; the [Public API](@ref public-api) has the full interface.
 
 See [Installation](@ref installation) for how to install the package.
@@ -10,7 +11,7 @@ See [Installation](@ref installation) for how to install the package.
 ## Convolving distributions
 
 `convolved` returns the distribution of the sum of independent components.
-For pairs with a known closed form (`Normal` + `Normal`, equal-scale `Gamma`, equal-rate `Exponential`) it delegates to the analytic result; any other pair uses the numeric quadrature fallback.
+For pairs with a known closed form (`Normal` + `Normal`, equal-scale `Gamma`, equal-rate `Exponential`) it gives the exact result; any other pair is integrated numerically.
 
 ```@example getting-started
 using ConvolvedDistributions, Distributions
@@ -21,18 +22,27 @@ d = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 cdf(d, 5.0)
 ```
 
-Densities and moments work the same way; the mean and variance are exact component sums, not quadrature results.
+Densities and moments work the same way, and the mean and variance are exact.
 
 ```@example getting-started
 pdf(d, 5.0), mean(d), var(d)
 ```
 
-More than two components can be passed as varargs, a tuple, or a vector.
+More than two components can be listed one by one, or given as a tuple or a vector.
 
 ```@example getting-started
 d3 = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4),
     Exponential(2.0))
 mean(d3)
+```
+
+Add a fixed delay with `+`.
+A whole number after a single distribution means something else: that many independent copies of it, added up.
+
+```@example getting-started
+fixed = d + 2.0
+twice = convolved(Gamma(2.0, 1.0), 2)
+mean(d), mean(fixed), mean(twice)
 ```
 
 ## Composing convolutions
@@ -56,8 +66,8 @@ cdf(d, [1.0, 2.5, 5.0, 10.0])
 
 ## Differences
 
-`difference` is the dual of the sum: the distribution of `Z = X - Y` for independent `X` and `Y`, with support on both sides of zero.
-`Normal` - `Normal` uses the closed form; everything else uses the numeric cross-correlation path.
+`difference` gives the distribution of `Z = X - Y` for independent `X` and `Y`, with support on both sides of zero.
+`Normal` - `Normal` uses the closed form; everything else is integrated numerically.
 
 ```@example getting-started
 z = difference(Gamma(3.0, 1.0), LogNormal(0.5, 0.4))
@@ -74,8 +84,8 @@ mean(gap), cdf(gap, 0.0)
 
 ## Products
 
-`product` builds the multiplicative member: the distribution of `Z = X * Y` for independent `X` and `Y`, as when a delay is stretched by an independent multiplicative factor.
-`LogNormal` * `LogNormal` uses the closed form (the log-parameters add); everything else uses the numeric Mellin quadrature.
+`product` gives the distribution of `Z = X * Y` for independent `X` and `Y`, as when a delay is stretched by an independent multiplicative factor.
+`LogNormal` * `LogNormal` uses the closed form (the log-parameters add); everything else is integrated numerically.
 Both components must have non-negative support.
 
 ```@example getting-started
@@ -92,12 +102,12 @@ mean(scaled), cdf(scaled, 5.0)
 
 ## Ratios
 
-The function `ratio` builds the quotient member, the distribution of `Z = X / Y` for independent `X` and `Y`.
+The function `ratio` gives the distribution of `Z = X / Y` for independent `X` and `Y`.
 Examples are a rate, a proportion, or a normalised measurement formed from two independent uncertain quantities.
 The pair `Normal(0, σx)` / `Normal(0, σy)` uses the closed form, a `Cauchy`.
 The pairs `Gamma` / `Gamma` and `Chisq` / `Chisq` also have closed forms.
-Everything else uses the numeric branch-split quadrature.
-Unlike `product`, either component may have two-sided support — the denominator only needs to avoid probability mass at zero.
+Everything else is integrated numerically.
+Unlike `product`, either component may reach below zero; the denominator only needs to have no probability mass at zero.
 
 ```@example getting-started
 r = ratio(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
@@ -111,13 +121,13 @@ Outside that regime the ratio's tails are Cauchy-like, so nesting it throws rath
 
 ## Random sums
 
-The function `compound` builds the random-length member, the distribution of `Z = X_1 + ... + X_N`.
-It takes a count `N` on the non-negative integers and i.i.d. non-negative summands `X_i` independent of it.
+The function `compound` gives the distribution of `Z = X_1 + ... + X_N`.
+It takes a count `N` on the non-negative integers and non-negative values `X_i`, all independent and from one distribution.
 One example is a Poisson number of clusters that each contribute a Poisson number of cases.
 Another is a random number of claims that each have a `Gamma` size.
-Nothing here is quadrature.
-A lattice summand is evaluated by an exact recursion or an exact mixture, depending on the count.
-A continuous summand must belong to a family with a `convolve_power` closed form (`Gamma`, `Exponential`), whose n-fold sums are mixed exactly.
+The result is exact, with no numerical integration.
+Values that are counts can come from any distribution.
+Continuous values need a formula for the sum of a fixed number of them, as `Gamma` and `Exponential` have.
 
 ```@example getting-started
 c = compound(Poisson(3.0), Poisson(2.0))
