@@ -194,7 +194,8 @@ include("chain_size.jl")
 # use instead.
 function _hint_combination(io, exc, argtypes, kwargs)
     verbs = (
-        (+) => "convolved", Distributions.convolve => "convolved", (-) => "difference",
+        (+) => "convolved", Distributions.convolve => "convolved",
+        (-) => "difference",
         (*) => "product", (/) => "ratio",
     )
     i = findfirst(v -> exc.f === first(v), verbs)
@@ -203,7 +204,8 @@ function _hint_combination(io, exc, argtypes, kwargs)
         all(T -> T <: UnivariateDistribution, argtypes) || return nothing
     return print(io, "\nUse `$(last(verbs[i]))(x, y)` for two distributions.")
 end
-__init__() = Base.Experimental.register_error_hint(_hint_combination, MethodError)
+__init__() =
+    Base.Experimental.register_error_hint(_hint_combination, MethodError)
 
 # Interface-contract verifiers, shipped so downstream family members can
 # self-verify (mirrors CensoredDistributions.TestUtils).
