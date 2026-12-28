@@ -22,6 +22,13 @@ Get the distribution of a sum, difference, product or ratio of independent quant
 
 ## Getting started
 
+Install the package from the Julia General Registry:
+
+```julia
+using Pkg
+Pkg.add("ConvolvedDistributions")
+```
+
 See the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/) for a walkthrough.
 
 The following example convolves two delays, an incubation period and a reporting delay, and evaluates the resulting distribution:
@@ -52,10 +59,16 @@ d_trunc = truncated(d; upper = 10.0)
 cdf(d_trunc, 5.0)
 ```
 
-The quantile is found by numerically inverting the CDF, with no extra package:
+Quantiles, moments and samples work as for any other distribution:
 
 ```julia
-quantile(d, 0.5)
+(quantile(d, 0.5), mean(d), rand(d, 3))
+```
+
+A fixed delay of two days is added with `+`:
+
+```julia
+mean(d + 2.0)
 ```
 
 The components and their sum can be compared visually,
@@ -71,7 +84,7 @@ df = vcat(
         Distribution = "Incubation (Gamma)"),
     DataFrame(x = x, density = pdf.(reporting, x),
         Distribution = "Reporting (LogNormal)"),
-    DataFrame(x = x, density = pdf(d, collect(x)),
+    DataFrame(x = x, density = pdf.(d, x),
         Distribution = "Convolved sum")
 )
 draw(
@@ -88,14 +101,14 @@ Distributions.jl ships a `convolve` function, but it only covers pairs with a cl
 | Aspect | Distributions.jl `convolve` | ConvolvedDistributions.jl `convolved` |
 |--------|-----------------------------|-----------------------------------------------------|
 | **Coverage** | Closed-form, same-family pairs only (e.g. `Normal` + `Normal`, equal-scale `Gamma`); errors otherwise | Any pair of univariate distributions |
-| **Method** | Returns the closed-form distribution | Analytic fast path where a closed form exists, AD-safe Gauss-Legendre quadrature fallback otherwise |
-| **Forms** | Two positional arguments | Nested, vector, tuple, and varargs forms for sums of many delays |
-| **Differences** | Not supported | `difference` builds the `X - Y` dual |
-| **Products** | Not supported | `product` builds the `X * Y` Mellin convolution |
-| **Ratios** | Not supported | `ratio` builds the `X / Y` Mellin-quotient form |
-| **Random sums** | Not supported | `compound` builds the `X_1 + ... + X_N` compound distribution, exactly |
+| **Method** | Returns the closed-form distribution | An exact formula where one exists, numerical integration otherwise |
+| **Forms** | Two positional arguments | Any number of delays, listed one by one or in a vector or tuple |
+| **Differences** | Not supported | `difference` gives `X - Y` |
+| **Products** | Not supported | `product` gives `X * Y` |
+| **Ratios** | Not supported | `ratio` gives `X / Y` |
+| **Random sums** | Not supported | `compound` gives `X_1 + ... + X_N` for a random `N` |
 
-For example, `Distributions.convolve(Gamma(2, 1), LogNormal(0, 1))` throws a `MethodError` and `Distributions.convolve(Gamma(2, 1), Gamma(3, 2))` throws an `ArgumentError` because the scales differ, whereas `convolved` handles both via quadrature.
+For example, `Distributions.convolve(Gamma(2, 1), LogNormal(0, 1))` throws a `MethodError` and `Distributions.convolve(Gamma(2, 1), Gamma(3, 2))` throws an `ArgumentError` because the scales differ, whereas `convolved` handles both by numerical integration.
 When a closed form does exist, `convolved` uses it.
 
 ## Related packages

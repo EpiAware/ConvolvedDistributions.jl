@@ -188,10 +188,10 @@ function _check_count(count)
     ok = _component_support(typeof(count)) === Discrete && minimum(count) >= 0
     ok || throw(
         ArgumentError(
-            "compound requires a count on the non-negative integers (an " *
-                "integer-lattice discrete distribution with minimum(count) " *
-                ">= 0), but $(nameof(typeof(count))) is not one; a " *
-                "duck-typed count must define Base.eltype as an Integer type"
+            "compound takes the count first, a distribution on the " *
+                "non-negative integers such as `Poisson(3.0)`, but " *
+                "$(nameof(typeof(count))) is not one; a count type of your " *
+                "own must define `Base.eltype` as an `Integer` type"
         )
     )
     return nothing
@@ -221,11 +221,11 @@ _check_summand_route(::Type{Discrete}, summand) = nothing
 function _check_summand_route(::Type{Continuous}, summand)
     _summand_power(summand, 2) === nothing && throw(
         ArgumentError(
-            "compound with a continuous summand needs a family with a " *
-                "registered convolve_power closed form for its n-fold sums " *
-                "(Gamma or Exponential among the built-ins), but " *
-                "$(nameof(typeof(summand))) has none; use one of those, or " *
-                "a discrete summand"
+            "compound can add up a random number of continuous values " *
+                "only where the sum of a fixed number of them has a " *
+                "formula, as for a `Gamma` or an `Exponential`, and " *
+                "$(nameof(typeof(summand))) has none; use one of those, a " *
+                "discrete distribution, or add a `convolve_power` method"
         )
     )
     return nothing
