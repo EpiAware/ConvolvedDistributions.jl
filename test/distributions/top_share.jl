@@ -111,15 +111,21 @@ end
     @test top_fraction(Sized(); share = 0.2) ≈ top_fraction(law; share = 0.2)
 end
 
-@testitem "slopes of a top share where every unit is in" begin
+@testitem "slopes and curvatures of a continuous top share" begin
     using ConvolvedDistributions: top_share, top_fraction
     using Distributions, ForwardDiff
 
-    # The smallest unit has size 2 and the mean is 6.
+    # Where every unit is in, the smallest has size 2 and the mean is 6.
     law = Pareto(1.5, 2.0)
     slope(f) = ForwardDiff.derivative(f, 1.0)
     @test slope(x -> top_share(law; top = x)) ≈ 1 / 3
     @test slope(x -> top_fraction(law; share = x)) ≈ 3
+
+    # The share is `x * (1 - log(x))`, and the fraction `1 - sqrt(1 - x)`.
+    curvature(f) = ForwardDiff.hessian(z -> f(only(z)), [0.3])[1]
+    @test curvature(x -> top_share(Exponential(2.0); top = x)) ≈ -1 / 0.3
+    @test curvature(x -> top_fraction(Uniform(0.0, 3.0); share = x)) ≈
+        0.7^(-3 / 2) / 4
 end
 
 @testitem "top share of a law with gaps" begin
