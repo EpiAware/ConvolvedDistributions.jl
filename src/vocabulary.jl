@@ -300,6 +300,11 @@ moved in the same way.
 A part that a truncation removes is left out, and a part that is a mixture gives
 its own parts.
 
+Read the pairs in a loop, as in the example, and keep no list of them: a stored
+pair can get a wrong derivative from Enzyme where the parts are of different
+types.
+[`ConvolvedDistributions.map_parts`](@ref) changes the law of each part.
+
 An integral over a mixture is taken a part at a time, as a part much narrower
 than the rest can otherwise be missed.
 A package whose distribution wraps another adds a method, so that a mixture
@@ -314,13 +319,14 @@ using ConvolvedDistributions, Distributions
 using ConvolvedDistributions: mixture_parts
 
 d = MixtureModel([Gamma(2.0, 1.0), Normal(4.5, 0.01)], [0.7, 0.3])
-[(weight, mean(part)) for (weight, part) in mixture_parts(2.0 * d)]
+for (weight, part) in mixture_parts(2.0 * d)
+    println(weight, " of mean ", mean(part))
+end
 
 # output
 
-2-element Vector{Tuple{Float64, Float64}}:
- (0.7, 4.0)
- (0.3, 9.0)
+0.7 of mean 4.0
+0.3 of mean 9.0
 ```
 
 A law of your own that is a mixture gives the parts of it:
