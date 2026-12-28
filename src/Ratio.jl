@@ -250,9 +250,9 @@ function Base.eltype(::Type{<:Ratio{X, Y}}) where {X, Y}
     return float(promote_type(eltype(X), eltype(Y)))
 end
 
-# Guard the indeterminate 0 * Inf = NaN, exactly as `maximum(d::Product)`
-# does: a zero endpoint paired with an unbounded one gives 0, not NaN. An
-# infinite end has no derivative, so its factors are taken as plain numbers.
+# The product of two ends of a support. A zero end paired with an unbounded one
+# gives 0, not the indeterminate 0 * Inf = NaN. An infinite end has no
+# derivative, so its factors are taken as plain numbers.
 function _ratio_bound(u, v)
     (iszero(u) || iszero(v)) && return zero(u) * zero(v)
     isinf(u) || isinf(v) || return u * v
