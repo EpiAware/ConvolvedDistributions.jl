@@ -613,12 +613,12 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.2, 2.0, 0.3]
     )
     # A law that the rule for common laws does not take.
-    scaled(θ) = θ[1] + θ[2] * InverseGaussian(θ[3], θ[4])
+    moved(θ) = θ[1] + θ[2] * InverseGaussian(θ[3], θ[4])
     _push!(
         "Convolved scaled InverseGaussian logpdf and logmass",
         θ -> begin
-            d = convolved(scaled(θ), LogNormal(1.0, 0.5))
-            cut = truncated(scaled(θ); upper = 20.0)
+            d = convolved(moved(θ), LogNormal(1.0, 0.5))
+            cut = truncated(moved(θ); upper = 20.0)
             logpdf(d, 4.0) +
                 logmass(convolved(cut, Uniform(0.0, 1.0)), 2.0, 5.0)
         end,
@@ -627,7 +627,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     _push!(
         "Product and ratios of a scaled InverseGaussian logpdf",
         θ -> begin
-            d, other = scaled(θ), LogNormal(1.0, 0.5)
+            d, other = moved(θ), LogNormal(1.0, 0.5)
             logpdf(product(d, other), 4.0) + logpdf(ratio(d, other), 4.0) +
                 logpdf(ratio(other, d), 4.0)
         end,

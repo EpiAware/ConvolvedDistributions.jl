@@ -15,7 +15,10 @@ _moved_end(d, x) = isinf(primal(x)) ?
     _finite_end(_shifted, d.μ, d.σ, x)
 _shifted(μ, σ, x) = μ + σ * x
 # `u * v` for two ends. A zero end by an infinite one gives zero, not `NaN`.
-function _end_product(u, v)
+# As floats, since the last count of a `Poisson` can be `0` or `Inf`.
+_end_product(u, v) = _end_times(float(u), float(v))
+_end_product(u::Integer, v::Integer) = u * v
+function _end_times(u, v)
     (iszero(primal(u)) || iszero(primal(v))) && return zero(u) * zero(v)
     return isinf(primal(u)) || isinf(primal(v)) ?
         _infinity(_end_type(u, v), primal(u) * primal(v)) :
