@@ -22,8 +22,8 @@ using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     uniform_window_ccdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
-    DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
-    LogNormal, NegativeBinomial, Normal, Poisson, TDist,
+    DiscreteNonParametric, Exponential, Gamma, Geometric, InverseGaussian,
+    LogLogistic, LogNormal, NegativeBinomial, Normal, Poisson, TDist,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
     loglikelihood, quantile, truncated, censored, MixtureModel
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
