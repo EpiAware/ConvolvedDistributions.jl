@@ -60,6 +60,115 @@
     test_parts(sum_with, mix(narrow, wide, 0.0), narrow, wide, 0.0)
 end
 
+@testitem "a mixture beside a window is the sum over its parts" begin
+    using Distributions
+    using ConvolvedDistributions: ConvolvedDistributions as CD, mass, logmass
+
+    a, b, c = Gamma(2.0, 1.5), LogNormal(1.0, 0.5), Gamma(9.0, 0.5)
+    window = Uniform(0.0, 1.0)
+    tilted = CD.ExponentiallyTilted(0.0, 2.0, 0.4)
+    two = MixtureModel([a, b], [0.3, 0.7])
+    same = MixtureModel([a, c], [0.3, 0.7])
+    nested = MixtureModel([two, c], [0.6, 0.4])
+    laws = (
+        (two, ((0.3, a), (0.7, b))), (same, ((0.3, a), (0.7, c))),
+        (nested, ((0.18, a), (0.42, b), (0.4, c))),
+        (MixtureModel([a, b], [0.0, 1.0]), ((1.0, b),)),
+        (0.5 + 2.0 * two, ((0.3, 0.5 + 2.0 * a), (0.7, 0.5 + 2.0 * b))),
+        (truncated(two; upper = 9.0), nothing),
+    )
+    xs = [-1.0, 0.0, 0.6, 1.0, 4.2, 9.5, 30.0]
+    for (law, parts) in laws, w in (window, tilted)
+        for d in (convolved(law, w), convolved(w, law))
+            for f in (cdf, ccdf, pdf)
+                parts === nothing && continue
+                expected = map(xs) do x
+                    sum(p * f(convolved(part, w), x) for (p, part) in parts)
+                end
+                @test map(x -> f(d, x), xs) ≈ expected rtol = 1.0e-7
+            end
+            for (logf, f) in
+                    ((logcdf, cdf), (logccdf, ccdf), (logpdf, pdf)), x in xs
+
+                @test logf(d, x) ≈ log(f(d, x)) atol = 1.0e-9
+            end
+            for f in (cdf, pdf, logpdf)
+                @test f(d, xs) ≈ map(x -> f(d, x), xs) rtol = 1.0e-7
+                @test f(d, Float64[]) == Float64[]
+            end
+            @test mass(d, 1.0, 4.2) ≈ cdf(d, 4.2) - cdf(d, 1.0) rtol = 1.0e-7
+            @test logmass(d, 1.0, 4.2) ≈ log(mass(d, 1.0, 4.2)) rtol = 1.0e-7
+            @test cdf(d, quantile(d, 0.35)) ≈ 0.35 rtol = 1.0e-7
+        end
+    end
+end
+
+@testitem "a mixture beside a window agrees with quadrature" begin
+    using Distributions
+    using ConvolvedDistributions: ConvolvedDistributions as CD
+    using ForwardDiff: gradient
+
+    law(θ) = MixtureModel(
+        [Gamma(θ[1], θ[2]), LogNormal(θ[3], 0.5)], [θ[4], 1 - θ[4]]
+    )
+    θ = [2.0, 1.5, 1.0, 0.3]
+    windows = (Uniform(0.0, 1.0), CD.ExponentiallyTilted(0.0, 1.0, 0.4))
+    for w in windows, x in (1.7, 4.2, 9.0), f in (cdf, ccdf, logpdf, logccdf)
+        value(θ; kw...) = f(convolved(law(θ), w; kw...), x)
+        by_nodes(θ) = value(θ; method = CD.NumericSolver())
+        @test value(θ) ≈ by_nodes(θ) rtol = 1.0e-6
+        @test gradient(value, θ) ≈ gradient(by_nodes, θ) rtol = 1.0e-4
+    end
+end
+
+@testitem "the logs of a mixture beside a window stay finite far out" begin
+    using Distributions
+    using ConvolvedDistributions: logmass
+
+    near, far, window = Normal(0.0, 1.0), Normal(1.0, 1.0), Uniform(0.0, 1.0)
+    d = convolved(MixtureModel([near, far], [0.4, 0.6]), window)
+    for f in (logpdf, logccdf, (d, x) -> logmass(d, x, x + 1.0))
+        values = map(x -> f(d, x), [45.0, 60.0, 80.0])
+        @test all(isfinite, values)
+        @test issorted(values; rev = true)
+        # The part that reaches further is all that is left.
+        reach = f(convolved(far, window), 60.0) + log(0.6)
+        @test values[2] ≈ reach rtol = 1.0e-9
+    end
+    @test logpdf(d, [60.0])[1] == logpdf(d, 60.0)
+    @test isfinite(logcdf(d, -60.0))
+end
+
+@testitem "a mixture beside a window is type stable" begin
+    using Distributions
+    using ConvolvedDistributions: mass
+    using Test: @inferred
+
+    parts = [Gamma(2.0f0, 1.5f0), Gamma(3.0f0, 1.0f0)]
+    single = MixtureModel(parts, [0.25f0, 0.75f0])
+    d = convolved(single, Uniform(0.0f0, 1.0f0))
+    for f in (cdf, ccdf, pdf, logcdf, logccdf, logpdf)
+        @test @inferred(f(d, 2.0f0)) isa Float32
+    end
+    @test @inferred(mass(d, 1.0f0, 2.0f0)) isa Float32
+end
+
+@testitem "a closed form is claimed only if every part has one" begin
+    using Distributions
+    using ConvolvedDistributions: ConvolvedDistributions as CD
+
+    window = Uniform(0.0, 1.0)
+    gammas = MixtureModel([Gamma(2.0, 1.5), Gamma(3.0, 1.0)], [0.3, 0.7])
+    held = truncated(Gamma(2.0, 1.5); upper = 4.0)
+    odd = MixtureModel([Gamma(2.0, 1.5), held], [0.3, 0.7])
+    function has(delay)
+        d = convolved(delay, window)
+        return CD._resolve_closed_form(d.components, d.method)
+    end
+    @test all(has(gammas))
+    @test has(odd) == has(held)
+end
+
 @testitem "a narrow part against a sharp one" begin
     using Distributions
 
