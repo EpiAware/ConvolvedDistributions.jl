@@ -332,6 +332,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [2.5, 1.5, 3.0], 1.0
     )
+    # A density of zero has no slope, though its log is infinite.
+    _push!(
+        "Closed-form log densities at the ends of the support",
+        (θ, x) -> begin
+            at_ends(d) = logpdf(d, x) + exp(logpdf(d, Inf)) +
+                exp(logpdf(d, -Inf))
+            g, n = Gamma(θ[1], θ[2]), Normal(θ[1], θ[2])
+            thinned = compound(Poisson(θ[1]), Bernoulli(θ[3]))
+            return at_ends(convolved(g, Gamma(3.0, θ[2]))) +
+                at_ends(difference(n, Normal(1.0, 2.0))) +
+                at_ends(product(LogNormal(θ[3], θ[2]), LogNormal(0.2, 0.5))) +
+                at_ends(ratio(g, Gamma(3.0, 1.0))) + at_ends(thinned)
+        end,
+        [2.0, 1.5, 0.4], 1.0
+    )
     # The derivative of a narrow Gamma in its shape, which has a large value.
     _push!(
         "Convolved narrow Gamma+LogNormal cdf",
