@@ -115,8 +115,8 @@ end
     end
 end
 
-# The days are fixed outside the function, which Enzyme takes in another way than
-# days that are an argument.
+# The days are fixed outside the function, which Enzyme takes in another way
+# than days that are an argument.
 @testitem "Enzyme takes a batch of fixed days for a mixture" tags = [
     :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
 ] begin
@@ -149,3 +149,5 @@ end
             )
             @test gradient(f, backend, θ) ≈ expected rtol = 1.0e-7
         end
+    end
+end
