@@ -163,7 +163,7 @@ _double(d::Distribution) = map_params(_double, d)
 _from_terms(::typeof(convolved_pdf), comp, q, f, excess, e_f, e) =
     f, e_f / primal(f)
 _from_terms(::typeof(convolved_logpdf), comp, q, f, excess, e_f, e) =
-    _log_or_zero(f), e_f / primal(f)
+    _log_or_none(f), e_f / primal(f)
 function _from_terms(::typeof(convolved_cdf), comp, q, f, excess, e_f, e)
     p = cdf_ad_safe(comp, q) + excess
     return p, e / primal(p)
@@ -178,12 +178,14 @@ for (logf, f, other) in (
     )
     @eval function _from_terms(::typeof($logf), terms...)
         p, error = _from_terms($f, terms...)
-        primal(p) > _NEAR_ONE || return _log_or_zero(p), error
+        primal(p) > _NEAR_ONE || return _log_or_none(p), error
         rest, error = _from_terms($other, terms...)
         return log1p(-rest), error
     end
 end
-_log_or_zero(p) = p <= 0 ? oftype(p, -Inf) : log(p)
+# A value that underflows has no accurate slope, and is left to the numeric
+# route.
+_log_or_none(p) = _underflows(p) ? oftype(p, -Inf) : log(p)
 
 # The closed form where it is accurate, else the numeric route.
 function _tilted_value(generic::F, d, parts, x, method) where {F}
@@ -236,6 +238,26 @@ function has_point_method(
     )
     _, window = _law_and_tilt(parts)
     return abs(primal(window.r * (window.b - window.a))) >= _SMALL_TILT
+end
+
+# Where a value underflows, its log is that of the integral over the window, by
+# a fixed rule on the log scale.
+function _log_at(f::F, d::Convolved{<:_BesideTilt}, x, p) where {F}
+    _underflows(p) || return log(p)
+    comp, window = _law_and_tilt(d.components)
+    lo = _max2(minimum(window), x - maximum(comp))
+    hi = _min2(maximum(window), x - minimum(comp))
+    total = oftype(p, -Inf)
+    lo < hi || return total
+    mid, half = (lo + hi) / 2, (hi - lo) / 2
+    for (node, weight) in zip(_CONVOLVED_GL.nodes, _CONVOLVED_GL.weights)
+        u = mid + half * node
+        term = f(comp, x - u) + logpdf(window, u) + log(weight * half)
+        primal(term) == -Inf && continue
+        total = primal(total) == -Inf ? oftype(total, term) :
+            oftype(total, logaddexp(total, term))
+    end
+    return total
 end
 
 # The numeric route integrates over the window, which is bounded and smooth.

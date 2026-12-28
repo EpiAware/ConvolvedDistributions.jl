@@ -689,6 +689,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.1, 1.6, 0.1], [1.0, 4.0, 12.0]
     )
+    # Where the density itself underflows.
+    for (name, make) in (("Normal", Normal), ("Weibull", Weibull))
+        _push!(
+            "Tilted window beside a $name far in its tail",
+            (θ, xs) -> begin
+                d = convolved(
+                    make(θ[1], θ[2]), ExponentiallyTilted(0.0, 1.0, θ[3])
+                )
+                sum(x -> logpdf(d, x) + logccdf(d, x), xs)
+            end,
+            [2.0, 1.5, 0.4], [70.0, 90.0]
+        )
+    end
     # The ends of the window are fitted too, beside a law of the user's own.
     _push!(
         "Tilted window beside a delay of another type",

@@ -93,6 +93,46 @@ end
     end
 end
 
+@testitem "the logs beside a tilted window go on where a value underflows" setup = [
+    TiltedSum,
+] begin
+    using Distributions
+    using ForwardDiff: gradient
+
+    makes = (
+        θ -> Normal(θ[1], θ[2]), θ -> Gamma(θ[1], θ[2]),
+        θ -> Exponential(θ[2]), θ -> Erlang(3, θ[2]), θ -> Chisq(θ[1]),
+        θ -> Weibull(θ[1], θ[2]),
+        θ -> truncated(Gamma(θ[1], θ[2]); lower = 0.1),
+    )
+    window = Uniform(0.0, 1.0)
+    xs = [45.0, 60.0, 500.0, 1200.0, 3.0e4]
+    for make in makes, r in (0.4, -1.3), f in (logpdf, logccdf)
+        law(θ) = tilted(make(θ), 0.0, 1.0, θ[3])
+        θ = [2.0, 1.5, r]
+        values = map(x -> f(law(θ), x), xs)
+        @test all(isfinite, values)
+        @test issorted(values; rev = true)
+        @test all(x -> all(isfinite, gradient(θ -> f(law(θ), x), θ)), xs)
+        # The tilt moves the log by no more than its range over the window.
+        flat = map(x -> f(convolved(make(θ), window), x), xs)
+        @test all(@. abs(values - flat) <= abs(r) + 1.0e-9 * abs(flat))
+    end
+    low = tilted(Normal(), 0.0, 1.0, 0.4)
+    below = map(x -> logcdf(low, x), [-45.0, -90.0])
+    @test all(isfinite, below)
+    @test issorted(below; rev = true)
+    @test logpdf(tilted(Gamma(2.0, 1.5), 0.0, 1.0, 0.4), -1.0) == -Inf
+
+    # No step where the closed form hands over, near an `x` of 60.
+    d = tilted(Normal(2.0, 1.5), 0.0, 1.0, 0.4)
+    slopes = diff(map(x -> logpdf(d, x), 38.0:0.5:64.0))
+    @test all(<(0), diff(slopes))
+    @test maximum(abs, diff(slopes, dims = 1) .+ 0.5^2 / 1.5^2) < 1.0e-3
+
+    @test logpdf(d, xs) ≈ map(x -> logpdf(d, x), xs) rtol = 1.0e-12
+end
+
 @testitem "a delay beside a tilted window near a tilt of zero" setup = [
     TiltedReference, TiltedSum,
 ] begin

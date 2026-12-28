@@ -70,7 +70,7 @@ import Distributions: mgf
 using PrecompileTools: PrecompileTools
 using ForwardDiff: ForwardDiff, Dual, Partials, partials
 using IrrationalConstants: invsqrt2, invsqrt2π, logtwo
-using LogExpFunctions: log1mexp, log1pexp, logistic
+using LogExpFunctions: log1mexp, log1pexp, logaddexp, logistic
 using SpecialFunctions: erfcx, gamma, gamma_inc, logbeta, logerfc, loggamma
 
 # The shared EpiAware AD-safety layer: the tape-strip pair keeps quadrature
