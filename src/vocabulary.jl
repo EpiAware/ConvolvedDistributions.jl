@@ -179,10 +179,11 @@ occurrence_probability(d::Distributions.AffineDistribution) =
     occurrence_probability(d.ρ)
 # As one less what never occurs, which is exactly one where every part does.
 function occurrence_probability(d::UnivariateMixture)
-    return 1 - sum(zip(components(d), probs(d))) do (c, p)
-        p * (1 - occurrence_probability(c))
-    end
+    laws, weights = components(d), probs(d)
+    return 1 - sum(i -> _never_occurs(weights[i], laws[i]), eachindex(weights))
 end
+@noinline _never_occurs(weight, law) =
+    weight * (1 - occurrence_probability(law))
 
 get_dist(d::Convolved) = collect(d.components)
 get_dist(d::Difference) = [d.x, d.y]
@@ -300,6 +301,11 @@ moved in the same way.
 A part that a truncation removes is left out, and a part that is a mixture gives
 its own parts.
 
+Read the pairs in a loop, as in the example, and keep no list of them: a stored
+pair can get a wrong derivative from Enzyme where the parts are of different
+types.
+[`ConvolvedDistributions.map_parts`](@ref) changes the law of each part.
+
 An integral over a mixture is taken a part at a time, as a part much narrower
 than the rest can otherwise be missed.
 A package whose distribution wraps another adds a method, so that a mixture
@@ -314,13 +320,14 @@ using ConvolvedDistributions, Distributions
 using ConvolvedDistributions: mixture_parts
 
 d = MixtureModel([Gamma(2.0, 1.0), Normal(4.5, 0.01)], [0.7, 0.3])
-[(weight, mean(part)) for (weight, part) in mixture_parts(2.0 * d)]
+for (weight, part) in mixture_parts(2.0 * d)
+    println(weight, " of mean ", mean(part))
+end
 
 # output
 
-2-element Vector{Tuple{Float64, Float64}}:
- (0.7, 4.0)
- (0.3, 9.0)
+0.7 of mean 4.0
+0.3 of mean 9.0
 ```
 
 A law of your own that is a mixture gives the parts of it:
@@ -348,20 +355,25 @@ logpdf(convolved(d, delay), 8.0) ≈ logpdf(convolved(law(d), delay), 8.0)
 true
 ```
 
-One that changes the law it holds changes each part in the same way:
+One that changes the law it holds changes each part in the same way, with
+[`ConvolvedDistributions.map_parts`](@ref):
 
 ```julia
-ConvolvedDistributions.mixture_parts(d::Delayed) = [
-    (weight, Delayed(part, d.by))
-        for (weight, part) in ConvolvedDistributions.mixture_parts(d.delay)
-]
+ConvolvedDistributions.mixture_parts(d::Delayed) =
+    ConvolvedDistributions.map_parts(
+        part -> Delayed(part, d.by),
+        ConvolvedDistributions.mixture_parts(d.delay)
+    )
 ```
 """
 mixture_parts(d) = ((1, d),)
 function mixture_parts(d::UnivariateMixture)
-    parts = zip(probs(d), components(d))
-    all(c -> _is_whole(mixture_parts(c)), components(d)) && return parts
-    return [(p * w, c) for (p, m) in parts for (w, c) in mixture_parts(m)]
+    parts = _Parts(probs(d), components(d))
+    all(c -> _is_whole(mixture_parts(c)), parts.laws) && return parts
+    return _Parts(
+        [p * w for (p, m) in parts for (w, _) in mixture_parts(m)],
+        [c for (_, m) in parts for (_, c) in mixture_parts(m)]
+    )
 end
 mixture_parts(d::Distributions.AffineDistribution) =
     _map_parts(c -> d.μ + d.σ * c, d, mixture_parts(d.ρ))
@@ -374,12 +386,68 @@ mixture_parts(d::Distributions.Truncated) =
 
 # One part is the law itself.
 _map_parts(f, d, ::Tuple{Any}) = ((1, d),)
-_map_parts(f, d, parts) = [(p, f(c)) for (p, c) in parts]
+_map_parts(f, d, parts) = map_parts(f, parts)
 _truncated_parts(d, ::Tuple{Any}) = ((1, d),)
 function _truncated_parts(d, parts)
-    cut = [(p, truncated_ad_safe(c, d.lower, d.upper)) for (p, c) in parts]
-    return [(p * c.tp / d.tp, c) for (p, c) in cut if primal(c.tp) > 0]
+    cut = map_parts(c -> truncated_ad_safe(c, d.lower, d.upper), parts)
+    kept = _Parts(
+        [p for (p, c) in cut if primal(c.tp) > 0],
+        [c for (_, c) in cut if primal(c.tp) > 0]
+    )
+    return _Parts([p * c.tp / d.tp for (p, c) in kept], kept.laws)
 end
+
+# The parts of a mixture as pairs `(weight, law)`. A pair of a number and a law
+# whose type is not known gets a wrong derivative from Enzyme, or none, once it
+# is stored. So the two are kept apart, and a pair is made where it is read, in
+# a call that knows its type.
+struct _Parts{W, L}
+    weights::W
+    laws::L
+end
+Base.length(parts::_Parts) = length(parts.weights)
+Base.iterate(parts::_Parts, i = 1) = i > length(parts) ? nothing :
+    (_one_part(parts.weights[i], parts.laws[i]), i + 1)
+@noinline _one_part(weight, law) = (weight, law)
+# The same without that call, for a loop that only hands each law to a function.
+_unpaired(parts) = parts
+_unpaired(parts::_Parts) = zip(parts.weights, parts.laws)
+
+@doc raw"""
+
+    map_parts(f, parts)
+
+The `parts` that [`mixture_parts`](@ref) gives, with `f` applied to the law of
+each and the weights as they were.
+
+Use it for a law of your own that changes the law it holds.
+A list of new pairs would lose derivatives in Enzyme where the parts are of
+different types.
+
+# Arguments
+- `f`: a function of one distribution that gives another.
+- `parts`: the pairs of a weight and a distribution.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: map_parts, mixture_parts
+
+d = MixtureModel([Gamma(2.0, 1.0), Normal(4.5, 0.5)], [0.7, 0.3])
+parts = map_parts(part -> 2.0 * part, mixture_parts(d))
+[(weight, mean(part)) for (weight, part) in parts]
+
+# output
+
+2-element Vector{Tuple{Float64, Float64}}:
+ (0.7, 4.0)
+ (0.3, 9.0)
+```
+"""
+map_parts(f, parts::_Parts) = _Parts(parts.weights, map(f, parts.laws))
+map_parts(f, ((weight, law),)::Tuple{Any}) = ((weight, f(law)),)
+map_parts(f, parts) =
+    _Parts([p for (p, _) in parts], [f(c) for (_, c) in parts])
 
 @doc raw"""
     density_scale(law)

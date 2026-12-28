@@ -4,7 +4,7 @@ using ConvolvedDistributions: _forward_call, _forward_batch, _value_and_slopes,
     _split, _each, _batch_duals, _pulled, _BatchPoints, _RuleTag
 using Enzyme: Active, Annotation, BatchDuplicated, Const, Duplicated
 using Enzyme.EnzymeRules: AugmentedReturn, FwdConfig, RevConfig, needs_primal,
-    needs_shadow, width
+    needs_shadow, runtime_activity, width
 using ForwardDiff: ForwardDiff, Dual, Partials, partials
 
 const _Number{T} = Union{Const{T}, Active{T}}
@@ -70,6 +70,11 @@ end
 
 # A batch.
 
+# With runtime activity Enzyme passes points that turn out to be constant as
+# their own derivative, which must be neither read nor written to. Without it
+# that is a derivative like any other.
+_is_constant(config, xs, dxs) = runtime_activity(config) && dxs === xs
+
 function EnzymeRules.augmented_primal(
         config::RevConfig, ::Const{typeof(_forward_batch)}, ::Type, f::Const,
         xs::Annotation, args::Vararg{_Number{T}, N}
@@ -94,8 +99,10 @@ function EnzymeRules.reverse(
         pulled = _pulled(ys, dys)
         if !(xs isa Const)
             dxs = _direction(xs.dval, i)
-            for (j, k) in enumerate(eachindex(dxs))
-                dxs[k] += dys[j] * partials(ys[j], 1)
+            if !_is_constant(config, xs.val, dxs)
+                for (j, k) in enumerate(eachindex(dxs))
+                    dxs[k] += dys[j] * partials(ys[j], 1)
+                end
             end
             pulled = Base.tail(pulled)
         end
@@ -110,15 +117,18 @@ _direction(xs::AbstractVector, i) = xs
 _direction(xs::Tuple, i) = xs[i]
 _by_argument(shares::Vararg{Tuple, W}) where {W} = map(tuple, shares...)
 
-@inline _points(xs::Const) = _BatchPoints(xs.val)
-@inline _points(xs::Duplicated) = _BatchPoints(xs.val, (xs.dval,))
-@inline _points(xs::BatchDuplicated) = _BatchPoints(xs.val, xs.dval)
+@inline _points(config, xs::Const) = _BatchPoints(xs.val)
+@inline _points(config, xs::Duplicated) =
+    _BatchPoints(xs.val, (_slopes(config, xs.val, xs.dval),))
+@inline _points(config, xs::BatchDuplicated) =
+    _BatchPoints(xs.val, map(dxs -> _slopes(config, xs.val, dxs), xs.dval))
+_slopes(config, xs, dxs) = _is_constant(config, xs, dxs) ? zero(xs) : dxs
 function EnzymeRules.forward(
         config::FwdConfig, ::Const{typeof(_forward_batch)}, ::Type,
         f::Const{<:Function},
         xs::Annotation, args::Vararg{Annotation{T}, N}
     ) where {T <: AbstractFloat, N}
-    ys = _each(f.val, _points(xs), map(_with_derivative, args)...)
+    ys = _each(f.val, _points(config, xs), map(_with_derivative, args)...)
     dys = ntuple(i -> map(y -> partials(y, i), ys), Val(width(config)))
     return _forward_return(config, map(ForwardDiff.value, ys), dys)
 end

@@ -4,11 +4,12 @@ using ConvolvedDistributions: ConvolvedDistributions, _window_quantile,
     _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
     _size_of_top, _size_of_share,
-    _settled_range, _is_rest_done, _holds_plain,
+    _settled_range, _is_rest_done, _has_masses, _hides_masses, _holds_plain,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
     _expectation_points, _decay_points, _family_points, _part_points,
+    _PairPoints, _SplitPoints,
     _primal_ratio, _primal_tail,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
@@ -55,6 +56,10 @@ EnzymeRules.inactive(::typeof(_holds_plain), args...) = nothing
 # returns `nothing`; no value flows out of it.
 EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
 
+# These look at the kinds of the laws inside, and give `true` or `false`.
+EnzymeRules.inactive(::typeof(_has_masses), args...) = nothing
+EnzymeRules.inactive(::typeof(_hides_masses), args...) = nothing
+
 # `_check_parameter_support` is a construction-time guard that throws or
 # returns `nothing`.
 EnzymeRules.inactive(::typeof(_check_parameter_support), args...) = nothing
@@ -98,11 +103,13 @@ EnzymeRules.inactive(::typeof(_cf_tables), args...) = nothing
 EnzymeRules.inactive(::typeof(_panel_breaks), args...) = nothing
 
 # The quadrature mesh of a pair is laid out on primal values: fixed
-# hyperparameters of the rule, with no tangent or cotangent.
+# hyperparameters of the rule, with no tangent or cotangent. The types that hold
+# it are marked as well, or a vector of them would need runtime activity.
 EnzymeRules.inactive(::typeof(_mesh_points), args...) = nothing
 EnzymeRules.inactive(::typeof(_end_powers), args...) = nothing
 EnzymeRules.inactive(::typeof(_pair_points), args...) = nothing
 EnzymeRules.inactive(::typeof(_part_points), args...) = nothing
+EnzymeRules.inactive_type(::Type{<:Union{_PairPoints, _SplitPoints}}) = true
 EnzymeRules.inactive(::typeof(_pair_mesh), args...) = nothing
 EnzymeRules.inactive(::typeof(_kinks), args...) = nothing
 EnzymeRules.inactive(::typeof(_expectation_points), args...) = nothing

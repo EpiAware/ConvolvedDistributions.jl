@@ -22,8 +22,6 @@ ChainRulesCore = "d360d2e6-b24c-11e9-a2a3-2a2ae2dbcce4"
 Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
 Integrals = "de52edbc-65ea-441a-8357-d3a637375a31"
 Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
-Optimization = "7f7a1694-90dd-40f0-9382-eb1efda571ba"
-OptimizationOptimJL = "36348300-93cb-4f02-beb5-3c3902f8871e"
 ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
 [extensions]
@@ -31,7 +29,6 @@ ConvolvedDistributionsChainRulesCoreExt = "ChainRulesCore"
 ConvolvedDistributionsEnzymeExt = "Enzyme"
 ConvolvedDistributionsIntegralsExt = "Integrals"
 ConvolvedDistributionsMooncakeExt = ["ChainRulesCore", "Mooncake"]
-ConvolvedDistributionsOptimizationExt = ["Optimization", "OptimizationOptimJL"]
 ConvolvedDistributionsReverseDiffExt = "ReverseDiff"
 
 [compat]
@@ -46,8 +43,6 @@ Integrals = "4, 5.1"
 IrrationalConstants = "0.2"
 LogExpFunctions = "0.3, 1.0"
 Mooncake = "0.5"
-Optimization = "4, 5"
-OptimizationOptimJL = "0.4.3"
 PrecompileTools = "1"
 Random = "1"
 ReverseDiff = "1"
@@ -56,7 +51,7 @@ Test = "1"
 julia = "1.12"
 
 [sources]
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "47c66224f70e08388ffecfef80064b6e1c9517c5"}
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b"}
 
 [workspace]
 projects = ["test"]

@@ -285,7 +285,7 @@ They are public, not exported: call or extend them as `ConvolvedDistributions.ge
   ComposedDistributions scores grouped records faster when every delay has one.
   Define a method for a type that holds another law, which passes on the one of that law, and for a smooth law of your own.
 - `mixture_parts(d)` is the `(weight, law)` pairs whose weighted sum is `d`, and is `d` itself with a weight of one unless it is a mixture.
-  Define a method for a type that holds another law, so that a mixture inside it is seen; [`ConvolvedDistributions.mixture_parts`](@ref) has an example.
+  Define a method for a type that holds another law, so that a mixture inside it is seen, and apply the type to each part with `map_parts`; [`ConvolvedDistributions.mixture_parts`](@ref) has an example.
   Without one, a part much narrower than the rest can be missed, with no error.
 - `native_law(d)` is the law to compute with, and is `d` itself unless the type says otherwise.
   Define a method for a type that holds a known family by other parameters, and the closed forms of that family then hold for it.

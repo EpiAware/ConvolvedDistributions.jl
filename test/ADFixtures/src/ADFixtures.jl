@@ -708,6 +708,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [2.1, 1.6, 0.1], [1.0, 4.0, 12.0]
     )
+    # Where the density itself underflows.
+    for (name, make) in (("Normal", Normal), ("Weibull", Weibull))
+        _push!(
+            "Tilted window beside a $name far in its tail",
+            (θ, xs) -> begin
+                d = convolved(
+                    make(θ[1], θ[2]), ExponentiallyTilted(0.0, 1.0, θ[3])
+                )
+                sum(x -> logpdf(d, x) + logccdf(d, x), xs)
+            end,
+            [2.0, 1.5, 0.4], [70.0, 90.0]
+        )
+    end
     # The ends of the window are fitted too, beside a law of the user's own.
     _push!(
         "Tilted window beside a delay of another type",
@@ -775,6 +788,29 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [1.5, 1.0, 0.3]
     )
+    # A truncation that cuts the narrow part.
+    _push!(
+        "Convolved truncated mixture+Gamma logpdf",
+        θ -> begin
+            parts = [LogNormal(θ[1], 0.02), LogNormal(θ[2], 0.6)]
+            mixture = MixtureModel(parts, [θ[3], 1 - θ[3]])
+            held = truncated_ad_safe(mixture; upper = 4.6)
+            return sum(logpdf(convolved(held, Gamma(2.0, 1.5)), [5.0, 8.0]))
+        end,
+        [1.5, 1.0, 0.3]
+    )
+    # Batches at given points, for a law that holds an array.
+    _push!(
+        "Mixture combinations logcdf and logccdf batches",
+        (θ, x) -> begin
+            parts = [LogNormal(θ[1], 0.02), LogNormal(θ[2], 0.6)]
+            mixture = MixtureModel(parts, [θ[3], 1 - θ[3]])
+            delay = Gamma(2.0, 1.5)
+            return sum(logcdf(convolved(mixture, delay), x)) +
+                sum(logccdf(difference(delay, mixture), x))
+        end,
+        [1.5, 1.0, 0.3], [2.0, 5.0]
+    )
     _push!(
         "Convolved mixture of censored(LogNormal)+Gamma cdf",
         batched(
@@ -824,6 +860,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 logmass(convolved(nested(θ), window(θ)), xs[1], xs[2])
             end,
             start, points
+        )
+        _push!(
+            "Convolved mixture+$name of one family, batch cdf",
+            batched(
+                cdf, θ -> convolved(
+                    window(θ), MixtureModel(
+                        [Gamma(θ[1], θ[2]), Gamma(θ[3], 0.5)], [θ[4], 1 - θ[4]]
+                    )
+                )
+            ),
+            [2.0, 1.5, 1.2, 0.3, 1.0], collect(1.0:21.0)
         )
         # One part is fixed whole, first or last.
         _push!(

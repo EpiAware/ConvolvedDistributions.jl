@@ -109,7 +109,6 @@ It needs no extra package, and `rand` on a `truncated` wrapper routes through it
 A `Discrete`-typed combination has an integer `quantile`.
 Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly.
 To invert the `cdf` of your own distribution the same way, call [`ConvolvedDistributions.cdf_bracket_quantile`](@ref).
-The optional [Optimization extension](@ref extension-optimization) adds a Nelder-Mead solver for the same job, `quantile_by_optimisation`.
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 

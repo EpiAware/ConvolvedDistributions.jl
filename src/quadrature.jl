@@ -216,8 +216,10 @@ const _SMOOTH_POWER = 8.0
 # that, down to where the mass `u^a` is negligible. Each `a` has this many.
 const _SHAPE_PANELS = (6, 2, 1, 1)
 # These edges and the interior `kinks`, where a panel has to end.
+# They are held as `Float64`, as Enzyme cannot take a vector whose type of
+# number Julia only knows the bounds of, as for a mixture of different families.
 function _panel_stops(kinks, points::_MeshPoints{T}, ends, powers) where {T}
-    stops = T[]
+    stops = Float64[]
     append!(stops, kinks)
     for (s, a, side) in zip(ends, powers, (1, -1))
         a < 4.5 && isinf(_rough_power(a)) || continue
@@ -1042,14 +1044,17 @@ _route_ccdf(d, z) = _survives(d) ? _ccdf_route(d, z) : 1 - _cdf_route(d, z)
 function _route_logcdf(d, z)
     p = _cdf_route(d, z)
     primal(p) > _NEAR_ONE && _survives(d) && return log1p(-_ccdf_route(d, z))
-    return p <= 0 ? oftype(float(p), -Inf) : log(p)
+    return _log_at(logcdf_ad_safe, d, z, float(p))
 end
 
 function _route_logccdf(d, z)
     p = _route_ccdf(d, z)
     primal(p) > _NEAR_ONE && return log1p(-_cdf_route(d, z))
-    return p <= 0 ? oftype(float(p), -Inf) : log(p)
+    return _log_at(logccdf_ad_safe, d, z, float(p))
 end
+# The log of the value `p` of a quantity at `z`. `f` is the log of the same
+# quantity of a part, for a law that can go on from there where `p` underflows.
+_log_at(f, d, z, p) = p <= 0 ? oftype(p, -Inf) : log(p)
 
 # ---------------------------------------------------------------------------
 # The expectation of a function
