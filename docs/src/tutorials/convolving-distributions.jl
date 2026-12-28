@@ -10,7 +10,8 @@
 # 1. Overlay two component densities with their convolved density.
 # 2. Add a third delay to the first two.
 # 3. Compare a right-truncated convolution with the untruncated density.
-# 4. Change how the convolution is computed.
+# 4. Add a delay to an infection at an unknown time in a growing epidemic.
+# 5. Change how the convolution is computed.
 #
 # ### What might I need to know before starting
 #
@@ -120,6 +121,18 @@ draw(
 
 # The truncated density is zero beyond the cutoff and sits above the untruncated density below it, since the removed tail mass is redistributed over the kept region.
 
+# ## A week of infection in a growing epidemic
+#
+# Often only the week of infection is known.
+# In a growing epidemic more people are infected at the end of the week than at the start, which [`ExponentiallyTilted`](@ref) describes by the growth rate.
+# Adding it to the incubation period gives the time from the start of that week to symptoms.
+
+growing = convolved(ExponentiallyTilted(0.0, 7.0, 0.2), incubation)
+flat = convolved(Uniform(0.0, 7.0), incubation)
+mean(growing) - mean(flat)
+
+# At 20% growth a day, symptoms come about 0.8 days later than in a flat epidemic.
+
 # ## Changing how it is computed
 #
 # The default [`AnalyticalSolver`](@ref) uses a closed form where one exists, as for two Gammas with the same scale, and Gauss-Legendre quadrature otherwise.
@@ -139,6 +152,7 @@ fine = convolved(
 # - Convolving delays moves the density to the right and widens it.
 # - A [`Convolved`](@ref ConvolvedDistributions.Convolved) can be a component of another convolution.
 # - `truncated` works on a [`Convolved`](@ref ConvolvedDistributions.Convolved) distribution, for scoring under right truncation.
+# - [`ExponentiallyTilted`](@ref) stands for an unknown time in a window of a growing or shrinking epidemic.
 # - The `method` keyword changes how the convolution is computed.
 #
 # See also: [The difference of two delays](@ref difference-distributions), [The product of two delays](@ref product-distributions).

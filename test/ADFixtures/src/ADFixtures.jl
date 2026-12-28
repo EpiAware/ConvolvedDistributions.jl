@@ -17,7 +17,7 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf, mass, logmass,
+    mass, logmass,
     partial_expectation, upper_partial_expectation, uniform_window_cdf,
     uniform_window_ccdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
@@ -640,20 +640,45 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     normal(θ) = LogNormal(θ[1], θ[2])
     fisk(θ) = LogLogistic(θ[1], θ[2])
     for (name, f, law, θ₀) in (
-            ("cdf Gamma", tilted_window_cdf, gamma, [2.0, 1.5, 0.25]),
-            ("cdf Gamma r=0", tilted_window_cdf, gamma, [2.0, 1.5, 0.0]),
-            ("pdf Gamma r=0", tilted_window_pdf, gamma, [2.0, 1.5, 0.0]),
-            ("cdf Weibull", tilted_window_cdf, weibull, [1.5, 2.0, 0.25]),
-            ("ccdf Weibull", tilted_window_ccdf, weibull, [1.5, 2.0, -0.3]),
-            ("cdf LogNormal", tilted_window_cdf, normal, [0.5, 0.6, -0.3]),
-            ("pdf LogNormal", tilted_window_pdf, normal, [0.5, 0.6, 0.25]),
-            ("ccdf LogLogistic", tilted_window_ccdf, fisk, [2.0, 3.0, 0.25]),
-            ("pdf LogLogistic", tilted_window_pdf, fisk, [2.0, 3.0, -0.3]),
+            ("cdf Gamma", cdf, gamma, [2.0, 1.5, 0.25]),
+            ("cdf Gamma r=0", cdf, gamma, [2.0, 1.5, 0.0]),
+            ("pdf Gamma r=0", pdf, gamma, [2.0, 1.5, 0.0]),
+            ("cdf Weibull", cdf, weibull, [1.5, 2.0, 0.25]),
+            ("ccdf Weibull", ccdf, weibull, [1.5, 2.0, -0.3]),
+            ("cdf LogNormal", cdf, normal, [0.5, 0.6, -0.3]),
+            ("pdf LogNormal", pdf, normal, [0.5, 0.6, 0.25]),
+            ("ccdf LogLogistic", ccdf, fisk, [2.0, 3.0, 0.25]),
+            ("pdf LogLogistic", pdf, fisk, [2.0, 3.0, -0.3]),
         )
         _push!(
             "Tilted window $name",
-            (θ, xs) -> sum(x -> f(law(θ), 0.0, 2.0, θ[3], x), xs),
+            summed(
+                f, θ -> convolved(law(θ), ExponentiallyTilted(0.0, 2.0, θ[3]))
+            ),
             θ₀, cdf_obs
+        )
+    end
+    # The ends of the window are fitted too, beside a law of the user's own.
+    _push!(
+        "Tilted window beside a delay of another type",
+        (θ, xs) -> begin
+            window = ExponentiallyTilted(θ[2], θ[3], θ[4])
+            d = convolved(_OwnWaiting(θ[1]), window)
+            sum(x -> cdf(d, x), xs) + logccdf(d, xs[end])
+        end,
+        [1.4, 0.1, 1.2, 0.3], [0.9, 2.7, 4.4]
+    )
+    tilted_quantities(θ, xs) = begin
+        d = ExponentiallyTilted(θ[1], θ[2], θ[3])
+        sum(xs) do x
+            pdf(d, x) + logpdf(d, x) + cdf(d, x) + logcdf(d, x) + ccdf(d, x) +
+                logccdf(d, x) + quantile(d, x / 3)
+        end + mean(d) + var(d)
+    end
+    for (name, r) in (("no", 0.0), ("a positive", 1.3), ("a steep", -40.0))
+        _push!(
+            "ExponentiallyTilted with $name tilt", tilted_quantities,
+            [0.1, 2.0, r], [0.4, 1.1, 1.8]
         )
     end
     # Delays with point masses at the censoring points, which are fitted too.
@@ -761,9 +786,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     _push!(
         "Tilted window ccdf by quadrature at its end",
         (θ, xs) -> sum(
-            x -> tilted_window_ccdf(
-                Gamma(θ[1], θ[2]), 0.0, θ[4], θ[3], x;
-                method = NumericSolver()
+            x -> ccdf(
+                convolved(
+                    Gamma(θ[1], θ[2]), ExponentiallyTilted(0.0, θ[4], θ[3]);
+                    method = NumericSolver()
+                ), x
             ),
             xs
         ),
@@ -1420,6 +1447,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 top_fraction(offspring(θ); share = x)
         end,
         log.([2.5, 0.16]), [0.2, 0.7]
+    )
+    _push!(
+        "Top share and top fraction of continuous laws",
+        (θ, xs) -> sum(xs) do x
+            law = Gamma(θ[2], θ[1])
+            heavy = LogNormal(θ[1], θ[2])
+            top_share(law; top = x) + top_fraction(law; share = x) +
+                top_share(heavy; top = x) + top_fraction(heavy; share = x)
+        end,
+        [1.3, 0.4], [0.2, 0.7]
     )
     _push!("pgf of a Poisson", θ -> pgf(Poisson(θ[1]), 0.6), [2.0])
 

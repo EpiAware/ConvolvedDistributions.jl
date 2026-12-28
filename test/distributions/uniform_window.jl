@@ -495,9 +495,9 @@ end
     ) atol = 1.0e-12
 end
 
-@testitem "tilted_window_* match quadrature" begin
-    using ConvolvedDistributions: tilted_window_cdf, tilted_window_logcdf,
-        tilted_window_pdf
+@testitem "a delay beside a tilted window matches quadrature" setup = [
+    TiltedSum,
+] begin
     using Distributions
     using Integrals: QuadGKJL
 
@@ -541,12 +541,12 @@ end
                 LogNormal(1.0, 0.5),
             )
             for x in xs
-                c_got = tilted_window_cdf(delay, pmin, pmax, r, x)
+                c_got = cdf(tilted(delay, pmin, pmax, r), x)
                 c_ref = ref_tilted_cdf(delay, pmin, pmax, r, x)
                 @test c_got ≈ c_ref atol = 1.0e-8 rtol = 1.0e-6
-                @test tilted_window_logcdf(delay, pmin, pmax, r, x) ≈
+                @test logcdf(tilted(delay, pmin, pmax, r), x) ≈
                     (c_got <= 0 ? -Inf : log(c_got)) atol = 1.0e-12
-                p_got = tilted_window_pdf(delay, pmin, pmax, r, x)
+                p_got = pdf(tilted(delay, pmin, pmax, r), x)
                 p_ref = ref_tilted_pdf(delay, pmin, pmax, r, x)
                 @test p_got ≈ p_ref atol = 1.0e-7 rtol = 1.0e-5
             end
@@ -555,24 +555,25 @@ end
 
     # Gamma rate limit (-r >= 1/theta) falls back cleanly to quadrature
     g = Gamma(2.0, 2.0) # rate = 0.5
-    @test tilted_window_cdf(g, 0.0, 2.0, -0.5, 3.0) ≈
+    @test cdf(tilted(g, 0.0, 2.0, -0.5), 3.0) ≈
         ref_tilted_cdf(g, 0.0, 2.0, -0.5, 3.0) atol = 1.0e-8
-    @test tilted_window_cdf(g, 0.0, 2.0, -0.8, 3.0) ≈
+    @test cdf(tilted(g, 0.0, 2.0, -0.8), 3.0) ≈
         ref_tilted_cdf(g, 0.0, 2.0, -0.8, 3.0) atol = 1.0e-8
 
     # Large r * x stays finite (no exp(r * d) / exp(log_prefac) overflow)
     @test isfinite(
-        tilted_window_cdf(Normal(1000.0, 2.0), 0.0, 2.0, 1.0, 1002.0)
+        cdf(tilted(Normal(1000.0, 2.0), 0.0, 2.0, 1.0), 1002.0)
     )
-    @test isfinite(tilted_window_cdf(Exponential(1.0), 0.0, 2.0, 1.0, 1000.0))
-    @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) ≈ 1.0
-    @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, 1.0, 1000.0) == 0.0
-    @test tilted_window_cdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
-    @test tilted_window_pdf(Normal(0.0, 1.0), 0.0, 1.0, -1.0, -1000.0) == 0.0
+    @test isfinite(cdf(tilted(Exponential(1.0), 0.0, 2.0, 1.0), 1000.0))
+    @test cdf(tilted(Normal(0.0, 1.0), 0.0, 1.0, 1.0), 1000.0) ≈ 1.0
+    @test pdf(tilted(Normal(0.0, 1.0), 0.0, 1.0, 1.0), 1000.0) == 0.0
+    @test cdf(tilted(Normal(0.0, 1.0), 0.0, 1.0, -1.0), -1000.0) == 0.0
+    @test pdf(tilted(Normal(0.0, 1.0), 0.0, 1.0, -1.0), -1000.0) == 0.0
 end
 
-@testitem "tilted_window_* r = 0 AD derivatives and duck types" begin
-    using ConvolvedDistributions: tilted_window_cdf, tilted_window_pdf
+@testitem "a window with no tilt has slopes and takes a duck type" setup = [
+    TiltedSum,
+] begin
     using Distributions
     using ForwardDiff
 
@@ -589,22 +590,22 @@ end
         )
         for x in (1.5, 3.5)
             dc_ad = ForwardDiff.derivative(
-                r -> tilted_window_cdf(delay, pmin, pmax, r, x), 0.0
+                r -> cdf(tilted(delay, pmin, pmax, r), x), 0.0
             )
             dc_fd = (
-                tilted_window_cdf(delay, pmin, pmax, eps_fd, x) -
-                    tilted_window_cdf(delay, pmin, pmax, -eps_fd, x)
+                cdf(tilted(delay, pmin, pmax, eps_fd), x) -
+                    cdf(tilted(delay, pmin, pmax, -eps_fd), x)
             ) / (2 * eps_fd)
             @test isfinite(dc_ad)
             @test abs(dc_ad) > 0
             @test dc_ad ≈ dc_fd atol = 1.0e-7 rtol = 1.0e-5
 
             dp_ad = ForwardDiff.derivative(
-                r -> tilted_window_pdf(delay, pmin, pmax, r, x), 0.0
+                r -> pdf(tilted(delay, pmin, pmax, r), x), 0.0
             )
             dp_fd = (
-                tilted_window_pdf(delay, pmin, pmax, eps_fd, x) -
-                    tilted_window_pdf(delay, pmin, pmax, -eps_fd, x)
+                pdf(tilted(delay, pmin, pmax, eps_fd), x) -
+                    pdf(tilted(delay, pmin, pmax, -eps_fd), x)
             ) / (2 * eps_fd)
             @test isfinite(dp_ad)
             @test abs(dp_ad) > 0
@@ -613,12 +614,9 @@ end
     end
 
     # Float32 return type and duck-typed component safety
-    @test tilted_window_cdf(
-        Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0
-    ) isa Float32
-    @test tilted_window_pdf(
-        Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0, 3.0f0
-    ) isa Float32
+    single = tilted(Normal(2.0f0, 1.0f0), 0.0f0, 2.0f0, 0.0f0)
+    @test cdf(single, 3.0f0) isa Float32
+    @test pdf(single, 3.0f0) isa Float32
 
     struct DuckTiltedExp{T <: Real}
         rate::T
@@ -631,10 +629,10 @@ end
     Distributions.maximum(::DuckTiltedExp) = Inf
 
     duck_d = DuckTiltedExp(0.5)
-    @test tilted_window_cdf(duck_d, 0.0, 2.0, 0.2, 2.5) ≈
-        tilted_window_cdf(Exponential(2.0), 0.0, 2.0, 0.2, 2.5) atol = 1.0e-8
-    @test tilted_window_pdf(duck_d, 0.0, 2.0, 0.2, 2.5) ≈
-        tilted_window_pdf(Exponential(2.0), 0.0, 2.0, 0.2, 2.5) atol = 1.0e-8
+    @test cdf(tilted(duck_d, 0.0, 2.0, 0.2), 2.5) ≈
+        cdf(tilted(Exponential(2.0), 0.0, 2.0, 0.2), 2.5) atol = 1.0e-8
+    @test pdf(tilted(duck_d, 0.0, 2.0, 0.2), 2.5) ≈
+        pdf(tilted(Exponential(2.0), 0.0, 2.0, 0.2), 2.5) atol = 1.0e-8
 end
 
 @testitem "the log CDF of a window is finite in the lower tail" begin
@@ -963,9 +961,10 @@ end
     end
 end
 
-@testitem "a window keeps its digits in single precision" begin
-    using ConvolvedDistributions: logmass, tilted_window_ccdf,
-        tilted_window_cdf, tilted_window_pdf
+@testitem "a window keeps its digits in single precision" setup = [
+    TiltedSum,
+] begin
+    using ConvolvedDistributions: logmass
     using Distributions
 
     single(d) = typeof(d).name.wrapper(Float32.(params(d))...)
@@ -976,7 +975,6 @@ end
         LogLogistic(3.0, 2.5), Uniform(1.0, 4.0), InverseGamma(2.5, 3.0),
         Pareto(2.5, 1.2), Beta(2.0, 3.0),
     )
-    tilted = (tilted_window_cdf, tilted_window_ccdf, tilted_window_pdf)
     for law in map(single, laws), width in (1.0f0, 0.2f0),
             level in (0.1, 0.5, 0.95, 0.999)
 
@@ -991,16 +989,18 @@ end
         @test logmass(d, x - 1, x) ≈
             logmass(d64, Float64(x - 1), Float64(x)) rtol = 1.0e-5
         law isa Union{InverseGamma, Pareto, Beta, Uniform} && continue
-        for f in tilted, r in (1.2f0, -0.3f0)
-            @test f(law, 0.0f0, width, r, x) ≈
-                f(exact, 0.0, Float64(width), Float64(r), Float64(x)) rtol =
-                1.0e-6
+        for f in (cdf, ccdf, pdf), r in (1.2f0, -0.3f0)
+            single = f(tilted(law, 0.0f0, width, r), x)
+            wide = tilted(exact, 0.0, Float64(width), Float64(r))
+            @test single ≈ f(wide, Float64(x)) rtol = 1.0e-6
         end
     end
 end
 
-@testitem "a window keeps its slopes in single precision" begin
-    using ConvolvedDistributions: logmass, tilted_window_ccdf
+@testitem "a window keeps its slopes in single precision" setup = [
+    TiltedSum,
+] begin
+    using ConvolvedDistributions: logmass
     using Distributions, ForwardDiff
 
     makes = (p -> Gamma(p...), p -> LogNormal(p...), p -> Normal(p...))
@@ -1010,7 +1010,7 @@ end
         (d, x, w) -> sum(cdf(convolved(d, window(w)), [x, x + w])),
         (d, x, w) -> logmass(convolved(d, window(w)), x, x + w),
         (d, x, w) -> logpdf(convolved(d, window(w)), x),
-        (d, x, w) -> tilted_window_ccdf(d, zero(w), w, w / 2, x),
+        (d, x, w) -> ccdf(tilted(d, zero(w), w, w / 2), x),
     )
     p = [2.0, 0.5]
     for make in makes, f in quantities
