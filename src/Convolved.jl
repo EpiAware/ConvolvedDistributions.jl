@@ -866,5 +866,5 @@ end
 
 function _logpdf_point(d, xi, p, ::Type{T}) where {T}
     insupport(d, xi) || return T(-Inf)
-    return p <= 0 ? T(-Inf) : T(log(p))
+    return T(_log_at(logpdf_ad_safe, d, xi, p))
 end
