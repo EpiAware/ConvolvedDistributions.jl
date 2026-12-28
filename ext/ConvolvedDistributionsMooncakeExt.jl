@@ -3,7 +3,7 @@ module ConvolvedDistributionsMooncakeExt
 using ConvolvedDistributions: _window_quantile, _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
     _size_of_top, _size_of_share, _is_lost,
-    _settled_range, _is_rest_done,
+    _settled_range, _is_rest_done, _holds_plain,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
@@ -67,6 +67,8 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_is_rest_done), Any, Any, Any, Any, Any, Any,
 }
+# A question about types.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_holds_plain), Any}
 
 # `_resolve_closed_form(components, method)` answers which quantities
 # resolve to a closed form for `components`, when `evaluation_path` or
