@@ -68,7 +68,8 @@ function EnzymeRules.forward(
     return _forward_return(config, _split(y, Val(width(config)), T)...)
 end
 
-# A batch.
+# A batch. With runtime activity Enzyme passes points that turn out to be
+# constant as their own derivative, which must be neither read nor written to.
 
 function EnzymeRules.augmented_primal(
         config::RevConfig, ::Const{typeof(_forward_batch)}, ::Type, f::Const,
@@ -94,8 +95,10 @@ function EnzymeRules.reverse(
         pulled = _pulled(ys, dys)
         if !(xs isa Const)
             dxs = _direction(xs.dval, i)
-            for (j, k) in enumerate(eachindex(dxs))
-                dxs[k] += dys[j] * partials(ys[j], 1)
+            if dxs !== xs.val
+                for (j, k) in enumerate(eachindex(dxs))
+                    dxs[k] += dys[j] * partials(ys[j], 1)
+                end
             end
             pulled = Base.tail(pulled)
         end
@@ -111,8 +114,12 @@ _direction(xs::Tuple, i) = xs[i]
 _by_argument(shares::Vararg{Tuple, W}) where {W} = map(tuple, shares...)
 
 @inline _points(xs::Const) = _BatchPoints(xs.val)
-@inline _points(xs::Duplicated) = _BatchPoints(xs.val, (xs.dval,))
-@inline _points(xs::BatchDuplicated) = _BatchPoints(xs.val, xs.dval)
+@inline _points(xs::Duplicated) =
+    _BatchPoints(xs.val, (_slopes(xs.val, xs.dval),))
+@inline _points(xs::BatchDuplicated) =
+    _BatchPoints(xs.val, map(dxs -> _slopes(xs.val, dxs), xs.dval))
+# None for points that are constant.
+_slopes(xs, dxs) = dxs === xs ? zero(xs) : dxs
 function EnzymeRules.forward(
         config::FwdConfig, ::Const{typeof(_forward_batch)}, ::Type,
         f::Const{<:Function},
