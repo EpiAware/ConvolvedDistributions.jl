@@ -4,7 +4,7 @@ using ConvolvedDistributions: ConvolvedDistributions, _window_quantile,
     _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
     _size_of_top, _size_of_share,
-    _settled_range, _is_rest_done,
+    _settled_range, _is_rest_done, _has_masses, _hides_masses,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
@@ -53,6 +53,10 @@ EnzymeRules.inactive(::typeof(_is_rest_done), args...) = nothing
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
 EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
+
+# These look at the kinds of the laws inside, and give `true` or `false`.
+EnzymeRules.inactive(::typeof(_has_masses), args...) = nothing
+EnzymeRules.inactive(::typeof(_hides_masses), args...) = nothing
 
 # `_check_parameter_support` is a construction-time guard that throws or
 # returns `nothing`.
