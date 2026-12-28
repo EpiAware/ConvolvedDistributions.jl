@@ -22,8 +22,8 @@
     fixed_weights(θ) = MixtureModel([fixed(), Gamma(θ[1], θ[2])], [0.4, 0.6])
     mixed_families = (fixed_last, fixed_first, fixed_weights)
     one_family = (
-        θ -> MixtureModel([Gamma(θ[1], 1.3), Gamma(2.0, 1.0)], [θ[2], 1 - θ[2]]),
-        θ -> MixtureModel([Gamma(2.0, 1.0), Gamma(θ[1], 1.3)], [1 - θ[2], θ[2]]),
+        θ -> MixtureModel([Gamma(θ[1], 1.3), Gamma(2.0)], [θ[2], 1 - θ[2]]),
+        θ -> MixtureModel([Gamma(2.0), Gamma(θ[1], 1.3)], [1 - θ[2], θ[2]]),
     )
 
     function check(f, modes...; mixtures = mixed_families)
