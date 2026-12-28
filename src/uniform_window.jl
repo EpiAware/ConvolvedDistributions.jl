@@ -18,7 +18,7 @@ function _uniform_window_pdf(component, x::Real, window::Uniform)
     w = b - a
     hi, lo = x - a, x - b
     held = mass(component, lo, hi)
-    if lo > minimum(component) && _underflows(held)
+    if lo > _lower(component) && _underflows(held)
         lg = logmass(component, lo, hi)
         isfinite(lg) && return exp(lg) / w
         m = x - (a + b) / 2
@@ -35,7 +35,7 @@ function _uniform_window_logpdf(component, x::Real, window::Uniform)
     a, b = minimum(window), maximum(window)
     hi, lo = x - a, x - b
     S = _quad_eltype(component, float(hi))
-    minimum(component) < hi && lo < maximum(component) ||
+    _lower(component) < hi && lo < _upper(component) ||
         return convert(S, isnan(x) ? NaN : -Inf)
     result = logmass(component, lo, hi) - log(b - a)
     isfinite(result) && return result

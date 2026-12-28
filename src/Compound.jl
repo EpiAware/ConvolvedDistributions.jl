@@ -341,9 +341,9 @@ end
 # exactly the `0 * minimum(summand)` corner when the count reaches zero;
 # the maximum guards the indeterminate `0 * Inf` (a degenerate zero
 # count with an unbounded summand) as `_ratio_bound` does.
-minimum(d::Compound) = minimum(d.count) * minimum(d.summand)
+minimum(d::Compound) = _lower(d.count) * _lower(d.summand)
 
-maximum(d::Compound) = _ratio_bound(maximum(d.count), maximum(d.summand))
+maximum(d::Compound) = _ratio_bound(_upper(d.count), _upper(d.summand))
 
 function insupport(d::Compound, z::Real)
     return _on_lattice(d, z) && minimum(d) <= z <= maximum(d)

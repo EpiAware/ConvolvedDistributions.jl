@@ -343,14 +343,8 @@ end
 # the largest the two largest. The minima are always finite (>= 0); an
 # unbounded maximum propagates as Inf, guarded so a degenerate zero
 # component gives 0 rather than the indeterminate 0 * Inf = NaN.
-minimum(d::Product) = minimum(d.x) * minimum(d.y)
-
-function maximum(d::Product)
-    xmax = maximum(d.x)
-    ymax = maximum(d.y)
-    (iszero(xmax) || iszero(ymax)) && return zero(xmax) * zero(ymax)
-    return xmax * ymax
-end
+minimum(d::Product) = _lower(d.x) * _lower(d.y)
+maximum(d::Product) = _ratio_bound(_upper(d.x), _upper(d.y))
 
 function insupport(d::Product, z::Real)
     return _on_lattice(d, z) && minimum(d) <= z <= maximum(d)

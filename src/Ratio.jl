@@ -251,8 +251,13 @@ function Base.eltype(::Type{<:Ratio{X, Y}}) where {X, Y}
 end
 
 # Guard the indeterminate 0 * Inf = NaN, exactly as `maximum(d::Product)`
-# does: a zero endpoint paired with an unbounded one gives 0, not NaN.
-_ratio_bound(u, v) = (iszero(u) || iszero(v)) ? zero(u) * zero(v) : u * v
+# does: a zero endpoint paired with an unbounded one gives 0, not NaN. An
+# infinite end has no derivative, so its factors are taken as plain numbers.
+function _ratio_bound(u, v)
+    (iszero(u) || iszero(v)) && return zero(u) * zero(v)
+    isinf(u) || isinf(v) || return u * v
+    return oftype(zero(u) * zero(v), primal(u) * primal(v))
+end
 
 # The reciprocal interval 1/Y, by cases on where the denominator's
 # support sits relative to zero (`_check_denominator` has already ruled
@@ -276,8 +281,8 @@ end
 # reciprocal interval is known, so the extremes of Z occur at some
 # combination of the extremes of X and of 1/Y.
 function _ratio_corners(d::Ratio)
-    xmin, xmax = minimum(d.x), maximum(d.x)
-    rlo, rhi = _ratio_reciprocal_interval(minimum(d.y), maximum(d.y))
+    xmin, xmax = _lower(d.x), _upper(d.x)
+    rlo, rhi = _ratio_reciprocal_interval(_lower(d.y), _upper(d.y))
     return _ratio_bound(xmin, rlo), _ratio_bound(xmin, rhi),
         _ratio_bound(xmax, rlo), _ratio_bound(xmax, rhi)
 end

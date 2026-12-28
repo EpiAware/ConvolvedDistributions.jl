@@ -117,6 +117,7 @@ include("interface.jl")
 # used by the additive members (Convolved/Difference) and, indirectly,
 # the Product divisor fold. Type-agnostic, so it sits before the members
 # that use it.
+include("support_ends.jl")
 include("lattice.jl")
 include("Convolved.jl")
 # Difference (Z = X - Y), the dual of Convolved. After Convolved.jl since it
