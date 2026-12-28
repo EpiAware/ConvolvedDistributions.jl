@@ -586,8 +586,8 @@ end
     # growing one `push!` at a time.
     breaks = Vector{T}(undef, length(_PANEL_PROBS))
     n = 0
-    for p in _PANEL_PROBS
-        b = T(_window_quantile(comp, p))
+    for point in panel_points(_primal_law(comp), _PANEL_PROBS)
+        b = T(point)
         if lo < b < hi
             n += 1
             @inbounds breaks[n] = b

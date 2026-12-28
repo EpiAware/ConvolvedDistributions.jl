@@ -28,13 +28,14 @@ _fixed(::Type{T}) where {T} = T <: Type ? only(T.parameters) : T.instance
 # The laws ForwardDiff goes through in every operation.
 const _PlainLaw = Union{
     Beta, Chisq, Exponential, Gamma, LogLogistic, LogNormal, Normal, Pareto,
-    Uniform, Weibull, Bernoulli, Geometric, NegativeBinomial, Poisson,
+    TDist, Uniform, Weibull, Bernoulli, Geometric, NegativeBinomial, Poisson,
 }
 _visits_fields(::Type) = false
 _visits_fields(
     ::Type{
         <:Union{
-            _PlainLaw, Truncated, _Combination, Mixed{<:Type{<:_PlainLaw}},
+            _PlainLaw, Truncated, Distributions.AffineDistribution,
+            _Combination, Mixed{<:Type{<:_PlainLaw}},
         },
     }
 ) = true
