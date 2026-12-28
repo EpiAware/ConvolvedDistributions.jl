@@ -161,7 +161,9 @@ ConvolvedDistributions.native_law(d::_GammaByMean) =
     Gamma(d.shape, d.mean / d.shape)
 for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf)
     @eval Distributions.$f(d::_GammaByMean, x::Real) =
-        $f(ConvolvedDistributions.native_law(d), x)
+        EpiAwareADTools.$(Symbol(f, :_ad_safe))(
+        ConvolvedDistributions.native_law(d), x
+    )
 end
 
 # A delay with no survival of its own, so its log tail is lost where the CDF
@@ -926,12 +928,24 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Convolved law by its mean+Uniform logpdf and logmass",
         (θ, xs) -> begin
             d = convolved(_GammaByMean(θ[1], θ[2]), Uniform(0.0, θ[3]))
-            cut = truncated(_GammaByMean(θ[1], θ[2]); upper = 20.0)
+            cut = truncated_ad_safe(_GammaByMean(θ[1], θ[2]); upper = 20.0)
             sum(logpdf(d, xs)) + logmass(d, xs[1], xs[2]) +
                 cdf(convolved(cut, Uniform(0.0, θ[3])), xs[2])
         end,
         [6.1, 2.1, 1.0], [2.0, 5.0, 9.0]
     )
+    for (name, combine) in (
+            ("Convolved", (d, y) -> convolved(1 + d, y)), ("Product", product),
+        )
+        _push!(
+            "$name scaled law by its mean+LogNormal logpdf",
+            θ -> logpdf(
+                combine(θ[3] * _GammaByMean(θ[1], θ[2]), LogNormal(1.0, 0.5)),
+                6.0
+            ),
+            [6.0, 2.0, 1.0]
+        )
+    end
     # The first two points are inside the first window.
     for (name, make, θ0) in (
             ("Exponential", θ -> Exponential(θ[1]), [1.5, 1.0]),

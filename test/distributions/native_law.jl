@@ -66,6 +66,44 @@ end
     @test cdf(convolved(single, Uniform(0.0f0, 1.0f0)), 4.0f0) isa Float32
 end
 
+@testitem "a law built on one by other parameters goes by its family" setup = [
+    GammaByMean,
+] begin
+    using ConvolvedDistributions: chain_size, compound, mixed
+
+    struct CountByMean{T <: Real} <: DiscreteUnivariateDistribution
+        mean::T
+    end
+    CD.has_native_law(d::CountByMean) = d.mean > 0
+    CD.native_law(d::CountByMean) = Poisson(d.mean)
+    Distributions.params(d::CountByMean) = (d.mean,)
+    Distributions.partype(::CountByMean{T}) where {T} = T
+    Distributions.minimum(::CountByMean) = 0
+    Distributions.maximum(::CountByMean) = Inf
+    for f in (:mean, :var)
+        @eval Distributions.$f(d::CountByMean) = $f(Poisson(d.mean))
+    end
+    for f in (:pdf, :logpdf, :cdf, :quantile)
+        @eval Distributions.$f(d::CountByMean, x::Real) =
+            $f(Poisson(d.mean), x)
+    end
+
+    by_mean = ByMean(6.0, 2.0)
+    family = plain(by_mean)
+    pairs = (
+        (mixed(Poisson, by_mean), mixed(Poisson, family)),
+        (compound(Poisson(2.0), by_mean), compound(Poisson(2.0), family)),
+        (chain_size(CountByMean(0.8)), chain_size(Poisson(0.8))),
+    )
+    for (d, expected) in pairs, f in (cdf, ccdf)
+        @test f(d, 4) == f(expected, 4)
+    end
+    for (d, expected) in pairs[1:2], f in (pdf, logpdf)
+        @test f(d, 4) == f(expected, 4)
+    end
+    @test_throws ArgumentError compound(Poisson(2.0), ByMean(-1.0, 2.0))
+end
+
 @testitem "the law that is stored does not change" setup = [
     GammaByMean,
 ] begin

@@ -9,14 +9,15 @@ The law that `d` is computed as, which is `d` itself unless it has another form.
 
 Closed forms are found from the type of a law.
 A package whose distribution holds a family by other parameters, such as a
-`Gamma` by its mean, gives the family here, and the closed forms of that family
-then hold for it.
+`Gamma` by its mean, gives the family here.
+The densities, probabilities and quantiles of a combination then use the closed
+forms of that family; its generating functions do not.
 The combination still stores `d`, so its parameters do not change.
 
 It is asked once for each call, or once for a batch, and only where
 [`has_native_law`](@ref) is `true` for each part that has another form.
-A truncated, censored, shifted or scaled law, a mixture and a combination ask
-their parts.
+A truncated, censored, shifted or scaled law, a mixture, a combination, a
+[`mixed`](@ref) law and a [`chain_size`](@ref) ask the laws they hold.
 
 # Arguments
 - `d`: a distribution.
@@ -53,8 +54,8 @@ A method returns `true`, or `false` for parameters that have no native law, such
 as those that are not valid.
 The law, and any combination that holds it, is then computed as it stands, and
 `native_law` never has to answer for them.
-It must not return `nothing` for some values of a type and not others, or every
-other law pays for the question.
+For one type it must always return `nothing` or always a `Bool`, so that the
+compiler can drop the question for laws with no other form.
 
 # Arguments
 - `d`: a distribution.
@@ -100,3 +101,10 @@ native_law(d::Distributions.MixtureModel) =
     Distributions.MixtureModel(map(native_law, components(d)), d.prior)
 has_native_law(d::_Combination) = mapfoldl(has_native_law, _both, _parts(d))
 native_law(d::_Combination) = _rebuild(native_law, d)
+has_native_law(d::ChainSize) = has_native_law(d.law)
+native_law(d::ChainSize) = ChainSize(native_law(d.law), d.seeds)
+has_native_law(d::Mixed) = has_native_law(d.law)
+function native_law(d::Mixed{F, <:Any, S}) where {F, S}
+    law = native_law(d.law)
+    return Mixed{F, typeof(law), S}(d.family, law)
+end

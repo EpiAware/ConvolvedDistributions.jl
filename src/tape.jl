@@ -9,8 +9,9 @@
     has_native_law(d) === nothing ? _on_tape(f, d, x, rest...) :
     _on_tape(_natively, d, x, f, rest...)
 # Whether the law is valid is asked again on each replay too.
-_natively(d, x, f::F, rest...) where {F} =
-    has_native_law(d) ? f(native_law(d), x, rest...) : f(d, x, rest...)
+@inline _natively(d, x, f::F, rest...) where {F} =
+    has_native_law(d) ? _on_tape(f, native_law(d), x, rest...) :
+    f(d, x, rest...)
 @inline function _on_tape(f::F, d, x, rest...) where {F}
     _in_numbers(typeof((d, rest...)), typeof(x)) &&
         return _on_numbers(f, (d, rest...), x)
