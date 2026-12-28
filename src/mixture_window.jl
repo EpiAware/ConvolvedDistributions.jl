@@ -34,8 +34,8 @@ _of_part(c, move, window, method) =
 _part_value(f::F, c, move, window, method, x::Vararg{Any, N}) where {F, N} =
     f(_of_part(c, move, window, method), x...)
 
-# `f`, such as `cdf`, of the mixture, from that of each part. The type of the sum
-# is that of its terms, as asking parts of any type for theirs is slow.
+# `f`, such as `cdf`, of the mixture, from that of each part. The sum has the
+# type of its terms, as asking parts of any type for theirs is slow.
 function _sum_parts(f::F, d, x::Vararg{Any, N}) where {F, N}
     mix, window = _mixture(d.components)
     ps, cs, move = _weights(mix), _laws(mix), _move(mix)
@@ -46,7 +46,8 @@ function _sum_parts(f::F, d, x::Vararg{Any, N}) where {F, N}
     end
     return total
 end
-_weighted(f::F, p, c, rest::Vararg{Any, N}) where {F, N} = p * _part_value(f, c, rest...)
+_weighted(f::F, p, c, rest::Vararg{Any, N}) where {F, N} =
+    p * _part_value(f, c, rest...)
 # The same sum on the log scale, for one too small to add up.
 function _log_sum_parts(f::F, d, x::Vararg{Any, N}) where {F, N}
     mix, window = _mixture(d.components)
