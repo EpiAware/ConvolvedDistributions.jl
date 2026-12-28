@@ -407,8 +407,8 @@ struct _Parts{W, L}
 end
 Base.length(parts::_Parts) = length(parts.weights)
 Base.iterate(parts::_Parts, i = 1) = i > length(parts) ? nothing :
-    (_pair(parts.weights[i], parts.laws[i]), i + 1)
-@noinline _pair(weight, law) = (weight, law)
+    (_one_part(parts.weights[i], parts.laws[i]), i + 1)
+@noinline _one_part(weight, law) = (weight, law)
 # The same without that call, for a loop that only hands each law to a function.
 _unpaired(parts) = parts
 _unpaired(parts::_Parts) = zip(parts.weights, parts.laws)
