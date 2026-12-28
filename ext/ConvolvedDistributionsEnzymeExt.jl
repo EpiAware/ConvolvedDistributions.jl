@@ -9,6 +9,7 @@ using ConvolvedDistributions: ConvolvedDistributions, _window_quantile,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
     _expectation_points, _decay_points, _family_points, _part_points,
+    _PairPoints, _SplitPoints,
     _primal_ratio, _primal_tail,
     _check_route, _check_strict, _cf_nodes, _cf_tables,
     _check_parameter_support, _check_law_methods, _check_component,
@@ -96,11 +97,13 @@ EnzymeRules.inactive(::typeof(_cf_tables), args...) = nothing
 EnzymeRules.inactive(::typeof(_panel_breaks), args...) = nothing
 
 # The quadrature mesh of a pair is laid out on primal values: fixed
-# hyperparameters of the rule, with no tangent or cotangent.
+# hyperparameters of the rule, with no tangent or cotangent. The types that hold
+# it are marked as well, or a vector of them would need runtime activity.
 EnzymeRules.inactive(::typeof(_mesh_points), args...) = nothing
 EnzymeRules.inactive(::typeof(_end_powers), args...) = nothing
 EnzymeRules.inactive(::typeof(_pair_points), args...) = nothing
 EnzymeRules.inactive(::typeof(_part_points), args...) = nothing
+EnzymeRules.inactive_type(::Type{<:Union{_PairPoints, _SplitPoints}}) = true
 EnzymeRules.inactive(::typeof(_pair_mesh), args...) = nothing
 EnzymeRules.inactive(::typeof(_kinks), args...) = nothing
 EnzymeRules.inactive(::typeof(_expectation_points), args...) = nothing

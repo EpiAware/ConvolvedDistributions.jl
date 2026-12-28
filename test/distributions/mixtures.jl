@@ -168,3 +168,22 @@ end
             1.0e-9
     end
 end
+
+@testitem "gradients of a truncated delay that is very sharp" begin
+    using Distributions
+    import ForwardDiff
+    using EpiAwareADTools: truncated_ad_safe
+
+    # Near zero the CDF of a sharp `Weibull` underflows.
+    sharp(t) = Weibull(100.0, 9.9 * t)
+    mixed(t) = MixtureModel([sharp(t), Weibull(80.0, 1.2 * t)], [0.4, 0.6])
+    delay = Weibull(20.0, 8.8)
+    for law in (sharp, mixed), f in (cdf, ccdf, logpdf), x in (9.1, 10.2)
+        held(t) = truncated_ad_safe(law(t); upper = 5.0)
+        score(t) = f(convolved(held(t), delay), x)
+        step = 1.0e-5
+        slope = (score(1 + step) - score(1 - step)) / 2step
+        @test ForwardDiff.derivative(score, 1.0) ≈ slope rtol = 1.0e-5 atol =
+            1.0e-8
+    end
+end
