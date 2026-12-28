@@ -137,6 +137,7 @@ struct _PlainWaiting{T <: Real}
     scale::T
 end
 Base.minimum(::_PlainWaiting) = 0.0
+Base.maximum(::_PlainWaiting) = Inf
 Distributions.cdf(d::_PlainWaiting, t::Real) = cdf(_OwnWaiting(d.scale), t)
 Distributions.ccdf(d::_PlainWaiting, t::Real) = ccdf(_OwnWaiting(d.scale), t)
 ConvolvedDistributions.partial_expectation(d::_PlainWaiting) =

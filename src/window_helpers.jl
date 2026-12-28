@@ -12,7 +12,8 @@ The CDF of `component + window` at `x`, a point or a vector of points, for a
 `Uniform` `window`.
 
 A delay of your own, which need not be a `Distribution`, needs only its `cdf`,
-`minimum` and partial expectation: with ``H(t) = t F(t) - \int_{-\infty}^t u f(u) \, \mathrm{d}u``, the CDF over a
+`minimum`, `maximum` and partial expectation.
+With ``H(t) = t F(t) - \int_{-\infty}^t u f(u) \, \mathrm{d}u``, the CDF over a
 window ``[a, b]`` is ``(H(x - a) - H(x - b)) / (b - a)``.
 
 # Arguments
@@ -55,8 +56,8 @@ The survival of `component + window` at `x`, a point or a vector of points, for
 a `Uniform` `window`.
 
 A delay of your own, which need not be a `Distribution`, needs its `cdf`,
-`ccdf`, `minimum` and both partial expectations, which keep the digits of a
-small survival.
+`ccdf`, `minimum`, `maximum` and both partial expectations, which keep the
+digits of a small survival.
 
 # Arguments
 - `component`: The distribution beside the window.
