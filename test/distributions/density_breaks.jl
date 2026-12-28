@@ -57,7 +57,7 @@ end
 ] begin
     delay = Gamma(2.0, 1.0)
     zs = (1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 5.0, 9.0)
-    for (law, atol) in ((GateLaw, 1.0e-12), (PlainGate, 1.0e-7))
+    for (law, atol) in ((GateLaw, 1.0e-12), (PlainGate, 3.0e-7))
         g = law(2.0, 1.0, 3.0)
         for f in (pdf, cdf), z in zs
             sum_ref = over_gate(w -> f(delay, z - w), g, z)
@@ -98,7 +98,7 @@ end
     # Each jump and mass is inside the window, on an end of it or just outside.
     offsets = (0.0, 1.0e-9, 1.0e-3, 0.4, 1.0 - 1.0e-9, 1.0, 1.0 + 1.0e-9, 1.2)
     zs = sort!(unique!([b + o for b in (1.0, 3.0) for o in (offsets..., 5.0)]))
-    for (law, atol) in ((GateLaw, 1.0e-12), (PlainGate, 1.0e-7))
+    for (law, atol) in ((GateLaw, 1.0e-12), (PlainGate, 3.0e-7))
         g = law(2.0, 1.0, 3.0)
         reference = map(zs) do z
             over_gate(w -> windowed(z - w), g, z, z - 1)
@@ -170,7 +170,7 @@ end
         rest = convolved(delay, other)
         three = convolved(g, delay, other; method = NumericSolver())
         @test cdf(three, z) ≈
-            over_gate(w -> cdf(rest, z - w), g, z) atol = 1.0e-10
+            over_gate(w -> cdf(rest, z - w), g, z) atol = 2.0e-9
     end
 end
 

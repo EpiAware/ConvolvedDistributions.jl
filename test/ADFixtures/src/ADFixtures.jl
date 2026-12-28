@@ -399,7 +399,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Convolved Gamma+Difference(LogNormal,LogNormal) heavy logcdf",
         (θ, x) -> begin
             # A small rule keeps the ReverseDiff tape small.
-            method = NumericSolver(GaussLegendre(; n = 6))
+            method = NumericSolver(GaussLegendre(; n = 8))
             gap = difference(
                 LogNormal(θ[2], θ[3]), LogNormal(1.0, 3.0); method
             )
