@@ -216,8 +216,10 @@ const _SMOOTH_POWER = 8.0
 # that, down to where the mass `u^a` is negligible. Each `a` has this many.
 const _SHAPE_PANELS = (6, 2, 1, 1)
 # These edges and the interior `kinks`, where a panel has to end.
+# They are held as `Float64`, as Enzyme cannot take a vector whose type of
+# number Julia only knows the bounds of, as for a mixture of different families.
 function _panel_stops(kinks, points::_MeshPoints{T}, ends, powers) where {T}
-    stops = T[]
+    stops = Float64[]
     append!(stops, kinks)
     for (s, a, side) in zip(ends, powers, (1, -1))
         a < 4.5 && isinf(_rough_power(a)) || continue

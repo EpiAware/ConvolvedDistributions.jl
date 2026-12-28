@@ -30,7 +30,7 @@ jobs:
       statuses: write
       pull-requests: write
       issues: write
-    uses: EpiAware/.github/.github/workflows/documentation.yml@2df46e2dfb6b013cce25580237efa7aa5fbb181f
+    uses: EpiAware/.github/.github/workflows/documentation.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     # The reusable's own default is 45 minutes. This build runs the
     # AD-backend tutorials and a full linkcheck, and lands at 40-42
     # minutes on a normal run, so the default leaves no headroom for a

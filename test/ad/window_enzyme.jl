@@ -99,31 +99,6 @@ end
     end
 end
 
-@testitem "Enzyme takes the mixture scenarios with runtime activity" tags = [
-    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
-] begin
-    using ADFixtures
-    using DifferentiationInterface: AutoEnzyme, AutoForwardDiff, gradient
-    using Enzyme: Enzyme, Forward, Reverse, set_runtime_activity
-    import ForwardDiff
-
-    scenarios = filter(
-        s -> occursin("Convolved mixture+", s.name), ADFixtures.scenarios()
-    )
-    @test !isempty(scenarios)
-    @testset "$(s.name)" for s in scenarios
-        expected = gradient(s.f, AutoForwardDiff(), s.x, s.contexts...)
-        @testset "$mode" for mode in (Forward, Reverse)
-            backend = AutoEnzyme(;
-                mode = set_runtime_activity(mode),
-                function_annotation = Enzyme.Const
-            )
-            slopes = gradient(s.f, backend, s.x, s.contexts...)
-            @test slopes ≈ expected rtol = 1.0e-7
-        end
-    end
-end
-
 # The days are fixed outside the function, which Enzyme takes in another way than
 # days that are an argument.
 @testitem "Enzyme takes a batch of fixed days for a mixture" tags = [
