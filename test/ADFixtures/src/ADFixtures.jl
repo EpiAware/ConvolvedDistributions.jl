@@ -23,7 +23,7 @@ using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
     DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
-    LogNormal, NegativeBinomial, Normal, Poisson,
+    LogNormal, NegativeBinomial, Normal, Poisson, TDist,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
     loglikelihood, quantile, truncated, censored, MixtureModel
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
@@ -163,6 +163,19 @@ for f in (:pdf, :logpdf, :cdf, :logcdf, :ccdf, :logccdf)
     @eval Distributions.$f(d::_GammaByMean, x::Real) =
         $f(ConvolvedDistributions.native_law(d), x)
 end
+
+# A delay with no survival of its own, so its log tail is lost where the CDF
+# rounds to one, far before its density underflows.
+struct _RoundedTail{T <: Real} <: ContinuousUnivariateDistribution
+    scale::T
+end
+Distributions.params(d::_RoundedTail) = (d.scale,)
+Distributions.partype(::_RoundedTail{T}) where {T} = T
+Distributions.minimum(::_RoundedTail) = 0.0
+Distributions.maximum(::_RoundedTail) = Inf
+Distributions.cdf(d::_RoundedTail, t::Real) = -expm1(-(t / d.scale)^2)
+Distributions.logpdf(d::_RoundedTail, t::Real) =
+    log(2 * t / d.scale^2) - (t / d.scale)^2
 
 # An `Exponential` delay that starts at `open` and can no longer happen after
 # `close`, so its density jumps at both and the total mass is below one.
@@ -575,6 +588,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 sum(abs2, uniform_window_ccdf(delay, window, xs, below, above))
         end,
         [1.5, 1.0], [0.5, 1.5, 2.5, 8.0, 30.0]
+    )
+    _push!(
+        "User delay far in its tail+Uniform logpdf",
+        θ -> logpdf(convolved(_RoundedTail(θ[1]), Uniform(0.0, θ[2])), 20.0),
+        [2.0, 1.0]
+    )
+    # An infinite end of a scaled law is its scale times infinity.
+    _push!(
+        "Convolved scaled TDist+LogNormal logpdf and cdf",
+        θ -> begin
+            d = convolved(θ[1] + θ[2] * TDist(θ[3]), LogNormal(θ[4], 0.5))
+            logpdf(d, 3.0) + cdf(d, 2.0)
+        end,
+        [2.0, 1.2, 5.0, 0.3]
+    )
+    _push!(
+        "Product scaled Gamma*LogNormal logpdf",
+        θ -> logpdf(
+            product(θ[1] * Gamma(θ[2], 1.0), LogNormal(θ[3], 0.5)), 3.0
+        ),
+        [1.2, 2.0, 0.3]
     )
     _push!(
         "User type that is no Distribution+Uniform cdf and ccdf",

@@ -81,6 +81,14 @@ logmass(d, from::Real, to::Real) = _replayed(_logmass, d, from, to)
 function _logmass(d, from, to, p = mass(d, from, to))
     _underflows(p) || return log(p)
     T = _quad_eltype(d, float(promote(from, to)[1]))
+    _is_lost(d, from, to) && return T(-Inf)
+    return _logmass_by_tails(T, d, from, to)
+end
+# Whether the log tails underflow as well. Their derivatives are infinite there,
+# and reach a value that Enzyme does not use, so they must not be asked for.
+@noinline _is_lost(d, from, to) =
+    _logmass_by_tails(Float64, _primal_law(d), primal(from), primal(to)) == -Inf
+function _logmass_by_tails(::Type{T}, d, from, to) where {T}
     nothing_there = T(-Inf)
     primal(from) < primal(to) || return nothing_there
     _reaches_end(d, from) && return nothing_there

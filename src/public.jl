@@ -44,6 +44,10 @@ public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
     uniform_window_cdf, uniform_window_ccdf,
     partial_expectation, upper_partial_expectation
 
+# Where to place the panels of an integral over a law, for one whose quantiles
+# are slow.
+public panel_points
+
 # The same per-quantity dispatch extension points as above, for
 # `Difference`: a downstream package adds its own analytic X/Y pair by
 # defining a method on a two-element tuple TYPE more specific than
