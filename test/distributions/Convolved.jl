@@ -83,6 +83,25 @@ end
     end
 end
 
+@testitem "every quantity takes a batch for every combination" begin
+    using Distributions
+
+    x, y = Gamma(2.0, 1.0), LogNormal(0.5, 0.4)
+    laws = (
+        convolved(x, y), difference(x, y), product(x, y), ratio(x, y),
+        compound(Poisson(3.0), x),
+    )
+    points = [0.5, 2.0, 6.0]
+    for d in laws, f in (pdf, logpdf, cdf, logcdf, ccdf, logccdf)
+        @test (@inferred f(d, points)) ≈ map(z -> f(d, z), points) rtol =
+            1.0e-13
+        @test f(d, 1:3) ≈ f(d, [1.0, 2.0, 3.0])
+        @test isempty(f(d, Float64[]))
+        @test parentmodule(which(f, typeof((d, points)))) ===
+            ConvolvedDistributions
+    end
+end
+
 @testitem "the density agrees with simulation" begin
     using Distributions, Random, Statistics
 
