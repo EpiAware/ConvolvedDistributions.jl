@@ -78,6 +78,13 @@ end
 AnalyticalSolver() = AnalyticalSolver(_default_solver_payload())
 NumericSolver() = NumericSolver(_default_solver_payload())
 
+# The default rule is left out, so that a law prints as its parts.
+function Base.show(io::IO, s::Union{AnalyticalSolver, NumericSolver})
+    print(io, nameof(typeof(s)), "(")
+    is_default_payload(s.solver) || print(io, s.solver)
+    return print(io, ")")
+end
+
 @doc "
 Solver that evaluates continuous additive trees (`Convolved` and `Difference`)
 via a 1D characteristic-function Fourier cosine (COS) expansion.

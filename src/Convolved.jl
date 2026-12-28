@@ -291,7 +291,7 @@ convolved(LogNormal(0.0, 0.5), Val(4))
 Convolved distribution
 Parameters:
   components = (LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5), LogNormal(0.0, 0.5))
-  method     = AnalyticalSolver{ConvolvedDistributions.GaussLegendre{64, true}}(GaussLegendre(64))
+  method     = AnalyticalSolver()
 ```
 
 # See also

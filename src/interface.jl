@@ -427,14 +427,7 @@ end
 # duck-typed component (`Convolved`, `Compound`); the members typed on
 # `UnivariateDistribution` never see a `Number`.
 function _check_component(c, who)
-    c isa Number &&
-        throw(
-        ArgumentError(
-            "A component cannot be a Number: it is not a distribution, " *
-                "but satisfies enough of the univariate interface to " *
-                "fold silently and return a wrong answer"
-        )
-    )
+    c isa Number && throw(ArgumentError(_number_advice(c, who)))
     c isa UnivariateDistribution || _check_density_method(c, who)
     _check_reversed(c, who)
     has_weight(c) && throw(
@@ -445,6 +438,15 @@ function _check_component(c, who)
         )
     )
     return nothing
+end
+
+function _number_advice(c, who)
+    who == "compound" && return "compound takes two distributions, the " *
+        "count and then the value of each, but got the number $c; for a " *
+        "fixed count use `convolved(d, n)`"
+    op = (; convolved = "+", difference = "-", product = "*", ratio = "/")
+    return "$who takes distributions, but got the number $c; for a fixed " *
+        "number use ordinary arithmetic, as in `d $(op[Symbol(who)]) $c`"
 end
 
 # The CDF of a law scaled by a negative number is the survival of the law
@@ -467,14 +469,16 @@ end
 # unrelated error. It is refused here, naming the missing method.
 function _check_density_method(c, who)
     applicable(pdf, c, 0.5) || applicable(logpdf, c, 0.5) ||
-        throw(
-        ArgumentError(
-            "$who needs a component with the method `pdf` or `logpdf`, " *
-                "but a value of type $(typeof(c)) has neither"
-        )
-    )
+        throw(ArgumentError("$who takes distributions, but " * _not_a_law(c)))
     return nothing
 end
+
+_not_a_law(c) = "a value of type $(typeof(c)) is not one: it has no " *
+    "`pdf` or `logpdf` method"
+_not_a_law(c::Type{<:Distribution}) = "`$(nameof(c))` is a type; give it " *
+    "parameters, as in `Gamma(2.0, 1.0)`"
+_not_a_law(c::AbstractArray{<:Real}) = "got an array of numbers; if they " *
+    "are data, first fit a distribution to them, as in `fit(Gamma, data)`"
 
 # Reject a `Number` or a non-law among a tuple of components (the
 # whole-argument `Convolved` constructor); the two-component constructors check
