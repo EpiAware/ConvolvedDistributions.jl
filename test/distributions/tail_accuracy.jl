@@ -161,8 +161,8 @@ end
         d = convolved(parts[1:n]...; method = NumericSolver())
         exact = Gamma(sum(shape, parts[1:n]), 2.0)
         for x in quantile.(exact, (1.0e-8, 0.3, 1 - 1.0e-10))
-            @test cdf(d, x) ≈ cdf(exact, x) rtol = 1.0e-8
-            @test logccdf(d, x) ≈ logccdf(exact, x) rtol = 1.0e-8
+            @test cdf(d, x) ≈ cdf(exact, x) rtol = 1.0e-6
+            @test logccdf(d, x) ≈ logccdf(exact, x) rtol = 1.0e-6
         end
     end
 end

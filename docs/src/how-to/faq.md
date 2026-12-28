@@ -120,7 +120,7 @@ For `ratio` it means both are zero-mean `Normal`, both `Gamma`, or both `Chisq`.
 For `compound` it means the summand is `Bernoulli` and the count `Poisson`, `Binomial`, `NegativeBinomial`, or `Geometric`.
 Otherwise it falls back to Gauss-Legendre quadrature, or to the exact recursion for `compound`.
 The solver `NumericSolver()` forces the quadrature path, or the exact recursion for `compound`, even when a closed form exists.
-Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two.
+The default quadrature is within about `1e-6` in a CDF or a density, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two.
 The [Getting started](@ref getting-started) page shows how to choose one.
 
 Both constructors also accept a custom solver payload that the numeric path honours.

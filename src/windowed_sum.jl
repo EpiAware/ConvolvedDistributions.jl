@@ -63,7 +63,7 @@ function _law_integral(q::_Quantity, d::_WindowedSum, z, points)
     X, Y, U = d.components
     s1, s2 = z - maximum(U), z - minimum(U)
     w = maximum(U) - minimum(U)
-    quad = _panel_rule(d.method.solver)
+    quad = _panel_rule(d)
     delays(quantity, s) = _pair_integral(
         quantity, _Sum(), quad, Y, X, s, minimum(Y), maximum(Y), points
     )

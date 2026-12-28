@@ -345,7 +345,7 @@ const _LOG_PANEL = 4.0
 # The log scale stops short of the rough end, and the mass beyond is added with
 # `K` held at the stop. For mass `u^a` that is in error by `u^(1 + a)`, which
 # this bounds, with `u` relative to the smallest length of the integrand.
-const _LOG_CUT_ERROR = 1.0e-12
+const _LOG_CUT_ERROR = 1.0e-9
 
 # The end of the longest panel from `p`, at most `q`, that the mesh points `x`
 # allow. A panel may cover `_GAPS_PER_PANEL` of the narrowest gap between points
@@ -455,6 +455,24 @@ function _nearest(s::T, side, x, last) where {T}
     end
 end
 
+# How near a rough end, as a log distance, the log scale has to go: until the
+# mass times the distance is `_LOG_CUT_ERROR` of what it is at `scale`. The mass
+# is a power of the distance between the mesh points, `lx` as log distances, and
+# `u^a` before the first.
+function _log_cut(lx::_MeshPoints{T}, a::T, scale::T) where {T}
+    left, u = T(log(_LOG_CUT_ERROR)), scale
+    for i in (length(lx) - 1):-1:1
+        near, far = lx[i], lx[i + 1]
+        near < min(u, far) || continue
+        power = T(log(_MESH_LEVELS[i + 1] / _MESH_LEVELS[i])) / (far - near)
+        next = u + left / (1 + power)
+        next < near || return next
+        left += (1 + power) * (u - near)
+        u = near
+    end
+    return u + left / (1 + min(a, one(a)))
+end
+
 # A run on the log scale from the end `s`, over distances `[near, far]`. `x`
 # are the mesh points of the component with the rough end and `y` those of the
 # other, both as values of the anchored variable, and `scale` is the smallest
@@ -462,14 +480,16 @@ end
 function _log_run(
         anchor, s::T, side, a::T, near::T, far::T, x, y, scale, kinks
     ) where {T}
-    depth = T(_LOG_CUT_ERROR)^(1 / (1 + min(a, one(a))))
     scale = min(far, scale)
     # Next to an end away from zero, rounding `s + u` costs a rough density
     # `eps(s) / u` of its value.
-    cut = max(depth * scale, sqrt(eps(abs(s)) * scale), 2 * floatmin(T))
+    lx = _ordered(_log_points(x, s, side), side > 0)
+    cut = max(
+        exp(_log_cut(lx, a, log(scale))), sqrt(eps(abs(s)) * scale),
+        2 * floatmin(T)
+    )
     # A window that starts beyond the cut starts where it does.
     start = max(near, min(cut, far / 2))
-    lx = _ordered(_log_points(x, s, side), side > 0)
     ly = _ordered(_log_points(y, s, side), side > 0)
     vs = sort!(T[log(side * (k - s)) for k in kinks if side * (k - s) > 0])
     edges = _edges(lx, ly, vs, log(start), log(far), T(_LOG_PANEL))
@@ -904,10 +924,16 @@ struct _PanelRule{S}
     solver::S
 end
 (::_PanelRule{Nothing})(g::G, a, b) where {G} =
-    gl_integrate(g, a, b, _PANEL_GL)
+    gl_integrate(g, a, b, _MESH_GL)
 (rule::_PanelRule)(g::G, a, b) where {G} = integrate(rule.solver, g, a, b)
-_panel_rule(solver) = _PanelRule(solver)
-_panel_rule(::GaussLegendre{_DEFAULT_NODES}) = _PanelRule(nothing)
+# The rule of an expectation, whose integrand can grow into the tails.
+_fine_rule(g::G, a, b) where {G} = gl_integrate(g, a, b, _PANEL_GL)
+# A difference peaks inside its support, as a sum with one in it can, and needs
+# more nodes.
+_panel_rule(d) = _panel_rule(d, d.method.solver)
+_panel_rule(d, solver) = _PanelRule(solver)
+_panel_rule(d, ::GaussLegendre{_DEFAULT_NODES}) =
+    _has_peak(d) ? _fine_rule : _PanelRule(nothing)
 
 # The mesh points of a law's pair, for a point of type `Z`.
 function _law_points(d, ::Type{Z}) where {Z}
@@ -926,14 +952,14 @@ end
 
 function _law_integral(q::_Quantity, d, z, points)
     op, C, R = _pair(d)
-    quad = _panel_rule(d.method.solver)
+    quad = _panel_rule(d)
     return _pair_integral(q, op, quad, C, R, z, minimum(C), maximum(C), points)
 end
 # A denominator on both sides of zero splits there: `R <= z t` turns into
 # `R >= z t` for a negative `t`.
 function _law_integral(q::_Quantity, d::Ratio, z, points)
     op, C, R = _pair(d)
-    quad = _panel_rule(d.method.solver)
+    quad = _panel_rule(d)
     lo, hi = minimum(C), maximum(C)
     result = zero(_pair_float(C, R, _quad_float(typeof(z))))
     if hi > 0
@@ -1069,7 +1095,7 @@ end
 function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
     x = _expectation_points(X, points)
     return _pair_integral(
-        _Expected(g), _Sum(), _PanelRule(nothing), X, _Everywhere(), 0.0,
+        _Expected(g), _Sum(), _fine_rule, X, _Everywhere(), 0.0,
         minimum(X), maximum(X), x
     )
 end
