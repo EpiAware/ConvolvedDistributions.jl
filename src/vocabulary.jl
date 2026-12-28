@@ -182,7 +182,8 @@ function occurrence_probability(d::UnivariateMixture)
     laws, weights = components(d), probs(d)
     return 1 - sum(i -> _never_occurs(weights[i], laws[i]), eachindex(weights))
 end
-@noinline _never_occurs(weight, law) = weight * (1 - occurrence_probability(law))
+@noinline _never_occurs(weight, law) =
+    weight * (1 - occurrence_probability(law))
 
 get_dist(d::Convolved) = collect(d.components)
 get_dist(d::Difference) = [d.x, d.y]
