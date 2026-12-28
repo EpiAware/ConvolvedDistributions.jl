@@ -1,7 +1,8 @@
-@testitem "a parameter that is NaN gives NaN" begin
+@testitem "a parameter that is NaN gives NaN" setup = [
+    TiltedSum,
+] begin
     using ConvolvedDistributions: mass, partial_expectation,
-        tilted_window_cdf, uniform_window_ccdf, uniform_window_cdf,
-        upper_partial_expectation
+        uniform_window_ccdf, uniform_window_cdf, upper_partial_expectation
     using Distributions
 
     unchecked(D, p...) = D(p...; check_args = false)
@@ -23,7 +24,7 @@
         @test isnan(upper_partial_expectation(delay)(x))
         @test isnan(uniform_window_cdf(delay, window, x))
         @test isnan(uniform_window_ccdf(delay, window, x))
-        @test isnan(tilted_window_cdf(delay, 0.0, 1.0, 0.2, x))
+        @test isnan(cdf(tilted(delay, 0.0, 1.0, 0.2), x))
         for other in (window, Gamma(2.0, 1.0)), f in (cdf, ccdf)
             @test isnan(f(convolved(delay, other), x))
         end

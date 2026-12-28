@@ -103,7 +103,7 @@ include("docstrings.jl")
 # the quotient ratio constructor, and the random-length compound
 # constructor.
 export convolved, Difference, difference, product, Ratio, ratio, Compound,
-    compound, mixed
+    compound, mixed, ExponentiallyTilted
 
 # Solver methods for choosing the analytic-vs-numeric backend.
 export AnalyticalSolver, NumericSolver, FourierSolver
@@ -160,6 +160,7 @@ include("vocabulary.jl")
 # helpers and structs the `NumericSolver` arms reuse.
 include("solver_dispatch.jl")
 include("fourier.jl")
+include("ExponentiallyTilted.jl")
 include("tilted_window.jl")
 include("mass.jl")
 include("forward_rule.jl")

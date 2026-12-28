@@ -1,62 +1,7 @@
-# A delay plus an exponentially tilted window, as for a primary event in a
-# growing epidemic. The window is a law of its own, so the sum has the numeric
-# route of any other. Some delays also have a closed form or a series, which is
-# faster and is used where it does not lose digits.
-
-# `(exp(v) - 1) / v`, by its series near zero.
-@inline function _exp_rel_expm1(v::Real)
-    if abs(primal(v)) < 1.0e-5
-        return 1 + v / 2 + v^2 / 6 + v^3 / 24 + v^4 / 120
-    end
-    return expm1(v) / v
-end
-
-# The window: a density proportional to `exp(r (z - a))` on `[a, b]`. All its
-# functions are measured from the end where the density is larger, so nothing
-# overflows.
-struct _TiltedWindow{A <: Real, B <: Real, R <: Real} <:
-    ContinuousUnivariateDistribution
-    a::A
-    b::B
-    r::R
-end
-Distributions.params(d::_TiltedWindow) = (d.a, d.b, d.r)
-Distributions.partype(::_TiltedWindow{A, B, R}) where {A, B, R} =
-    promote_type(A, B, R)
-Base.minimum(d::_TiltedWindow) = d.a
-Base.maximum(d::_TiltedWindow) = d.b
-Distributions.insupport(d::_TiltedWindow, z::Real) = d.a <= z <= d.b
-_mirror(d::_TiltedWindow) = _TiltedWindow(-d.b, -d.a, -d.r)
-
-function Distributions.pdf(d::_TiltedWindow, z::Real)
-    primal(d.r) > 0 && return pdf(_mirror(d), -z)
-    w = d.b - d.a
-    f = exp(d.r * (z - d.a)) / (w * _exp_rel_expm1(d.r * w))
-    return insupport(d, z) ? f : zero(f)
-end
-Distributions.logpdf(d::_TiltedWindow, z::Real) = log(pdf(d, z))
-function Distributions.cdf(d::_TiltedWindow, z::Real)
-    w, u = d.b - d.a, z - d.a
-    if primal(d.r) > 0
-        F = exp(-d.r * (d.b - z)) * u * _exp_rel_expm1(-d.r * u) /
-            (w * _exp_rel_expm1(-d.r * w))
-    else
-        F = u * _exp_rel_expm1(d.r * u) / (w * _exp_rel_expm1(d.r * w))
-    end
-    return u <= 0 ? zero(F) : u >= w ? one(F) : F
-end
-Distributions.ccdf(d::_TiltedWindow, z::Real) = cdf(_mirror(d), -z)
-_asks_quantile(::_TiltedWindow) = true
-function Distributions.quantile(d::_TiltedWindow, p::Real)
-    v = d.r * (d.b - d.a)
-    abs(v) < 1.0e-8 && return d.a + p * (d.b - d.a)
-    v > 0 && return d.b + log(p + (1 - p) * exp(-v)) / d.r
-    return d.a + log1p(p * expm1(v)) / d.r
-end
-
-# ---------------------------------------------------------------------------
-# Closed forms and a series
-# ---------------------------------------------------------------------------
+# A delay plus an `ExponentiallyTilted` window, as for a primary event in a
+# growing epidemic. The sum has the numeric route of any other. Some delays also
+# have a closed form or a series, which is faster and is used where it does not
+# lose digits.
 #
 # With `d = x - a` and `q = d - w` the reach of the window, let `M` be the mass
 # of the delay on `[q, d]`, `I = ∫_q^d exp(r (d - u)) f(u) du` and `D = I - M`.
@@ -67,11 +12,13 @@ end
 # All are divided by `exp(r w)` for a positive tilt, so that they stay finite.
 # `shift` is the log of that.
 
+const _TiltedNotUniform = Union{
+    Exponential, Normal, Gamma, Erlang, Chisq, LogNormal,
+}
+const _TiltedLaw = Union{Uniform, _TiltedNotUniform}
+
 # `(I, D, e, f)`, with bounds `e` and `f` on the rounding errors of `I` and `D`,
 # which are infinite where the form does not apply.
-const _TiltedLaw = Union{
-    Exponential, Uniform, Normal, Gamma, Erlang, Chisq, LogNormal,
-}
 _no_terms(x) = (oftype(x, NaN), oftype(x, NaN), Inf, Inf)
 function _closed_terms(I, M)
     e, f = _CLOSED_ROUNDING * primal(I), _CLOSED_ROUNDING * primal(M)
@@ -191,30 +138,16 @@ function _tilted_terms(comp::LogNormal, r, q, d, shift)
     return failed
 end
 
-# ---------------------------------------------------------------------------
-# Public functions
-# ---------------------------------------------------------------------------
-#
-# Each is one call on a ReverseDiff tape, as the form it uses and the number of
-# terms in a series depend on the values.
-
 # Largest relative error a closed form may have.
 const _TILTED_ERROR = 1.0e-11
 # A smaller tilt over the window than this loses digits of the derivatives.
 const _SMALL_TILT = 1.0e-4
 
-# The delay plus the window, for the numeric route.
-_tilted_sum(comp, a, b, r, method) = Convolved(
-    (comp, _TiltedWindow(a, b, r)), NumericSolver(_tilted_solver(method))
-)
-_tilted_solver(method) = method.solver
-_tilted_solver(::FourierSolver) = _default_solver_payload()
-
-function _tilted_type(comp, args...)
-    pmin, pmax = args
-    pmax > pmin || throw(ArgumentError("pmax must exceed pmin"))
-    return promote_type(map(float ∘ typeof, args)..., safe_partype(comp))
-end
+const _BesideTilt{D} = Union{
+    Tuple{D, ExponentiallyTilted}, Tuple{ExponentiallyTilted, D},
+}
+_law_and_tilt(parts::Tuple{Any, ExponentiallyTilted}) = parts
+_law_and_tilt(parts::Tuple{ExponentiallyTilted, Any}) = reverse(parts)
 
 # Closed forms cancel, more so in a narrow window, so a smaller number than a
 # `Float64` is widened for them.
@@ -224,213 +157,73 @@ _double(x::Real) = 1.0 * x
 _double(xs::AbstractVector) = map(_double, xs)
 _double(d::Distribution) = map_params(_double, d)
 
-# The closed form where it is accurate, else the numeric route. `value` gives
-# the result and its error.
-function _tilted_value(
-        value::F, numeric::G, comp, pmin, pmax, r, x, method, ::Type{T}
-    ) where {F, G, T}
-    closed = comp isa _TiltedLaw && !(method isa NumericSolver)
-    if closed && _is_small(T)
-        wide = map(_double, (comp, pmin, pmax, r, x))
-        W = typeof(_double(zero(T)))
-        p = _tilted_value(value, numeric, wide..., method, W)
+# Each quantity and a bound on its relative error, from `f = pdf` and
+# `excess = D / (exp(r w) - 1)`. The log of a tail near one is found from the
+# other tail.
+_from_terms(::typeof(convolved_pdf), comp, q, f, excess, e_f, e) =
+    f, e_f / primal(f)
+_from_terms(::typeof(convolved_logpdf), comp, q, f, excess, e_f, e) =
+    _log_or_zero(f), e_f / primal(f)
+function _from_terms(::typeof(convolved_cdf), comp, q, f, excess, e_f, e)
+    p = cdf_ad_safe(comp, q) + excess
+    return p, e / primal(p)
+end
+function _from_terms(::typeof(convolved_ccdf), comp, q, f, excess, e_f, e)
+    p = ccdf_ad_safe(comp, q) - excess
+    return p, e / primal(p)
+end
+for (logf, f, other) in (
+        (:convolved_logcdf, :convolved_cdf, :convolved_ccdf),
+        (:convolved_logccdf, :convolved_ccdf, :convolved_cdf),
+    )
+    @eval function _from_terms(::typeof($logf), terms...)
+        p, error = _from_terms($f, terms...)
+        primal(p) > _NEAR_ONE || return _log_or_zero(p), error
+        rest, error = _from_terms($other, terms...)
+        return log1p(-rest), error
+    end
+end
+_log_or_zero(p) = p <= 0 ? oftype(p, -Inf) : log(p)
+
+# The closed form where it is accurate, else the numeric route.
+function _tilted_value(generic::F, d, parts, x, method) where {F}
+    T = float(promote_type(safe_partype(d), typeof(x)))
+    if _is_small(T)
+        wide = map(_double, parts)
+        p = generic(Convolved(wide, method), wide, _double(x), method)
         return convert(T, p)
     end
-    w, d = pmax - pmin, x - pmin
+    comp, window = _law_and_tilt(parts)
+    a, b, r = params(window)
+    w, u = b - a, x - a
     v = r * w
-    if closed && abs(primal(v)) >= _SMALL_TILT
-        I, D, e, f = _tilted_terms(comp, r, d - w, d, _max2(v, zero(v)))
+    if abs(primal(v)) >= _SMALL_TILT &&
+            minimum(comp) + a < x < maximum(comp) + b
+        I, D, e, f = _tilted_terms(comp, r, u - w, u, _max2(v, zero(v)))
         # `rel(v)`, over `exp(v)` for a positive tilt.
         rel = _exp_rel_expm1(-abs(v))
-        p, error = value(
-            comp, I / (w * rel), D / (v * rel), e / abs(primal(w * rel)),
-            f / abs(primal(v * rel)), d - w
+        p, error = _from_terms(
+            generic, comp, u - w, I / (w * rel), D / (v * rel),
+            e / abs(primal(w * rel)), f / abs(primal(v * rel))
         )
-        isfinite(primal(p)) && error <= _TILTED_ERROR * primal(p) &&
+        isfinite(primal(p)) && 0 <= error <= _TILTED_ERROR &&
             return convert(T, p)
     end
-    p = numeric(_tilted_sum(comp, pmin, pmax, r, method), x)
-    return convert(T, p)
+    return convert(T, generic(d, parts, x, NumericSolver(method.solver)))
 end
 
-@doc "
-    tilted_window_cdf(component, pmin, pmax, r, x; method = AnalyticalSolver())
-
-CDF at `x` of `component + Z` where `Z` has exponential tilting parameter `r`
-on `[pmin, pmax]` (density proportional to ``\\exp(r (z - p_{\\min}))``).
-
-The window is a component like any other, so any `component` can be used and the
-default route is quadrature.
-`Normal`, `Exponential`, `Uniform`, `Gamma`, `Erlang` and `Chisq` have a closed
-form and `LogNormal` a series, which are faster and are used where they lose no
-digits.
-They are not used for a tilt near zero, where they cancel.
-
-# Arguments
-- `component`: The distribution added to the window.
-- `pmin`, `pmax`: Ends of the tilted window.
-- `r`: Exponential tilting parameter of the window density.
-- `x`: Evaluation point.
-
-# Keyword Arguments
-- `method`: Its `solver` is used for the quadrature, and a
-  [`NumericSolver`](@ref) always uses it (default `AnalyticalSolver()`).
-
-# Examples
-```jldoctest
-using ConvolvedDistributions, Distributions
-
-p = ConvolvedDistributions.tilted_window_cdf(Gamma(2.0, 1.5), 0, 2, 0.2, 4)
-round(p; digits = 6)
-
-# output
-
-0.572158
-```
-"
-function tilted_window_cdf(
-        comp, pmin::Real, pmax::Real, r::Real, x::Real;
-        method::AbstractSolverMethod = AnalyticalSolver()
+# The density of any law beside a `Uniform` is exact already.
+for (f, D) in (
+        (:convolved_cdf, :_TiltedLaw), (:convolved_logcdf, :_TiltedLaw),
+        (:convolved_ccdf, :_TiltedLaw), (:convolved_logccdf, :_TiltedLaw),
+        (:convolved_pdf, :_TiltedNotUniform),
+        (:convolved_logpdf, :_TiltedNotUniform),
     )
-    return _replayed(_tilted_cdf, comp, x, pmin, pmax, r, method)
-end
-function _tilted_cdf(comp, x, pmin, pmax, r, method)
-    T = _tilted_type(comp, pmin, pmax, r, x)
-    isnan(x) && return convert(T, NaN)
-    x <= minimum(comp) + pmin && return zero(T)
-    x >= maximum(comp) + pmax && return one(T)
-    return _tilted_value(
-        (comp, f, excess, e_f, e, q) -> (cdf_ad_safe(comp, q) + excess, e),
-        _numeric_cdf,
-        comp, pmin, pmax, r, x, method, T
-    )
+    @eval $f(
+        d::Convolved, parts::_BesideTilt{<:$D}, x::Real, m::AnalyticalSolver
+    ) = _tilted_value($f, d, parts, x, m)
 end
 
-@doc """
-    tilted_window_logcdf(component, pmin, pmax, r, x; method = AnalyticalSolver())
-
-Log CDF at `x` of `component` convolved with an exponentially tilted window
-on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
-
-# Arguments
-- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
-
-# Keyword Arguments
-- `method`: Its `solver` is used for the quadrature, and a
-  [`NumericSolver`](@ref) always uses it (default `AnalyticalSolver()`).
-
-# Examples
-```jldoctest
-using ConvolvedDistributions, Distributions
-
-p = ConvolvedDistributions.tilted_window_logcdf(Gamma(2.0, 1.5), 0, 2, 0.2, 4)
-round(p; digits = 6)
-
-# output
-
--0.558339
-```
-"""
-function tilted_window_logcdf(
-        comp, pmin::Real, pmax::Real, r::Real, x::Real;
-        method::AbstractSolverMethod = AnalyticalSolver()
-    )
-    return _replayed(_tilted_logcdf, comp, x, pmin, pmax, r, method)
-end
-function _tilted_logcdf(comp, x, pmin, pmax, r, method)
-    c = _tilted_cdf(comp, x, pmin, pmax, r, method)
-    T = typeof(c)
-    isnan(x) && return convert(T, NaN)
-    return c <= 0 ? convert(T, -Inf) : log(c)
-end
-
-@doc "
-    tilted_window_ccdf(component, pmin, pmax, r, x; method = AnalyticalSolver())
-
-Complementary CDF at `x` of `component` convolved with an exponentially tilted
-window on `[pmin, pmax]` with tilt `r`. See [`tilted_window_cdf`](@ref).
-It is found from the survival of `component`, so it keeps its relative accuracy
-in the far upper tail.
-
-# Arguments
-- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
-
-# Keyword Arguments
-- `method`: Its `solver` is used for the quadrature, and a
-  [`NumericSolver`](@ref) always uses it (default `AnalyticalSolver()`).
-
-# Examples
-```jldoctest
-using ConvolvedDistributions, Distributions
-
-p = ConvolvedDistributions.tilted_window_ccdf(Gamma(2.0, 1.5), 0, 2, 0.2, 4)
-round(p; digits = 6)
-
-# output
-
-0.427842
-```
-"
-function tilted_window_ccdf(
-        comp, pmin::Real, pmax::Real, r::Real, x::Real;
-        method::AbstractSolverMethod = AnalyticalSolver()
-    )
-    return _replayed(_tilted_ccdf, comp, x, pmin, pmax, r, method)
-end
-function _tilted_ccdf(comp, x, pmin, pmax, r, method)
-    T = _tilted_type(comp, pmin, pmax, r, x)
-    isnan(x) && return convert(T, NaN)
-    x <= minimum(comp) + pmin && return one(T)
-    x >= maximum(comp) + pmax && return zero(T)
-    return _tilted_value(
-        (comp, f, excess, e_f, e, q) -> (ccdf_ad_safe(comp, q) - excess, e),
-        _route_ccdf,
-        comp, pmin, pmax, r, x, method, T
-    )
-end
-
-@doc "
-    tilted_window_pdf(component, pmin, pmax, r, x; method = AnalyticalSolver())
-
-Probability density at `x` of `component` convolved with an exponentially
-tilted window on `[pmin, pmax]` with tilt `r`:
-``f_{X+Z}(x) =
-    \\frac{r}{e^{r w} - 1} \\int_q^d e^{r (d - u)} f_X(u)\\,\\mathrm{d}u``
-where ``w = p_{\\max} - p_{\\min}``, ``d = x - p_{\\min}``, and
-``q = \\max(d - w, \\min(\\mathrm{component}))``.
-See [`tilted_window_cdf`](@ref) for how it is found.
-
-# Arguments
-- `component`, `pmin`, `pmax`, `r`, `x`: As for [`tilted_window_cdf`](@ref).
-
-# Keyword Arguments
-- `method`: Its `solver` is used for the quadrature, and a
-  [`NumericSolver`](@ref) always uses it (default `AnalyticalSolver()`).
-
-# Examples
-```jldoctest
-using ConvolvedDistributions, Distributions
-
-p = ConvolvedDistributions.tilted_window_pdf(Gamma(2.0, 1.5), 0, 2, 0.2, 4)
-round(p; digits = 6)
-
-# output
-
-0.183954
-```
-"
-function tilted_window_pdf(
-        comp, pmin::Real, pmax::Real, r::Real, x::Real;
-        method::AbstractSolverMethod = AnalyticalSolver()
-    )
-    return _replayed(_tilted_pdf, comp, x, pmin, pmax, r, method)
-end
-function _tilted_pdf(comp, x, pmin, pmax, r, method)
-    T = _tilted_type(comp, pmin, pmax, r, x)
-    isnan(x) && return convert(T, NaN)
-    minimum(comp) + pmin < x < maximum(comp) + pmax || return zero(T)
-    return _tilted_value(
-        (comp, f, excess, e_f, e, q) -> (f, e_f), _numeric_pdf,
-        comp, pmin, pmax, r, x, method, T
-    )
-end
+# The numeric route integrates over the window, which is bounded and smooth.
+_pair(d::Convolved{<:Tuple{ExponentiallyTilted, Any}}) =
+    _Sum(), d.components[1], d.components[2]

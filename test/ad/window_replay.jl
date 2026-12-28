@@ -141,7 +141,7 @@ end
     :ad, :reversediff_compiled,
 ] begin
     using ConvolvedDistributions, Distributions
-    using ConvolvedDistributions: logmass, tilted_window_ccdf
+    using ConvolvedDistributions: logmass
     import ForwardDiff, ReverseDiff
 
     makes = (p -> Gamma(p...), p -> LogNormal(p...), p -> Normal(p...))
@@ -151,7 +151,8 @@ end
         (d, x, w) -> sum(cdf(convolved(d, window(w)), [x, x + w])),
         (d, x, w) -> logmass(convolved(d, window(w)), x, x + w),
         (d, x, w) -> logpdf(convolved(d, window(w)), x),
-        (d, x, w) -> tilted_window_ccdf(d, zero(w), w, w / 2, x),
+        (d, x, w) ->
+        ccdf(convolved(d, ExponentiallyTilted(zero(w), w, w / 2)), x),
     )
     p, q = [2.0, 0.5], [1.5, 0.8]
     for make in makes, f in quantities
