@@ -123,9 +123,9 @@ no such restriction.
 
 Either component may be duck-typed, implementing the Distributions.jl
 univariate interface without subtyping `UnivariateDistribution`. A
-duck-typed count must define `Base.eltype` as an `Integer` type, since
-that is how its support is read (Base's fallback `Any` reads as
-continuous and is rejected); a duck-typed discrete summand needs the
+duck-typed count must define `Base.eltype` as an `Integer` type or a
+method of [`support_kind`](@ref), as it is otherwise taken as continuous
+and rejected; a duck-typed discrete summand needs the
 same to reach the lattice recursion, and a duck-typed continuous
 summand needs a [`convolve_power`](@ref) method.
 
@@ -157,14 +157,14 @@ struct Compound{
         _check_component(summand, "compound")
         _check_count(count)
         _check_summand(summand)
-        S = _component_support(X)
+        S = support_kind(X)
         _check_summand_route(S, summand)
         return new{N, X, typeof(method), S}(count, summand, method)
     end
 end
 
 # Discrete-typed alias: matches only when the summand is an
-# integer-lattice discrete distribution (see `_component_support` in
+# integer-lattice discrete distribution (see `support_kind` in
 # `src/interface.jl`). Used to dispatch to the exact lattice recursion.
 const _DiscreteCompound = Compound{
     <:Any, <:Any, <:AbstractSolverMethod, Discrete,
@@ -182,16 +182,17 @@ const _ContinuousCompound = Compound{
 # meaning as a number of summands. Checked at construction (from the
 # inner constructor, so `Compound(...)` cannot bypass it), matching
 # `Product`'s construction-time rejection of sign-crossing supports. A
-# duck-typed count is read through `Base.eltype`, as every duck-typed
+# duck-typed count is read through `support_kind`, as every duck-typed
 # component is.
 function _check_count(count)
-    ok = _component_support(typeof(count)) === Discrete && minimum(count) >= 0
+    ok = support_kind(typeof(count)) === Discrete && minimum(count) >= 0
     ok || throw(
         ArgumentError(
             "compound takes the count first, a distribution on the " *
                 "non-negative integers such as `Poisson(3.0)`, but " *
                 "$(nameof(typeof(count))) is not one; a count type of your " *
-                "own must define `Base.eltype` as an `Integer` type"
+                "own must define `Base.eltype` as an `Integer` type or " *
+                "a method of `support_kind`"
         )
     )
     return nothing
