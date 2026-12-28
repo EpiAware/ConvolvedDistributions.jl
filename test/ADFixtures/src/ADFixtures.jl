@@ -770,9 +770,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         ),
         [0.1, 0.6, 1.2], mass_obs
     )
-    # A window beside a mixture, and beside a mixture that holds one. The weights
-    # are fitted. The type of the value is not known from that of the mixture, and
-    # Enzyme forward needs it to be.
+    # A window beside a mixture, and beside a mixture that holds one. The
+    # weights are fitted. The type of the value is not known from that of the
+    # mixture, and Enzyme forward needs it to be.
     typed(f) = (θ, xs) -> oftype(sum(θ), f(θ, xs))
     for (name, window) in (
             ("Uniform", θ -> Uniform(0.0, θ[end])),

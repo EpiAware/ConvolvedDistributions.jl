@@ -17,15 +17,16 @@ _mixture(parts::Tuple{_Mixture, Any}) = parts[1]
 _mixture(parts) = parts[2]
 _weighted(d::UnivariateMixture) = zip(probs(d), components(d))
 _weighted(d) = _weighted(d.ρ)
-_with_part(c, parts::Tuple{_Mixture, Any}) = (_in_mixture(parts[1], c), parts[2])
+_with_part(c, parts::Tuple{_Mixture, Any}) =
+    (_in_mixture(parts[1], c), parts[2])
 _with_part(c, parts) = (parts[1], _in_mixture(parts[2], c))
 _in_mixture(::UnivariateMixture, c) = c
 _in_mixture(d, c) = d.μ + d.σ * c
 
 # `f(d, parts, x..., method)`, such as `convolved_cdf`, with the part `c` of the
 # mixture in its place. A function of its own, as the parts can be of any type.
-# A part must not be stored beside its weight: Enzyme then gives a wrong gradient
-# if the part is fixed.
+# A part must not be stored beside its weight: Enzyme then gives a wrong
+# gradient if the part is fixed.
 function _of_part(f::F, c, parts, method, x...) where {F}
     pair = _with_part(c, parts)
     return f(Convolved(pair, method), pair, x..., method)
