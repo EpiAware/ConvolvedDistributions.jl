@@ -70,7 +70,7 @@ import Distributions: mgf
 using PrecompileTools: PrecompileTools
 using ForwardDiff: ForwardDiff, Dual, Partials, partials
 using IrrationalConstants: invsqrt2, invsqrt2π, logtwo
-using LogExpFunctions: log1mexp, log1pexp, logistic
+using LogExpFunctions: log1mexp, log1pexp, logaddexp, logistic
 using SpecialFunctions: erfcx, gamma, gamma_inc, logbeta, logerfc, loggamma
 
 # The shared EpiAware AD-safety layer: the tape-strip pair keeps quadrature
@@ -167,6 +167,7 @@ include("forward_rule.jl")
 include("window_tails.jl")
 include("window_helpers.jl")
 include("uniform_window.jl")
+include("mixture_window.jl")
 include("windowed_sum.jl")
 include("point_masses.jl")
 # Exact closed forms for finite-support discrete components

@@ -4,7 +4,7 @@
 # A tape keeps the choices made when it was recorded, such as which counts a sum
 # runs over. As one node, the call makes them again on every replay, with the
 # law rebuilt by `map_params`.
-function _replayed(f::F, d, x, rest...) where {F}
+@inline function _replayed(f::F, d, x, rest...) where {F}
     _in_numbers(typeof((d, rest...)), typeof(x)) &&
         return _on_numbers(f, (d, rest...), x)
     # A number on a tape is not held in plain bits.
