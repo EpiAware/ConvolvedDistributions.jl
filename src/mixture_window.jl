@@ -139,7 +139,7 @@ function _resolve_closed_form(
     )
     mix, window = _mixture(parts)
     return mapreduce((a, b) -> map(&, a, b), _laws(mix)) do c
-        d = _of_part(c, _move(mix), window, m)
+        d = _computed(_of_part(c, _move(mix), window, m))
         _resolve_closed_form(d.components, m)
     end
 end

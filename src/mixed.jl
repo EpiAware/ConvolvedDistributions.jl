@@ -322,9 +322,10 @@ function _count_law(d::_GammaPoisson)
 end
 convolve_power(d::_GammaPoisson, k::Integer) =
     convolve_power(_count_law(d), k)
-Distributions.pdf(d::_GammaPoisson, x::Real) = exp(logpdf(d, x))
-Distributions.logpdf(d::_GammaPoisson, x::Real) =
-    logpdf_ad_safe(_count_law(d), x)
+Distributions.pdf(d::_GammaPoisson, x::Real) = _mix_pdf(d, x)
+Distributions.logpdf(d::_GammaPoisson, x::Real) = _mix_logpdf(d, x)
+_mix_pdf(d::_GammaPoisson, x) = exp(_mix_logpdf(d, x))
+_mix_logpdf(d::_GammaPoisson, x) = logpdf_ad_safe(_count_law(d), x)
 Distributions.cdf(d::Mixed, x::Real) = _replayed(_mix_cdf, d, x)
 function _mix_cdf(d, x)
     one_ = one(float(safe_partype(d)))

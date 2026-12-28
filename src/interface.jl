@@ -309,7 +309,8 @@ function evaluation_path(
         quantities = (pdf, cdf)
     )
     qs = quantities isa Tuple ? quantities : (quantities,)
-    return all(f -> _is_analytic(d, f), qs) ? :analytic : :numeric
+    law = _computed(d)
+    return all(f -> _is_analytic(law, f), qs) ? :analytic : :numeric
 end
 
 @doc "
