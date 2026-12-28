@@ -234,8 +234,8 @@ end
 # The numeric quantile of a law
 # ---------------------------------------------------------------------------
 
-function _validate_quantile_p(p::Real; check_nan::Bool = true)
-    0 <= p <= 1 || !check_nan && isnan(p) ||
+function _validate_quantile_p(p::Real)
+    0 <= p <= 1 ||
         throw(ArgumentError("p must be in [0, 1], got $p"))
     return nothing
 end
@@ -372,118 +372,4 @@ end
 _quantile_start(d::Mixed, p) = _window_quantile(_representative(d), p)
 function _quantile_start(d::Compound, p)
     return _window_quantile(d.count, p) * _window_quantile(d.summand, 0.5)
-end
-
-# ---------------------------------------------------------------------------
-# The Nelder-Mead inversion, whose method is in the Optimization extension
-# ---------------------------------------------------------------------------
-
-@doc "
-
-Numerically invert `cdf(d, ·) = p` for the quantile of `d` at `p`.
-
-No closed form is assumed for `d`: the quantile is found by minimising a
-clamped-logit-transformed residual between `cdf(d, q)` and `p` with a
-Nelder-Mead solve, started from the caller-supplied `initial_guess`. The
-logit transform keeps the objective steep in the far tails, where a
-plain squared residual on `cdf` is nearly flat in `q` and lets the
-solve stop early.
-
-# Arguments
-- `d`: The distribution to invert.
-- `p`: The target probability; must lie in `[0, 1]`.
-- `initial_guess`: A length-1 vector giving the Nelder-Mead starting
-  point.
-
-# Keyword Arguments
-- `postprocess`: Applied to the solved quantile before it is returned
-  (e.g. to snap it onto a discrete grid). Defaults to `identity`.
-- `check_nan`: Reject a `NaN` `p` with an `ArgumentError` when `true`
-  (the default). With `check_nan = false` a `NaN` `p` skips validation
-  and the solve errors at the convergence check instead; it never
-  returns a value for a `NaN` target.
-- `solver`: The Optim.jl solver passed to `solve`. Defaults to
-  `NelderMead()`.
-- `atol`, `rtol`: The absolute and relative tolerances of the solve, both
-  `1e-8` by default; Optimization.jl's `abstol` and `reltol`.
-- `maxiters`: The iteration limit of the solve, `10000` by default.
-- `solve_kwargs...`: Any further keywords, passed through to `solve`.
-
-# Returns
-- The quantile `q` such that `cdf(d, q) ≈ p`, after `postprocess`.
-
-Requires Optimization.jl and OptimizationOptimJL.jl to be loaded (this
-method lives in the `ConvolvedDistributionsOptimizationExt` extension).
-
-# Examples
-```jldoctest
-using ConvolvedDistributions, Distributions
-using Optimization, OptimizationOptimJL
-
-d = Normal(0.0, 1.0)
-ConvolvedDistributions.quantile_by_optimisation(d, 0.5, [0.0])
-
-# output
-
-0.0
-```
-
-See also: [`cdf`](@ref)
-"
-function quantile_by_optimisation end
-
-# Declared here so the name is public and documented from the core
-# package; default methods for Convolved/Difference/Product/Ratio sit
-# with each type, since none needs the solver dependency.
-
-@doc "
-
-Called as `quantile_initial_guess(d, p)`, gives an `initial_guess` for
-[`quantile_by_optimisation`](@ref), as a length-1 vector.
-It serves only that function: a method for your own law does not change where
-`quantile` searches.
-
-It has a method for each law of the package, and throws an `ArgumentError` for a
-`p` outside `[0, 1]`.
-
-See also: [`quantile_by_optimisation`](@ref)
-"
-function quantile_initial_guess end
-
-# On the integer lattice a guess between two integers is outside the support.
-_discrete_guess(::Distributions.DiscreteUnivariateDistribution, guess::Real) =
-    round(guess)
-_discrete_guess(::UnivariateDistribution, guess::Real) = guess
-
-function quantile_initial_guess(d::Convolved, p::Real)
-    _validate_quantile_p(p)
-    return [_over_parts(+, c -> float(quantile(c, p)), d.components)]
-end
-
-function quantile_initial_guess(d::Difference, p::Real)
-    _validate_quantile_p(p)
-    return [_discrete_guess(d, mean(d) + std(d) * quantile(Normal(), p))]
-end
-
-function quantile_initial_guess(d::Product, p::Real)
-    _validate_quantile_p(p)
-    guess = mean(d) + std(d) * quantile(Normal(), p)
-    dmin = minimum(d)
-    clamped = isfinite(dmin) ? max(guess, nextfloat(float(dmin))) : guess
-    return [_discrete_guess(d, clamped)]
-end
-
-function quantile_initial_guess(d::Ratio, p::Real)
-    _validate_quantile_p(p)
-    g = float(quantile(d.x, p)) / float(quantile(d.y, 1 - p))
-    isfinite(g) && return [g]
-    m = float(quantile(d.x, 0.5)) / float(quantile(d.y, 0.5))
-    return [isfinite(m) ? m : zero(m)]
-end
-
-function quantile_initial_guess(d::Compound, p::Real)
-    _validate_quantile_p(p)
-    guess = mean(d) + std(d) * quantile(Normal(), p)
-    clamped = max(guess, float(minimum(d)))
-    return [_discrete_guess(d, clamped)]
 end
