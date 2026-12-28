@@ -1065,6 +1065,43 @@ end
     end
 end
 
+@testitem "a delay that is not a Distribution takes a window" begin
+    using ConvolvedDistributions: AnalyticalSolver, Convolved,
+        ConvolvedDistributions, uniform_window_ccdf, uniform_window_cdf
+    using Distributions
+
+    # It has no density, and no method that says what numbers it holds.
+    struct PlainWaiting{T <: Real}
+        scale::T
+    end
+    Base.minimum(::PlainWaiting) = 0.0
+    Base.maximum(::PlainWaiting) = Inf
+    Distributions.cdf(d::PlainWaiting, t::Real) = -expm1(-t / d.scale)
+    Distributions.ccdf(d::PlainWaiting, t::Real) = exp(-t / d.scale)
+    ConvolvedDistributions.partial_expectation(d::PlainWaiting) =
+        t -> d.scale - (t + d.scale) * exp(-t / d.scale)
+    ConvolvedDistributions.upper_partial_expectation(d::PlainWaiting) =
+        t -> (t + d.scale) * exp(-t / d.scale)
+
+    own, window = PlainWaiting(2.0), Uniform(0.0, 1.0)
+    law = convolved(Exponential(2.0), window)
+    points = [-1.0, 0.5, 1.5, 3.0, 40.0]
+    @test uniform_window_cdf(own, window, points) ≈ cdf(law, points)
+    @test uniform_window_ccdf(own, window, points) ≈ ccdf.(law, points)
+    @test uniform_window_cdf(own, window, 3.0) ≈ cdf(law, 3.0)
+    @inferred uniform_window_cdf(own, window, points)
+    @test_throws "`partial_expectation` has no method for a `String`" (
+        uniform_window_cdf("delay", window, 3.0)
+    )
+
+    # A sum takes it too, for a method of the user's own.
+    ConvolvedDistributions.convolved_cdf(
+        ::Convolved, (window, delay)::Tuple{Uniform, PlainWaiting}, x::Real,
+        ::AnalyticalSolver
+    ) = uniform_window_cdf(delay, window, x)
+    @test cdf(convolved(window, own), 3.0) ≈ cdf(law, 3.0)
+end
+
 @testitem "a delay of one's own is answered by its partial means" begin
     using Distributions, ForwardDiff
     using ConvolvedDistributions: ConvolvedDistributions, partial_expectation,

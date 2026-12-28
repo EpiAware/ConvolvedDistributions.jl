@@ -463,7 +463,7 @@ end
 # `UnivariateDistribution` never see a `Number`.
 function _check_component(c, who)
     c isa Number && throw(ArgumentError(_number_advice(c, who)))
-    c isa UnivariateDistribution || _check_density_method(c, who)
+    c isa UnivariateDistribution || _check_is_law(c, who)
     _check_reversed(c, who)
     has_weight(c) && throw(
         ArgumentError(
@@ -499,17 +499,17 @@ function _check_reversed(c::Distributions.AffineDistribution, who)
 end
 
 # Construction checks no full method list for a duck-typed component (see the
-# developer docs), but a value with no density at all is not a law: a `String`,
-# a `Tuple` or a bare struct would fold silently and fail later with an
-# unrelated error. It is refused here, naming the missing method.
-function _check_density_method(c, who)
-    applicable(pdf, c, 0.5) || applicable(logpdf, c, 0.5) ||
+# developer docs), but a value with neither a density nor a CDF is not a law: a
+# `String`, a `Tuple` or a bare struct would fold silently and fail later with
+# an unrelated error. It is refused here, naming the missing methods.
+function _check_is_law(c, who)
+    any(f -> applicable(f, c, 0.5), (pdf, logpdf, cdf)) ||
         throw(ArgumentError("$who takes distributions, but " * _not_a_law(c)))
     return nothing
 end
 
 _not_a_law(c) = "a value of type $(typeof(c)) is not one: it has no " *
-    "`pdf` or `logpdf` method"
+    "`pdf`, `logpdf` or `cdf` method"
 _not_a_law(c::Type{<:Distribution}) = "`$(nameof(c))` is a type; give it " *
     "parameters, as in `Gamma(2.0, 1.0)`"
 _not_a_law(c::AbstractArray{<:Real}) = "got an array of numbers; if they " *

@@ -11,8 +11,9 @@ const _KnownWindowLaw = Union{_WindowedLaw, _MeanTailLaw}
 The CDF of `component + window` at `x`, a point or a vector of points, for a
 `Uniform` `window`.
 
-A delay of your own needs only its `cdf`, `minimum` and partial expectation:
-with ``H(t) = t F(t) - \int_{-\infty}^t u f(u) \, \mathrm{d}u``, the CDF over a
+A delay of your own, which need not be a `Distribution`, needs only its `cdf`,
+`minimum`, `maximum` and partial expectation.
+With ``H(t) = t F(t) - \int_{-\infty}^t u f(u) \, \mathrm{d}u``, the CDF over a
 window ``[a, b]`` is ``(H(x - a) - H(x - b)) / (b - a)``.
 
 # Arguments
@@ -41,7 +42,7 @@ uniform_window_cdf(
 ) where {F} =
     _answer(convolved_cdf, convolved(component, window), x)
 uniform_window_cdf(
-    component::UnivariateDistribution, window::Uniform, x,
+    component, window::Uniform, x,
     below::F = partial_expectation(component)
 ) where {F} = _by_parts(component, window, x, below, nothing)
 
@@ -54,8 +55,9 @@ uniform_window_cdf(
 The survival of `component + window` at `x`, a point or a vector of points, for
 a `Uniform` `window`.
 
-A delay of your own needs its `cdf`, `ccdf`, `minimum` and both partial
-expectations, which keep the digits of a small survival.
+A delay of your own, which need not be a `Distribution`, needs its `cdf`,
+`ccdf`, `minimum`, `maximum` and both partial expectations, which keep the
+digits of a small survival.
 
 # Arguments
 - `component`: The distribution beside the window.
@@ -83,7 +85,7 @@ uniform_window_ccdf(
 ) where {F, G} =
     _answer(convolved_ccdf, convolved(component, window), x)
 uniform_window_ccdf(
-    component::UnivariateDistribution, window::Uniform, x,
+    component, window::Uniform, x,
     below::F = partial_expectation(component),
     above::G = upper_partial_expectation(component)
 ) where {F, G} = _by_parts(component, window, x, below, above)
