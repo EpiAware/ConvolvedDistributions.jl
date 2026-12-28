@@ -680,6 +680,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             θ₀, cdf_obs
         )
     end
+    _push!(
+        "Tilted window batch of Gamma scores",
+        batched(
+            logpdf, θ -> convolved(
+                ExponentiallyTilted(0.0, 1.0, θ[3]), Gamma(θ[1], θ[2])
+            )
+        ),
+        [2.1, 1.6, 0.1], [1.0, 4.0, 12.0]
+    )
     # The ends of the window are fitted too, beside a law of the user's own.
     _push!(
         "Tilted window beside a delay of another type",
