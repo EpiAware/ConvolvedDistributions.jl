@@ -95,8 +95,9 @@ public pgf
 # shared out.
 public extinction_probability, chain_size, ChainSize, top_share, top_fraction
 
-# Quantile of any law with a `cdf`, by bracketing and bisecting it.
-public cdf_bracket_quantile
+# Quantile of any law with a `cdf`, by bracketing and bisecting it, and the
+# derivatives of a root found by such a search.
+public cdf_bracket_quantile, root_with_derivatives
 
 # Shared vocabulary: unwrap a wrapper distribution (`get_dist`,
 # `get_dist_recursive`), the quantity observed of it (`observed_distribution`),
