@@ -1,18 +1,23 @@
 # A mixture beside a window is the mixture of its parts beside the window. One
 # at a time the parts keep their closed forms.
 
-const _MixtureBeside{W} = Union{
-    Tuple{UnivariateMixture{Continuous}, W},
-    Tuple{W, UnivariateMixture{Continuous}},
+const _Mixture = Union{
+    UnivariateMixture{Continuous},
+    Distributions.AffineDistribution{
+        <:Real, Continuous, <:UnivariateMixture{Continuous},
+    },
 }
+const _MixtureBeside{W} = Union{Tuple{_Mixture, W}, Tuple{W, _Mixture}}
 const _WindowedMixture = Convolved{
     <:Union{_MixtureBeside{Uniform}, _MixtureBeside{ExponentiallyTilted}},
     <:AnalyticalSolver,
 }
 
-_mixture(parts::Tuple{UnivariateMixture, Any}) = parts[1]
+_mixture(parts::Tuple{_Mixture, Any}) = parts[1]
 _mixture(parts) = parts[2]
-_with_part(c, parts::Tuple{UnivariateMixture, Any}) = (c, parts[2])
+_weighted(d::UnivariateMixture) = zip(probs(d), components(d))
+_weighted(d) = mixture_parts(d)
+_with_part(c, parts::Tuple{_Mixture, Any}) = (c, parts[2])
 _with_part(c, parts) = (parts[1], c)
 
 # `f(d, parts, x..., method)`, such as `convolved_cdf`, with the part `c` of the
@@ -24,18 +29,16 @@ end
 
 function _sum_parts(f::F, d, parts, x::Real...) where {F}
     T = _quad_eltype(d, first(promote(x...)))
-    mix = _mixture(parts)
     total = zero(T)
-    for (p, c) in zip(probs(mix), components(mix))
+    for (p, c) in _weighted(_mixture(parts))
         total += convert(T, p * _of_part(f, c, parts, d.method, x...))::T
     end
     return total
 end
 function _sum_parts(f::F, d, parts, xs::AbstractVector) where {F}
     T = _quad_eltype(d, zero(eltype(xs)))
-    mix = _mixture(parts)
     totals = zeros(T, length(xs))
-    for (p, c) in zip(probs(mix), components(mix))
+    for (p, c) in _weighted(_mixture(parts))
         _add!(totals, p, _of_part(f, c, parts, d.method, xs))
     end
     return totals
@@ -49,9 +52,8 @@ end
 # The same sum on the log scale, for one too small to add up.
 function _log_sum_parts(f::F, d, parts, x::Real...) where {F}
     T = _quad_eltype(d, first(promote(x...)))
-    mix = _mixture(parts)
     total = T(-Inf)
-    for (p, c) in zip(probs(mix), components(mix))
+    for (p, c) in _weighted(_mixture(parts))
         value = _of_part(_log_of, c, parts, d.method, f, x...)
         term = convert(T, log(p) + value)::T
         primal(term) == -Inf && continue
@@ -76,12 +78,6 @@ for W in (:Uniform, :ExponentiallyTilted)
             ::AnalyticalSolver
         ) = _sum_parts($f, d, parts, x)
     end
-    for f in (:convolved_cdf, :convolved_pdf)
-        @eval $f(
-            d::Convolved, parts::_MixtureBeside{$W}, xs::AbstractVector{<:Real},
-            ::AnalyticalSolver
-        ) = _sum_parts($f, d, parts, xs)
-    end
     for (logf, f, other) in (
             (:convolved_logcdf, :convolved_cdf, :convolved_ccdf),
             (:convolved_logccdf, :convolved_ccdf, :convolved_cdf),
@@ -100,17 +96,32 @@ for W in (:Uniform, :ExponentiallyTilted)
     ) = _log_mixture(
         convolved_logpdf, d, parts, x, convolved_pdf(d, parts, x, m)
     )
-    @eval function convolved_logpdf(
-            d::Convolved, parts::_MixtureBeside{$W},
-            xs::AbstractVector{<:Real}, m::AnalyticalSolver
-        )
-        ps = convolved_pdf(d, parts, xs, m)
-        for i in eachindex(ps, xs)
-            ps[i] = _log_mixture(convolved_logpdf, d, parts, xs[i], ps[i])
-        end
-        return ps
-    end
 end
+
+# A batch shares its work beside a uniform window, and gains nothing from it
+# beside a tilted one.
+for f in (:convolved_cdf, :convolved_pdf)
+    @eval $f(
+        d::Convolved, parts::_MixtureBeside{Uniform},
+        xs::AbstractVector{<:Real}, ::AnalyticalSolver
+    ) = _sum_parts($f, d, parts, xs)
+end
+convolved_logpdf(
+    d::Convolved, parts::_MixtureBeside{Uniform}, xs::AbstractVector{<:Real},
+    m::AnalyticalSolver
+) = _logs!(convolved_pdf(d, parts, xs, m), d, parts, xs)
+function _logs!(ps, d, parts, xs)
+    for i in eachindex(ps, xs)
+        ps[i] = _log_mixture(convolved_logpdf, d, parts, xs[i], ps[i])
+    end
+    return ps
+end
+has_point_method(
+    ::Union{
+        typeof(convolved_cdf), typeof(convolved_pdf), typeof(convolved_logpdf),
+    },
+    ::_MixtureBeside{ExponentiallyTilted}
+) = true
 
 mass(d::_WindowedMixture, from::Real, to::Real) =
     _replayed(_mixture_mass, d, from, to)
@@ -130,6 +141,6 @@ _logmass_of(d, parts, from, to, method) = logmass(d, from, to)
 _resolve_closed_form(
     parts::Union{_MixtureBeside{Uniform}, _MixtureBeside{ExponentiallyTilted}},
     m::AnalyticalSolver
-) = mapreduce((a, b) -> map(&, a, b), components(_mixture(parts))) do c
+) = mapreduce((a, b) -> map(&, a, b), _weighted(_mixture(parts))) do (_, c)
     _resolve_closed_form(_with_part(c, parts), m)
 end

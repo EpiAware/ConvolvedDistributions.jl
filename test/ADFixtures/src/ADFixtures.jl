@@ -782,7 +782,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         nested = θ -> MixtureModel(
             [two(θ), Gamma(9.0, 0.5)], [θ[5], 1 - θ[5]]
         )
-        start = [2.1, 1.6, 1.1, 0.3, 0.6, 1.0]
+        start = [2.1, 1.6, 1.1, 0.3, 0.5, 1.0]
         points = [0.4, 4.0, 12.0]
         _push!(
             "Convolved mixture+$name cdf and logccdf",
@@ -801,6 +801,21 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             "Convolved mixture+$name logmass",
             (θ, xs) -> logmass(convolved(nested(θ), window(θ)), xs[1], xs[2]),
             start, points
+        )
+        # One part is fixed whole, first or last.
+        _push!(
+            "Convolved mixture+$name with a fixed part",
+            (θ, xs) -> begin
+                fitted, fixed = Gamma(θ[1], 1.3), LogNormal(1.0, 0.5)
+                first_fixed = MixtureModel([fixed, fitted], [1 - θ[2], θ[2]])
+                last_fixed = MixtureModel([fitted, fixed], [θ[2], 1 - θ[2]])
+                rest = window([1.0])
+                sum(logpdf(convolved(first_fixed, rest), xs)) +
+                    sum(cdf(convolved(last_fixed, rest), xs)) +
+                    logccdf(convolved(last_fixed, rest), xs[1]) +
+                    logpdf(convolved(0.5 + 1.5 * last_fixed, rest), xs[2])
+            end,
+            [2.1, 0.3], points
         )
     end
     # The first two points are inside the first window.
