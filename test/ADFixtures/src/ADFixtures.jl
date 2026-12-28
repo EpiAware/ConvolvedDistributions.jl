@@ -17,7 +17,7 @@ using ConvolvedDistributions
 using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
-    mass, logmass,
+    mass, logmass, root_with_derivatives,
     partial_expectation, upper_partial_expectation, uniform_window_cdf,
     uniform_window_ccdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
@@ -32,7 +32,7 @@ using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
 using Integrals: QuadGKJL
-using EpiAwareADTools: EpiAwareADTools, truncated_ad_safe
+using EpiAwareADTools: EpiAwareADTools, nondifferentiable, truncated_ad_safe
 
 export scenarios, backends, broken_scenario_names,
     backend_broken_scenarios, backend_skip_scenarios
@@ -1406,6 +1406,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             )
         ),
         [1.5, 1.0, 2.5], cdf_obs
+    )
+
+    # A quantile found by another package, which asks only for the derivatives.
+    _push!(
+        "Derivatives of a root found elsewhere",
+        (θ, ps) -> sum(ps) do p
+            search(scale, level) =
+                (-scale * log1p(-level), (1 - level) / scale)
+            q, density = nondifferentiable(search)(θ[1], p * θ[2])
+            miss(q, scale, level) = level + expm1(-q / scale)
+            return root_with_derivatives(miss, q, density, θ[1], p * θ[2])
+        end,
+        [1.6, 0.8], [0.2, 0.9]
     )
 
     # In log mean and log dispersion of the law of offspring.
