@@ -2,18 +2,19 @@
 #
 # The infinite end of a law scaled by `σ` is `σ * Inf`, whose slope in `σ` is
 # infinite. A reverse pass multiplies it by zero, which gives `NaN`. An infinite
-# end does not move, so it is given with no derivative.
+# end does not move, so it is found from plain numbers and has no derivative.
 
 _lower(d) = minimum(d)
 _upper(d) = maximum(d)
-_lower(d::Distributions.AffineDistribution) = _live_if_finite(minimum, d)
-_upper(d::Distributions.AffineDistribution) = _live_if_finite(maximum, d)
-function _live_if_finite(side::F, d) where {F}
-    fixed = _fixed_end(side, d)
-    return isinf(fixed) ? fixed : side(d)
+_lower(d::Distributions.AffineDistribution) =
+    _moved_end(d, primal(d.σ) > 0 ? _lower(d.ρ) : _upper(d.ρ))
+_upper(d::Distributions.AffineDistribution) =
+    _moved_end(d, primal(d.σ) > 0 ? _upper(d.ρ) : _lower(d.ρ))
+function _moved_end(d, x)
+    isinf(primal(x)) || return d.μ + d.σ * x
+    T = float(promote_type(typeof(d.μ), typeof(d.σ), typeof(x)))
+    return convert(T, primal(d.σ) * primal(x))
 end
-# Marked as having no derivative.
-@noinline _fixed_end(side::F, d) where {F} = side(d)
 
 _lower(d::UnivariateMixture) = mapreduce(_lower, _min2, components(d))
 _upper(d::UnivariateMixture) = mapreduce(_upper, _max2, components(d))

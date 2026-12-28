@@ -122,7 +122,7 @@ end
 # construction-time rejection of sign-crossing supports.
 function _check_denominator(y)
     atom = _has_atom_at_zero(y)
-    degenerate = iszero(minimum(y)) && iszero(maximum(y))
+    degenerate = iszero(_lower(y)) && iszero(_upper(y))
     (atom || degenerate) && throw(
         ArgumentError(
             "ratio requires a denominator with no probability mass at " *
@@ -407,7 +407,7 @@ _cdf_route(d::Ratio, z::Real) = _numeric_cdf(d, z)
 # combination's numeric quadrature; used as the outermost distribution
 # it is unaffected).
 @noinline function _window_quantile(d::Ratio, p::Real)
-    (minimum(d.x) >= 0 && minimum(d.y) >= 0) || _throw_ratio_window(d)
+    (_lower(d.x) >= 0 && _lower(d.y) >= 0) || _throw_ratio_window(d)
     return _window_quantile(d.x, p) / _window_quantile(d.y, 1 - p)
 end
 

@@ -118,7 +118,7 @@ struct Product{
         ) where {X, Y}
         _check_component(x, "product")
         _check_component(y, "product")
-        (minimum(x) >= 0 && minimum(y) >= 0) ||
+        (_lower(x) >= 0 && _lower(y) >= 0) ||
             throw(
             ArgumentError(
                 "product requires components with non-negative support " *

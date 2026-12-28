@@ -3,7 +3,7 @@ module ConvolvedDistributionsEnzymeExt
 using ConvolvedDistributions: ConvolvedDistributions, _window_quantile,
     _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
-    _size_of_top, _size_of_share, _is_lost, _fixed_end,
+    _size_of_top, _size_of_share, _is_lost,
     _settled_range, _is_rest_done, _has_masses, _hides_masses, _holds_plain,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
@@ -45,9 +45,6 @@ EnzymeRules.inactive(::typeof(_is_tail_done), args...) = nothing
 EnzymeRules.inactive(::typeof(_size_of_top), args...) = nothing
 EnzymeRules.inactive(::typeof(_is_lost), args...) = nothing
 EnzymeRules.inactive(::typeof(_size_of_share), args...) = nothing
-
-# An end of a support, asked for only where it is infinite.
-EnzymeRules.inactive(::typeof(_fixed_end), args...) = nothing
 
 # The range of a mixed fold is a pair of `Int`s, found the same way.
 EnzymeRules.inactive(::typeof(_search_range), args...) = nothing

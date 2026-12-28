@@ -2,7 +2,7 @@ module ConvolvedDistributionsMooncakeExt
 
 using ConvolvedDistributions: _window_quantile, _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
-    _size_of_top, _size_of_share, _is_lost, _fixed_end,
+    _size_of_top, _size_of_share, _is_lost,
     _settled_range, _is_rest_done, _holds_plain,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
@@ -55,11 +55,6 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
     typeof(_size_of_share), Any, Any,
-}
-
-# An end of a support, asked for only where it is infinite.
-Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
-    typeof(_fixed_end), Any, Any,
 }
 
 # The range of a mixed fold is a pair of `Int`s, found the same way.
