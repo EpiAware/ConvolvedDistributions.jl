@@ -3,7 +3,7 @@ module ConvolvedDistributionsEnzymeExt
 using ConvolvedDistributions: ConvolvedDistributions, _NO_DERIVATIVE,
     _PairPoints, _SplitPoints, _check_components, _check_route, _check_strict,
     _components_support, _first_gradient, _has_masses, _hides_masses,
-    _panel_breaks, PrecompileTools
+    PrecompileTools
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
 using ForwardDiff: Dual
@@ -16,11 +16,10 @@ for f in _NO_DERIVATIVE
     @eval EnzymeRules.inactive(::typeof($f), args...) = nothing
 end
 # Enzyme alone needs these as well: more checks and questions about the types of
-# the laws, which it would compile on every call that builds one, and the panel
-# breaks of a Fourier sum.
+# the laws, which it would compile on every call that builds one.
 for f in (
         _check_components, _check_route, _check_strict, _components_support,
-        _has_masses, _hides_masses, _panel_breaks,
+        _has_masses, _hides_masses,
     )
     @eval EnzymeRules.inactive(::typeof($f), args...) = nothing
 end
