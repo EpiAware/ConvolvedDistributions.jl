@@ -57,6 +57,13 @@ end
         @test kurtosis(d) ≈ fourth / v^2 atol = 1.0e-12
     end
 
+    # Worked out from the raw moments in 256-bit arithmetic.
+    d = convolved(LogNormal(log(5.0), 0.5), Gamma(2.0, 1.0))
+    @test mean(d) ≈ 7.665742265334131 rtol = 1.0e-14
+    @test var(d) ≈ 11.117396350309667 rtol = 1.0e-14
+    @test skewness(d) ≈ 1.4077389491022398 rtol = 1.0e-14
+    @test kurtosis(d) ≈ 4.064189461215087 rtol = 1.0e-13
+
     # A geometric number of `Exponential` values is one, or nothing.
     m1, m2, m3, m4 = (0.7 * factorial(k) * (2.0 / 0.3)^k for k in 1:4)
     v = m2 - m1^2

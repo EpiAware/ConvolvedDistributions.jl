@@ -5,7 +5,8 @@ If your question is not answered here, ask on the [Julia Discourse](https://disc
 
 ## How do I build a convolved, difference, product, ratio, or compound distribution?
 
-Each constructor takes distributions and returns a distribution:
+Each constructor takes distributions and returns a distribution.
+The examples below also use Distributions.
 
 ```@example faq
 using ConvolvedDistributions, Distributions

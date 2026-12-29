@@ -7,6 +7,7 @@ The result can be truncated, scored and differentiated, so it can be used in a m
 This page walks through the main entry points; the [Public API](@ref public-api) has the full interface.
 
 See [Installation](@ref installation) for how to install the package.
+The examples below also use Distributions.
 
 ## Convolving distributions
 
