@@ -119,9 +119,23 @@ _auto_fourier_solver(d) = FourierSolver(
     _all_analytic_cf(d) ? _AUTO_FOURIER_MAX_TERMS :
         max(512, _auto_fourier_terms(d))
 )
-_all_analytic_cf(d::Convolved) = all(_all_analytic_cf, d.components)
-_all_analytic_cf(d::Difference) = _all_analytic_cf(d.x) && _all_analytic_cf(d.y)
-_all_analytic_cf(d) = _has_analytic_cf(d)
+_all_analytic_cf(d) = iszero(_tabulated_leaf_count(d))
+_tabulated_leaf_count(d::Convolved) =
+    _over_parts(+, _tabulated_leaf_count, d.components)
+_tabulated_leaf_count(d::Difference) =
+    _tabulated_leaf_count(d.x) + _tabulated_leaf_count(d.y)
+_tabulated_leaf_count(d) = _has_analytic_cf(d) ? 0 : 1
+
+# Whether Fourier inversion takes less time than quadrature at the points `x`,
+# from timings of values and gradients. A batch shares one table for each leaf
+# that needs one, which costs about as much as quadrature at two points.
+# Quadrature takes longer for four leaves than for three, by about a point, and
+# far longer from five, where a half of the sum is itself three leaves.
+_is_fourier_faster(d, x) = _larger_half(d) >= 3 ||
+    length(x) + _additive_leaf_count(d) - 3 >= 2 * _tabulated_leaf_count(d)
+_larger_half(d::Convolved) = cld(_additive_leaf_count(d), 2)
+_larger_half(d::Difference) =
+    max(_additive_leaf_count(d.x), _additive_leaf_count(d.y))
 
 # Near its lower end a sum has mass `u^k` within `u`, with `k` the total of the
 # powers of its leaves. The error of a fixed number of terms falls as the terms

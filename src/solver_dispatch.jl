@@ -504,7 +504,8 @@ function _no_closed_form(generic::F, d, parts, x, method) where {F}
     windowed = _windowed_sum(d, parts, method)
     windowed === nothing ||
         return generic(windowed, windowed.components, x, windowed.method)
-    _should_auto_fourier(d, method, first(_quantity(generic))) &&
+    _is_fourier_faster(d, x) &&
+        _should_auto_fourier(d, method, first(_quantity(generic))) &&
         return _auto_fourier(generic, d, parts, x, method)
     return generic(d, parts, x, NumericSolver(method.solver))
 end
