@@ -1,24 +1,16 @@
-# Solver-method dispatch for `Convolved`, generalised to any number
-# of components: the components travel together as a
-# TUPLE, e.g. `convolved_cdf(d, components, x, method)`, so a pair
-# closed form is just a method on a two-element tuple TYPE
-# (`Tuple{Gamma, Uniform}`, plus its mirrored order) and nothing in the
-# public surface is restricted to exactly two components. The
-# `AnalyticalSolver` generic itself implements pairwise analytic
-# collapse for any `n`: it looks for one component pair `convolve_pair`
-# resolves analytically, collapses it into a reduced `Convolved`, and
-# recurses (`_collapse_analytic_pair`/`_analytic` below);
-# when no pair collapses, it falls through to the `NumericSolver` arm,
-# which routes to the exact discrete lattice fold or Gauss-Legendre
-# quadrature via `_cdf_route`/`_pdf_route`. A registered pair-specific
-# closed form (e.g. the Gamma+Uniform uniform-window forms in
-# `src/uniform_window.jl`) is simply a more specific method on that pair's
-# tuple type, so ordinary multiple dispatch prefers it over the generic
-# `Tuple` fallback -- no route lookup needed for evaluation itself.
+# The solver functions, one for each quantity, which serve all five laws. Each
+# takes the law, a tuple of the laws it combines, the point and the solver, as
+# in `convolved_cdf(d, parts, x, method)`. A closed form is a method for a more
+# specific type of law and tuple, such as `Convolved` and
+# `Tuple{Gamma, Uniform}`, so multiple dispatch prefers it.
 #
-# `cdf`/`pdf`/`logpdf` repeat the skeleton for `x::AbstractVector{<:Real}`,
-# so a batched call also collapses/dispatches per component
-# tuple rather than falling back to per-point scalar solves.
+# The `AnalyticalSolver` method of a sum takes any number of parts: it looks for
+# a pair that `convolve_pair` adds up, replaces the pair by its sum, and starts
+# again. The other laws have two parts and ask their own `*_pair` function. With
+# no closed form, the numeric route is an exact sum over counts or quadrature.
+#
+# A vector of points goes the same way for the laws that share work between
+# them, which are a sum and a random sum.
 
 @doc raw"""
 
@@ -416,7 +408,7 @@ end
 _thinned_succprob(p, q) = p / (p + q * (1 - p))
 
 # ---------------------------------------------------------------------------
-# One function for each quantity of each law
+# One function for each quantity
 # ---------------------------------------------------------------------------
 
 # One point or a batch.
@@ -615,58 +607,57 @@ Otherwise the `cdf` is inverted with [`cdf_bracket_quantile`](@ref).
 It is an integer for a count.
 """ quantile(::AbstractConvolvedDistribution, ::Real)
 
-for (L, stem, value) in (
-            (:Convolved, :convolved, "the sum of `parts`"),
-            (:Difference, :difference, "`parts[1] - parts[2]`"),
-            (:Product, :product, "`parts[1] * parts[2]`"),
-            (:Ratio, :ratio, "`parts[1] / parts[2]`"),
-            (
-                :Compound, :compound,
-                "the sum of `parts[1]` independent draws of `parts[2]`",
-            ),
-        ),
-        (quantity, words, batch, direct, route, fourier, kind) in _QUANTITIES
-
-    generic = Symbol(stem, :_, quantity)
-    X = batch && L in (:Convolved, :Compound) ? _Points : Real
+for (quantity, words, batch, direct, route, fourier, kind) in _QUANTITIES
+    generic = Symbol(:convolved_, quantity)
     x = quantity === :quantile ? "probability `x`" : "`x`"
-    points = batch && L === :Convolved ?
-        "\nSet [`has_point_method`](@ref) as well for a vector of points to " *
-        "use that\nmethod at each point." : ""
+    points = batch ?
+        "\nFor a sum, set [`has_point_method`](@ref) as well for a vector of " *
+        "points to use\nthat method at each point." : ""
     doc = """
         $generic(d, parts, x, method)
 
-    The $words of $value at $x, by the solver `method`.
-    `d` is the law that `parts` came from.
-    A package adds a closed form for its own laws with a method for a more
-    specific tuple of `parts` and an `AnalyticalSolver`.$points
+    The $words of `d` at $x, by the solver `method`.
+    `d` is a sum, difference, product, ratio or random sum, and `parts` is the
+    tuple of the laws it combines.
 
-    See also: [`$L`](@ref)
+    To add a closed form for laws of your own, add a method for the type of `d`,
+    the type of `parts` and an `AnalyticalSolver`, as in
+    [Closed forms of your own](@ref own-closed-forms).$points
+
+    See also: [`$quantity`](@ref), [`AnalyticalSolver`](@ref)
     """
-    @eval begin
-        @doc $doc function $generic(
-                ::AbstractConvolvedDistribution, ::Tuple, x::$X,
-                method::AbstractSolverMethod
-            )
-            name = $(string(generic))
-            error("$name not implemented for method type $(typeof(method))")
-        end
-        $generic(d::$L, parts::Tuple, x::$X, method::AnalyticalSolver) =
-            _analytic($generic, $direct, d, parts, x, method)
-        $generic(d::$L, ::Tuple, x::$X, ::NumericSolver) = $route(d, x)
+    @eval @doc $doc function $generic(
+            d::AbstractConvolvedDistribution, ::Tuple,
+            x::$(batch ? _Points : Real), method::AbstractSolverMethod
+        )
+        error(
+            $(string(generic)), " not implemented for a ", nameof(typeof(d)),
+            ", a ", typeof(x), " and a ", nameof(typeof(method))
+        )
     end
     kind === nothing ? @eval(_inverts(::typeof($generic)) = true) :
         @eval(_quantity(::typeof($generic)) = $kind)
-    L in (:Convolved, :Difference) && @eval $generic(
-        d::$L, ::Tuple, x::$X, method::FourierSolver
-    ) = $fourier(d, method.n, x)
     answer = quantity === :quantile ?
         :(_replayed(_direct_quantile, d, x, $generic)) :
         :(_answer($generic, d, x))
-    @eval $quantity(d::$L, x::Real) = $answer
-    # Two methods, as one for both would be ambiguous with the vector method of
-    # a law that shares no work.
-    X === Real || @eval $quantity(d::$L, x::AbstractVector{<:Real}) = $answer
+
+    for L in (:Convolved, :Difference, :Product, :Ratio, :Compound)
+        # The other laws take one point of a batch at a time.
+        X = batch && L in (:Convolved, :Compound) ? _Points : Real
+        @eval begin
+            $generic(d::$L, parts::Tuple, x::$X, method::AnalyticalSolver) =
+                _analytic($generic, $direct, d, parts, x, method)
+            $generic(d::$L, ::Tuple, x::$X, ::NumericSolver) = $route(d, x)
+        end
+        L in (:Convolved, :Difference) && @eval $generic(
+            d::$L, ::Tuple, x::$X, method::FourierSolver
+        ) = $fourier(d, method.n, x)
+        @eval $quantity(d::$L, x::Real) = $answer
+        # Two methods, as one for both would be ambiguous with the vector method
+        # of a law that shares no work.
+        X === Real ||
+            @eval $quantity(d::$L, x::AbstractVector{<:Real}) = $answer
+    end
 end
 
 # ---------------------------------------------------------------------------
