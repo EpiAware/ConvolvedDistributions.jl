@@ -1,27 +1,12 @@
 # [Installation](@id installation)
 
-`ConvolvedDistributions` is registered in the Julia General Registry; install it with:
+Install `ConvolvedDistributions` from the Julia General Registry:
 
 ```julia
 using Pkg; Pkg.add("ConvolvedDistributions")
 ```
 
-For the development version on Julia 1.13 and later, install from GitHub:
-
-```julia
-using Pkg
-Pkg.add(url = "https://github.com/EpiAware/ConvolvedDistributions.jl")
-```
-
-On Julia 1.12, adding by URL does not follow the `[sources]` pins, so clone and instantiate instead:
-
-```bash
-git clone https://github.com/EpiAware/ConvolvedDistributions.jl
-cd ConvolvedDistributions.jl
-julia --project -e 'using Pkg; Pkg.instantiate()'
-```
-
-Load it alongside Distributions.jl:
+The example below also uses Distributions.
 
 ```julia
 using ConvolvedDistributions, Distributions

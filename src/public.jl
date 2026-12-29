@@ -33,6 +33,9 @@ public GaussLegendre, integrate, gl_integrate, is_default_payload
 # The probability of an interval, for any law.
 public mass, logmass
 
+# The first four cumulants of a law, a mixture included.
+public cumulants
+
 # One solver function for each quantity, which serves all five laws. A package
 # adds a closed form with a method for the law and a tuple of its own types.
 # With them is the uniform-window arithmetic, which a new family plugs its

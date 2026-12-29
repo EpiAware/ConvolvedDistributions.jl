@@ -14,7 +14,7 @@ module ADFixtures
 __precompile__(false)
 
 using ConvolvedDistributions
-using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
+using ConvolvedDistributions: pgf, cumulants, GaussLegendre, NumericSolver,
     extinction_probability, top_share, top_fraction, chain_size,
     occurrence_probability,
     mass, logmass, root_with_derivatives,
@@ -25,7 +25,8 @@ using Distributions: Distributions, Bernoulli, Beta, Binomial,
     DiscreteNonParametric, Exponential, Gamma, Geometric, InverseGaussian,
     LogLogistic, LogNormal, NegativeBinomial, Normal, Poisson, TDist,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
-    loglikelihood, quantile, truncated, censored, MixtureModel
+    loglikelihood, quantile, truncated, censored, MixtureModel, skewness,
+    kurtosis
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
     AutoMooncakeForward, AutoEnzyme
 using DifferentiationInterface: DifferentiationInterface, Constant
@@ -1738,6 +1739,58 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.3, 0.4], [0.2, 0.7]
     )
     _push!("pgf of a Poisson", θ -> pgf(Poisson(θ[1]), 0.6), [2.0])
+
+    # The skewness and kurtosis, which every law reads from its cumulants.
+    shape_of(d) = mean(d) + var(d) + skewness(d) + kurtosis(d)
+    _push!(
+        "Skewness and kurtosis of a sum and of a difference",
+        θ -> begin
+            x, y = Gamma(θ[1], θ[2]), LogNormal(θ[3], θ[4])
+            shape_of(convolved(x, y, Dirac(θ[1]))) + shape_of(difference(x, y))
+        end,
+        [2.0, 1.5, 0.5, 0.4]
+    )
+    _push!(
+        "Skewness and kurtosis of a product",
+        θ -> shape_of(product(Gamma(θ[1], θ[2]), LogNormal(θ[3], θ[4]) + θ[1])),
+        [2.0, 1.5, 0.5, 0.4]
+    )
+    _push!(
+        "Skewness and kurtosis of ratios of Gammas and of point masses",
+        θ -> begin
+            share = DiscreteNonParametric([0.5, θ[3]], [θ[4], 1 - θ[4]])
+            shape_of(ratio(Gamma(θ[1], 1.0), Gamma(θ[2], θ[3]))) +
+                shape_of(ratio(Gamma(θ[1], θ[2]), share))
+        end,
+        [2.0, 9.0, 1.5, 0.3]
+    )
+    _push!(
+        "Skewness and kurtosis of random sums",
+        θ -> shape_of(compound(Poisson(θ[1]), Gamma(θ[2], θ[3]))) +
+            shape_of(compound(NegativeBinomial(θ[1], θ[4]), Poisson(θ[2]))) +
+            shape_of(compound(Binomial(6, θ[4]), Bernoulli(θ[4]))),
+        [2.0, 1.5, 0.8, 0.4]
+    )
+    _push!(
+        "Skewness and kurtosis of a sum with a mixture",
+        θ -> begin
+            mix = MixtureModel(
+                [Gamma(θ[1], 1.0), Gamma(θ[2], 1.5)], [θ[3], 1 - θ[3]]
+            )
+            shape_of(convolved(mix, LogNormal(0.5, θ[3]))) +
+                sum(cumulants(mix))
+        end,
+        [2.0, 5.0, 0.4]
+    )
+    # By the series near zero and by the closed form away from it.
+    _push!(
+        "Skewness and kurtosis of a sum with a tilted window",
+        (θ, tilts) -> sum(tilts) do tilt
+            window = ExponentiallyTilted(θ[1], θ[2], tilt * θ[3])
+            shape_of(convolved(window, Exponential(θ[2])))
+        end,
+        [0.1, 1.2, 0.8], [0.0, 0.1, 2.0, -5.0]
+    )
 
     return out
 end

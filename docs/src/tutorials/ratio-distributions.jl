@@ -13,7 +13,8 @@
 #
 # ### What might I need to know before starting
 #
-# This tutorial builds on the [Getting started](@ref getting-started) overview and needs AlgebraOfGraphics.jl, CairoMakie.jl and DataFramesMeta.jl for the plots.
+# This tutorial builds on the [Getting started](@ref getting-started) overview.
+# The examples below also use Distributions, CairoMakie, AlgebraOfGraphics and DataFramesMeta.
 # No fitting or MCMC is involved; every quantity is a direct evaluation.
 # Unlike [`product`](@ref), a [`ratio`](@ref) denominator may not carry probability mass at zero, and either component may otherwise have two-sided support.
 

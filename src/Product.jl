@@ -355,12 +355,8 @@ end
 # Moments: exact for independent components
 # ---------------------------------------------------------------------------
 #
-# Z = X * Y with X ⟂ Y, so E[Z] = E[X]E[Y] and, via
-# E[Z²] = E[X²]E[Y²] with E[W²] = Var[W] + E[W]²,
-# Var[Z] = E[X²]E[Y²] - (E[X]E[Y])². Both flow through the component
-# parameters via the components' own analytic `mean`/`var`, so the path
-# is AD-safe; a component without an analytic moment errors from its own
-# call.
+# The variance is a sum of positive terms, as the difference of two moments
+# about zero loses digits for parts that vary little.
 
 @doc raw"""
 
@@ -369,23 +365,20 @@ Mean of the product: the product of the component means,
 
 See also: [`var`](@ref)
 """
-mean(d::Product) = mean(d.x) * mean(d.y)
+mean(d::Product) = _moment(mean, d.x) * _moment(mean, d.y)
 
 @doc raw"""
 
 Variance of the product:
-``\mathbb{E}[X^2]\mathbb{E}[Y^2] - (\mathbb{E}[X]\mathbb{E}[Y])^2``
-with ``\mathbb{E}[W^2] = \mathrm{Var}[W] + \mathbb{E}[W]^2``, exact
-under independence.
+``\mathbb{E}[X]^2 \mathrm{Var}[Y] + \mathbb{E}[Y]^2 \mathrm{Var}[X] +
+\mathrm{Var}[X] \mathrm{Var}[Y]``, exact under independence.
 
 See also: [`mean`](@ref)
 """
 function var(d::Product)
-    mx = mean(d.x)
-    my = mean(d.y)
-    ex2 = var(d.x) + mx^2
-    ey2 = var(d.y) + my^2
-    return ex2 * ey2 - (mx * my)^2
+    mx, my = _moment(mean, d.x), _moment(mean, d.y)
+    vx, vy = _moment(var, d.x), _moment(var, d.y)
+    return mx^2 * vy + my^2 * vx + vx * vy
 end
 
 @doc raw"""

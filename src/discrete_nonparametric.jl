@@ -246,20 +246,24 @@ ccdf(d::_AtomMixture, z::Real) = _atom_mass(_Above(), d, z)
 logcdf(d::_AtomMixture, z::Real) = log(cdf(d, z))
 logccdf(d::_AtomMixture, z::Real) = log(ccdf(d, z))
 
-# Exact moments from the affine copies: `E[Z] = sum_i p_i (mu_i + sigma_i
-# E[Y])` and `E[Z^2]` likewise, so `var` needs no quadrature.
+# Exact moments from the affine copies.
 function mean(d::_AtomMixture)
-    m = mean(d.base)
+    m = _moment(mean, d.base)
     return sum(i -> d.probs[i] * (d.mu[i] + d.sigma[i] * m), eachindex(d.mu))
 end
 function var(d::_AtomMixture)
-    m = mean(d.base)
-    v = var(d.base)
-    second = sum(
-        i -> d.probs[i] * (d.sigma[i]^2 * v + (d.mu[i] + d.sigma[i] * m)^2),
-        eachindex(d.mu)
+    m, v, middle = _moment(mean, d.base), _moment(var, d.base), mean(d)
+    return sum(eachindex(d.mu)) do i
+        gap = d.mu[i] + d.sigma[i] * m - middle
+        d.probs[i] * (d.sigma[i]^2 * v + gap^2)
+    end
+end
+function cumulants(d::_AtomMixture)
+    base = cumulants(d.base)
+    return _mixture_cumulants(
+        [_moved_cumulants(base, m, s) for (m, s) in zip(d.mu, d.sigma)],
+        d.probs
     )
-    return second - mean(d)^2
 end
 
 # Pick a copy by its weight, then draw from it.

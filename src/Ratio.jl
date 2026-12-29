@@ -311,13 +311,13 @@ end
 # not `_maybe_analytic(d)`: NumericSolver selects the density/CDF route and
 # says nothing about whether a moment exists.
 
-# The analytic ratio distribution to delegate `mean`/`var`/`std` to, or an
+# The analytic ratio distribution to take the moments from, or an
 # error naming the component families when none exists.
 function _ratio_moment_source(d::Ratio)
     analytic = ratio_pair(d.x, d.y)
     analytic === nothing && throw(
         ArgumentError(
-            "mean(Ratio) has no closed form for components " *
+            "the moments of a ratio have no closed form for components " *
                 "$(_family_names(d)): E[X / Y] = E[X] E[1/Y] needs an " *
                 "inverse moment of the denominator, which this package does " *
                 "not compute and which need not exist; the analytic pairs " *
