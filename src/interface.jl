@@ -120,6 +120,16 @@ support_kind(
     ::Type{<:AbstractConvolvedDistribution{Univariate, S}}
 ) where {S} = S
 support_kind(::Type{<:Truncated{D}}) where {D} = support_kind(D)
+# `Distributions` draws whole numbers from any mixture of discrete laws.
+support_kind(::Type{<:UnivariateMixture{Discrete, C}}) where {C} =
+    support_kind(C)
+# The bounds, the shift and the scale have to be whole as well as the law.
+support_kind(::Type{W}) where {
+    D, W <: Union{
+        Distributions.Censored{D, Discrete},
+        Distributions.AffineDistribution{<:Real, Discrete, D},
+    },
+} = _combine_support(_on_integers(Base.eltype(W)), support_kind(D))
 _on_integers(::Type{<:Integer}) = Discrete
 _on_integers(::Type) = Continuous
 
@@ -467,6 +477,7 @@ function _check_component(c, who)
     c isa Number && throw(ArgumentError(_number_advice(c, who)))
     c isa UnivariateDistribution || _check_is_law(c, who)
     _check_reversed(c, who)
+    _check_parts_kind(c)
     has_weight(c) && throw(
         ArgumentError(
             "$who would drop the weight of its $(nameof(typeof(c))) part, as " *
@@ -497,6 +508,26 @@ function _check_reversed(c::Distributions.AffineDistribution, who)
                 "occur; subtract the delay with `difference` instead"
         )
     )
+    return nothing
+end
+
+# The type of a mixture of different families does not say whether each is on
+# whole numbers.
+_check_parts_kind(c) = nothing
+_check_parts_kind(c::Distributions.Truncated) = _check_parts_kind(c.untruncated)
+_check_parts_kind(c::Distributions.Censored) = _check_parts_kind(c.uncensored)
+_check_parts_kind(c::Distributions.AffineDistribution) = _check_parts_kind(c.ρ)
+function _check_parts_kind(c::UnivariateMixture{Discrete})
+    isconcretetype(eltype(components(c))) && return nothing
+    for part in components(c)
+        support_kind(typeof(part)) === Discrete || throw(
+            ArgumentError(
+                "a mixture of different discrete laws must have them all on " *
+                    "whole numbers, and its $(nameof(typeof(part))) is not; " *
+                    "use a `DiscreteNonParametric` for a finite set of values"
+            )
+        )
+    end
     return nothing
 end
 
