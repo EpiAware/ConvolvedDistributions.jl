@@ -607,9 +607,15 @@ Otherwise the `cdf` is inverted with [`cdf_bracket_quantile`](@ref).
 It is an integer for a count.
 """ quantile(::AbstractConvolvedDistribution, ::Real)
 
+# The laws whose own solver is `FourierSolver`.
+const _ByFourier = Union{
+    Convolved{<:Tuple, <:FourierSolver},
+    Difference{<:Any, <:Any, <:FourierSolver},
+}
+
 for (quantity, words, batch, direct, route, fourier, kind) in _QUANTITIES
     generic = Symbol(:convolved_, quantity)
-    x = quantity === :quantile ? "probability `x`" : "`x`"
+    x, X = quantity === :quantile ? ("probability `x`", Real) : ("`x`", _Points)
     points = batch ?
         "\nFor a sum, set [`has_point_method`](@ref) as well for a vector of " *
         "points to use\nthat method at each point." : ""
@@ -627,8 +633,8 @@ for (quantity, words, batch, direct, route, fourier, kind) in _QUANTITIES
     See also: [`$quantity`](@ref), [`AnalyticalSolver`](@ref)
     """
     @eval @doc $doc function $generic(
-            d::AbstractConvolvedDistribution, ::Tuple,
-            x::$(batch ? _Points : Real), method::AbstractSolverMethod
+            d::AbstractConvolvedDistribution, ::Tuple, x::$X,
+            method::AbstractSolverMethod
         )
         error(
             $(string(generic)), " not implemented for a ", nameof(typeof(d)),
@@ -643,21 +649,26 @@ for (quantity, words, batch, direct, route, fourier, kind) in _QUANTITIES
 
     for L in (:Convolved, :Difference, :Product, :Ratio, :Compound)
         # The other laws take one point of a batch at a time.
-        X = batch && L in (:Convolved, :Compound) ? _Points : Real
+        shares = batch && L in (:Convolved, :Compound)
+        XL = shares ? _Points : Real
         @eval begin
-            $generic(d::$L, parts::Tuple, x::$X, method::AnalyticalSolver) =
+            $generic(d::$L, parts::Tuple, x::$XL, method::AnalyticalSolver) =
                 _analytic($generic, $direct, d, parts, x, method)
-            $generic(d::$L, ::Tuple, x::$X, ::NumericSolver) = $route(d, x)
+            $generic(d::$L, ::Tuple, x::$XL, ::NumericSolver) = $route(d, x)
         end
-        L in (:Convolved, :Difference) && @eval $generic(
-            d::$L, ::Tuple, x::$X, method::FourierSolver
-        ) = $fourier(d, method.n, x)
         @eval $quantity(d::$L, x::Real) = $answer
         # Two methods, as one for both would be ambiguous with the vector method
         # of a law that shares no work.
-        X === Real ||
+        shares &&
             @eval $quantity(d::$L, x::AbstractVector{<:Real}) = $answer
     end
+
+    # The points of a vector share one set of Fourier coefficients.
+    @eval $generic(
+        d::Union{Convolved, Difference}, ::Tuple, x::$X, method::FourierSolver
+    ) = $fourier(d, method.n, x)
+    X === Real ||
+        @eval $quantity(d::_ByFourier, x::AbstractVector{<:Real}) = $answer
 end
 
 # ---------------------------------------------------------------------------

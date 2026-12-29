@@ -1078,6 +1078,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.5, 0.4, 0.3, 0.4], many_obs
     )
+    _push!(
+        "Convolved and Difference by FourierSolver, batched logs",
+        (θ, xs) -> begin
+            x, y = LogNormal(θ[1], θ[2]), Gamma(θ[3], θ[4])
+            method = FourierSolver()
+            return sum(logcdf(convolved(x, y; method), xs)) +
+                sum(logccdf(difference(x, y; method), xs))
+        end,
+        [0.5, 0.4, 2.0, 1.5], [1.5, 2.5, 4.0]
+    )
     # One point at a time, which quadrature takes.
     _push!(
         "Convolved LogNormal+LogNormal+Weibull logpdf and cdf",
