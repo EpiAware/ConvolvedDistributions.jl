@@ -261,7 +261,6 @@ function var(d::_AtomMixture)
     )
     return second - mean(d)^2
 end
-std(d::_AtomMixture) = sqrt(var(d))
 
 # Pick a copy by its weight, then draw from it.
 function Base.rand(rng::AbstractRNG, d::_AtomMixture)
@@ -275,7 +274,6 @@ function Base.rand(rng::AbstractRNG, d::_AtomMixture)
     end
     return d.mu[i] + d.sigma[i] * rand(rng, d.base)
 end
-sampler(d::_AtomMixture) = d
 
 # A copy per atom, each with kinks at its own support ends.
 function _kinks(d::_AtomMixture)

@@ -49,11 +49,11 @@ using Random: AbstractRNG
 
 # Functions extended with new methods.
 import Distributions: params, components, insupport, pdf, logpdf, cdf, logcdf,
-    ccdf, logccdf, mean, var, std, sampler, quantile
+    ccdf, logccdf, mean, var, quantile
 import Base: minimum, maximum
 
 # Types, constructors, and helpers used without method extension.
-using Distributions: Distributions, UnivariateDistribution,
+using Distributions: Distributions, UnivariateDistribution, std,
     DiscreteUnivariateDistribution, ContinuousUnivariateDistribution,
     DiscreteNonParametric, UnivariateMixture,
     Continuous, Discrete, Beta, BetaPrime, Cauchy, Chi, Chisq,
