@@ -13,8 +13,8 @@
 
 # `_setup(L, p...)` is what every point of a family shares: the mean first.
 # `_ends(L, p...)` is the ends of the support, as plain numbers.
-# `_log_slope(L, t, p)` is about the most the log of a tail changes by per unit of
-# `t`.
+# `_log_slope(L, t, p)` is about the most the log of a tail changes by per unit
+# of `t`.
 # `_tails(L, t, p, shared)` is, inside the support, which tail and which partial
 # mean it gives, true for the upper one, and then the two. They are the smaller
 # ones, and the shared code takes the others from them. `_logtail` is the log of
