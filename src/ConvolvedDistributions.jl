@@ -193,6 +193,7 @@ include("on_numbers.jl")
 include("tape.jl")
 include("chain_size.jl")
 include("native_law.jl")
+include("no_derivative.jl")
 
 # Two distributions have no `+`, and `convolve` covers few pairs, so say what to
 # use instead.
