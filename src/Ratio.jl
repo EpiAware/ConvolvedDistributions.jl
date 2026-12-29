@@ -42,14 +42,15 @@ F_Z(z) = \int_{y > 0} F_X(z y)\, f_Y(y)\, \mathrm{d}y +
 ```
 
 The integral splits at zero, where `|y|` has a kink and the map
-`y \mapsto z y` changes direction.
+``y \mapsto z y`` changes direction.
 
-Three pairs have closed forms: `Normal(0, \sigma_X)` /
-`Normal(0, \sigma_Y)` gives `Cauchy(0, \sigma_X / \sigma_Y)` (zero
-means only — the general case has no elementary form); `Gamma` /
-`Gamma` gives a scaled `BetaPrime`; `Chisq` / `Chisq` gives a scaled
-`FDist`. All other cases use the same AD-safe fixed-node Gauss-Legendre
-quadrature (`gl_integrate`) the rest of the package uses.
+Three pairs have closed forms. A ``\mathrm{Normal}(0, \sigma_X)`` over a
+``\mathrm{Normal}(0, \sigma_Y)`` gives a
+``\mathrm{Cauchy}(0, \sigma_X / \sigma_Y)``, for means of zero only, as the
+general case has no elementary form. `Gamma` over `Gamma` gives a scaled
+`BetaPrime`, and `Chisq` over `Chisq` a scaled `FDist`. All other cases use the
+same AD-safe fixed-node Gauss-Legendre quadrature (`gl_integrate`) as the rest
+of the package.
 
 At means of exactly zero the gradient of a `Normal`/`Normal` pair is right
 on every backend, and so are second derivatives with ForwardDiff. Enzyme and

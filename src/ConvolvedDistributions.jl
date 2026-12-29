@@ -206,4 +206,19 @@ include("TestUtils.jl")
     include("public.jl")
 end
 
+# Compile what a first use of each law needs when the package is installed.
+if PrecompileTools.workload_enabled(@__MODULE__)
+    PrecompileTools.@compile_workload let
+        x, y = Gamma(2.0, 1.0), LogNormal(0.5, 0.4)
+        laws = (
+            convolved(x, y), convolved(x, Uniform(0.0, 1.0)), difference(x, y),
+        )
+        for d in laws
+            logpdf(d, 3.0)
+            cdf(d, 3.0)
+        end
+        quantile(first(laws), 0.5)
+    end
+end
+
 end # module ConvolvedDistributions

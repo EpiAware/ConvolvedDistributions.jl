@@ -144,11 +144,11 @@ The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDist
 A `quantile` with no closed form is found by a search, and its gradient comes from the `cdf` and density at the answer.
 The quantile of a sum of counts is an integer, so its gradient is zero.
 
-## [Can I shorten precompilation with Enzyme or Mooncake?](@id faq-precompile)
+## [Can I shorten precompilation?](@id faq-precompile)
 
 Yes.
-With Enzyme or Mooncake installed, precompilation compiles a gradient so that the first one in each session is quicker.
-Continuous integration, which installs the package afresh and may take few gradients, can do without.
+Precompilation runs a few densities, and a gradient if Enzyme or Mooncake is installed, so that the first ones in each session are quicker.
+Continuous integration, which installs the package afresh and may use little of it, can do without.
 Put this in a `LocalPreferences.toml` file beside the `Project.toml` of your environment:
 
 ```toml
