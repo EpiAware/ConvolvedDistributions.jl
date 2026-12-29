@@ -1063,12 +1063,11 @@ function _numeric_cdf(d, z::Real, points = _law_points(d, typeof(z)))
     return _narrow(S, clamp(p, zero(p), one(p)))
 end
 
-function _numeric_ccdf(d, z::Real)
+function _numeric_ccdf(d, z::Real, points = _law_points(d, typeof(z)))
     S = _quad_eltype(d, z)
     _is_unknown(d, z) && return convert(S, NaN)
     _is_below(d, z) && return one(S)
     z >= maximum(d) && return zero(S)
-    points = _law_points(d, typeof(z))
     p = _complemented(_Above(), true, d, z, points)
     return _narrow(S, clamp(p, zero(p), one(p)))
 end

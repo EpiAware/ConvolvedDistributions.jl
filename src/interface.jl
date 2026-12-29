@@ -253,8 +253,13 @@ end
 # `Convolved`/`Difference`/`Product`/`Ratio` component falls through to
 # `:numeric`, exactly mirroring what evaluation does.
 
+# The law that `d` has in closed form, or `nothing` if it has none or its solver
+# asks for the numeric route.
+_maybe_analytic(d::AbstractConvolvedDistribution) =
+    d.method isa NumericSolver ? nothing : _closed_pair(d, _parts(d))
+
 # Whether `d` has an exact route for quantity function `f`, without
-# evaluating `f`. Reuses each type's own `_maybe_analytic`.
+# evaluating `f`.
 function _is_analytic(d::AbstractConvolvedDistribution, f)
     return _maybe_analytic(d) !== nothing
 end
@@ -438,12 +443,8 @@ function is_exact(d::AbstractConvolvedDistribution)
     return has_closed_form(d) || _exact_discrete_route(d)
 end
 
-# The component-family names named in a `strict = true` construction
-# error, one method per concrete type (each knows its own fields):
-# `_family_names(d::Convolved)` in Convolved.jl, `_family_names(d::Difference)`
-# in Difference.jl, `_family_names(d::Product)` in Product.jl,
-# `_family_names(d::Ratio)` in Ratio.jl, `_family_names(d::Compound)` in
-# Compound.jl.
+# The names of the laws, for the error of a `strict = true` construction.
+_family_names(d::AbstractConvolvedDistribution) = nameof.(typeof.(_parts(d)))
 
 # Shared strict-construction check: called by each type's outer
 # constructor function (`convolved`/`difference`/`product`/`ratio`)
@@ -652,8 +653,7 @@ end
 # The components the numeric route would actually integrate over once
 # every closed form has been taken: empty when the whole combination
 # resolves analytically. `Convolved` overrides this with the residue of
-# its n-ary pairwise collapse; the fixed-pair members answer through
-# their own `_maybe_analytic`.
+# its n-ary pairwise collapse.
 function _residual_components(d::AbstractConvolvedDistribution)
     return _maybe_analytic(d) === nothing ? (d.x, d.y) : ()
 end

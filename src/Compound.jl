@@ -308,11 +308,6 @@ function compound(
     return d
 end
 
-# The component-family names for a `strict = true` construction error
-# (see `_check_strict` in interface.jl).
-_family_names(d::Compound) =
-    (nameof(typeof(d.count)), nameof(typeof(d.summand)))
-
 # Both routes are exact up to the documented tail clamp: the lattice
 # recursion is the `Discrete` default already, and the `Continuous`
 # route is a finite mixture of `convolve_power` closed forms rather
@@ -361,8 +356,6 @@ function Base.rand(rng::AbstractRNG, d::Compound)
     return acc
 end
 
-sampler(d::Compound) = d
-
 # ---------------------------------------------------------------------------
 # Moments: exact by the laws of total expectation and total variance
 # ---------------------------------------------------------------------------
@@ -372,7 +365,7 @@ sampler(d::Compound) = d
 Mean of the random sum, `mean(count) * mean(summand)` by the law of
 total expectation (Wald's identity). Exact; no quadrature.
 
-See also: [`var`](@ref), [`std`](@ref)
+See also: [`var`](@ref)
 "
 mean(d::Compound) = mean(d.count) * mean(d.summand)
 
@@ -382,35 +375,11 @@ Variance of the random sum,
 `mean(count) * var(summand) + var(count) * mean(summand)^2` by the law
 of total variance. Exact; no quadrature.
 
-See also: [`mean`](@ref), [`std`](@ref)
+See also: [`mean`](@ref)
 "
 function var(d::Compound)
     μ = mean(d.summand)
     return mean(d.count) * var(d.summand) + var(d.count) * μ^2
-end
-
-@doc "
-
-Standard deviation of the random sum, the square root of [`var`](@ref).
-
-See also: [`var`](@ref), [`mean`](@ref)
-"
-std(d::Compound) = sqrt(var(d))
-
-# ---------------------------------------------------------------------------
-# Analytical fast paths
-# ---------------------------------------------------------------------------
-
-# `compound_pair` (solver_dispatch.jl) is the analytic-pair hook: the
-# Bernoulli-thinning identities for a `Poisson`, `Binomial`,
-# `NegativeBinomial` or `Geometric` count.
-
-# The analytic compound distribution to use for `d`, or `nothing` when
-# none exists or when `d.method` is a `NumericSolver` requesting the
-# exact recursion.
-function _maybe_analytic(d::Compound)
-    d.method isa NumericSolver && return nothing
-    return compound_pair(d.count, d.summand)
 end
 
 # ---------------------------------------------------------------------------
@@ -750,113 +719,6 @@ function _throw_compound_window(d::Compound)
     )
 end
 
-# ---------------------------------------------------------------------------
-# CDF / logcdf / pdf / logpdf
-# ---------------------------------------------------------------------------
-
-@doc "
-
-Compute the cumulative distribution function.
-
-Uses the analytic thinning closed form where one applies, otherwise the
-exact lattice recursion (`Discrete`-typed) or the exact mixture of
-`n`-fold closed forms (`Continuous`-typed); see the `Compound`
-docstring's *Density and CDF computation* section. Carries the atom at
-zero: `cdf(d, 0) == pdf(count, 0)`.
-
-See also: [`logcdf`](@ref)
-"
-function cdf(d::Compound, z::Real)
-    return _answer(compound_cdf, d, z)
-end
-
-@doc "
-
-Compute the log cumulative distribution function.
-
-See also: [`cdf`](@ref)
-"
-function logcdf(d::Compound, z::Real)
-    return _answer(compound_logcdf, d, z)
-end
-
-@doc "
-
-Compute the complementary cumulative distribution function.
-
-It is `1 - cdf(d, x)`. For a defective law that counts the mass that never
-occurs as the event `X = Inf`, so `ccdf(d, Inf)` is
-`1 - occurrence_probability(d)` and not zero; the survival conditional on
-occurrence is `1 - cdf(d, x) / occurrence_probability(d)`. See
-[`occurrence_probability`](@ref).
-
-See also: [`cdf`](@ref)
-"
-function ccdf(d::Compound, z::Real)
-    return _answer(compound_ccdf, d, z)
-end
-
-function logccdf(d::Compound, z::Real)
-    return _answer(compound_logccdf, d, z)
-end
-
-@doc "
-
-Compute the probability density (or mass) function.
-
-Uses the analytic thinning closed form where one applies, otherwise the
-exact lattice recursion (`Discrete`-typed, a probability mass) or the
-exact mixture ``f_Z(z) = \\sum_n \\mathbb{P}(N = n) f_X^{*n}(z)`` of
-`n`-fold closed forms (`Continuous`-typed, a density for `z > 0`). By
-convention `pdf(d, 0)` of a `Continuous`-typed compound is the point
-mass ``\\mathbb{P}(N = 0)``; see the `Compound` docstring's *The atom at
-zero* section.
-
-See also: [`logpdf`](@ref)
-"
-function pdf(d::Compound, z::Real)
-    return _answer(compound_pdf, d, z)
-end
-
-@doc "
-
-Compute the log probability density (or mass) function.
-
-See also: [`pdf`](@ref), [`logcdf`](@ref)
-"
-function logpdf(d::Compound, z::Real)
-    return _answer(compound_logpdf, d, z)
-end
-
-@doc raw"
-The `cdf`, `pdf` or `logpdf` at each of the points `zs`.
-
-A sum of counts finds all its masses up to the largest point in one pass, so a
-batch costs about as much as that point alone.
-"
-cdf(d::Compound, zs::AbstractVector{<:Real}) =
-    _answer(compound_cdf, d, zs)
-pdf(d::Compound, zs::AbstractVector{<:Real}) =
-    _answer(compound_pdf, d, zs)
-logpdf(d::Compound, zs::AbstractVector{<:Real}) =
-    _answer(compound_logpdf, d, zs)
-
 # Distributions.jl scores each point alone. A batch of counts takes one pass.
 Distributions.loglikelihood(d::_DiscreteCompound, zs::AbstractVector{<:Real}) =
     sum(logpdf(d, zs))
-
-@doc "
-
-Compute the quantile (inverse CDF) of the random sum.
-
-Routes through [`compound_quantile`](@ref), so a registered analytic
-pair (the Bernoulli-thinning identities) is answered exactly. A
-`Continuous`-typed compound with no closed form falls through to the
-`NumericSolver` arm, which inverts the `cdf` in core and returns exactly
-`0` for `p <= pdf(count, 0)`, the atom's share of the mass.
-
-See also: [`cdf`](@ref)
-"
-function quantile(d::Compound, p::Real)
-    return _replayed(_direct_quantile, d, p, compound_quantile)
-end
