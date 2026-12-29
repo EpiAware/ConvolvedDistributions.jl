@@ -87,6 +87,20 @@ end
     end
 end
 
+# Both ways of integrating beside a window, compiled together, can be more than
+# Enzyme reverse manages.
+@testitem "a law that lists its breaks never compiles the window rule" setup = [
+    GateLaws,
+] begin
+    using ConvolvedDistributions: _has_window_rule
+    answer(delay) = Base.promote_op(
+        Val ∘ _has_window_rule, Tuple{typeof(delay), Uniform{Float64}}
+    )
+    @test answer(GateLaw(2.0, 1.0, 3.0)) === Val{false}
+    @test answer(Gamma(2.0, 1.0)) !== Val{false}
+    @test _has_window_rule((Gamma(2.0, 1.0), Uniform()))
+end
+
 @testitem "a jump or a point mass by the ends of a window" setup = [
     GateLaws,
 ] begin
