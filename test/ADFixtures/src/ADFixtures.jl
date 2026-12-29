@@ -1021,12 +1021,11 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [3.0]
     )
     _push!(
-        "Convolved LogNormal+Difference(Gamma,Gamma) Fourier cdf",
-        summed(cdf, θ -> convolved(LogNormal(θ[1], θ[2]), gamma_gap(θ))),
+        "Convolved LogNormal+Difference(Gamma,Gamma) Fourier batched cdf",
+        batched(cdf, θ -> convolved(LogNormal(θ[1], θ[2]), gamma_gap(θ))),
         [1.2, 0.4, 2.5, 1.5], si_obs
     )
     many_obs = collect(range(-1.0, 8.0; length = 10))
-    # What a reverse backend stores must not hold a table for each point.
     _push!(
         "Convolved LogNormal+Difference(LN,LN) Fourier logpdf, many obs",
         (θ, xs) -> begin
@@ -1034,9 +1033,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             d = convolved(
                 LogNormal(θ[1], θ[2]), difference(shared_leaf, shared_leaf)
             )
-            return sum(x -> logpdf(d, x), xs)
+            return sum(logpdf(d, xs))
         end,
         [0.5, 0.4, 0.3, 0.4], many_obs
+    )
+    # One point at a time, which quadrature takes.
+    _push!(
+        "Convolved LogNormal+LogNormal+Weibull logpdf and cdf",
+        (θ, xs) -> begin
+            d = convolved(
+                LogNormal(θ[1], θ[2]), LogNormal(0.3, 0.4), Weibull(θ[3], θ[4])
+            )
+            return sum(x -> logpdf(d, x) + cdf(d, x), xs)
+        end,
+        [0.5, 0.4, 2.0, 1.5], [2.5, 4.0]
     )
 
     # A difference: a closed form, then quadrature in either part.

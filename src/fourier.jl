@@ -126,13 +126,13 @@ _tabulated_leaf_count(d::Difference) =
     _tabulated_leaf_count(d.x) + _tabulated_leaf_count(d.y)
 _tabulated_leaf_count(d) = _has_analytic_cf(d) ? 0 : 1
 
-# Whether Fourier inversion takes less time than quadrature at the points `x`.
-# A batch shares one table for each leaf that needs one, which costs about as
-# much as quadrature at two points. Where one of the two laws that quadrature
-# splits `d` into has three or more leaves it is an integral in an integral,
-# and far slower.
+# Whether Fourier inversion takes less time than quadrature at the points `x`,
+# from timings of values and gradients. A batch shares one table for each leaf
+# that needs one, which costs about as much as quadrature at two points.
+# Quadrature takes longer for four leaves than for three, by about a point, and
+# far longer from five, where a half of the sum is itself three leaves.
 _is_fourier_faster(d, x) = _larger_half(d) >= 3 ||
-    length(x) >= 2 * _tabulated_leaf_count(d)
+    length(x) + _additive_leaf_count(d) - 3 >= 2 * _tabulated_leaf_count(d)
 _larger_half(d::Convolved) = cld(_additive_leaf_count(d), 2)
 _larger_half(d::Difference) =
     max(_additive_leaf_count(d.x), _additive_leaf_count(d.y))

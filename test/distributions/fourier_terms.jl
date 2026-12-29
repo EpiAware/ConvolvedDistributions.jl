@@ -82,12 +82,15 @@ end
     # Two or four laws need a table.
     two = convolved(gamma(2), waits(1), waits(2))
     four = convolved(waits(1), waits(2), waits(3), waits(4))
-    for (d, turn) in ((two, 4), (four, 8))
+    for (d, turn) in ((two, 4), (four, 7))
         @test !_is_fourier_faster(d, point)
         @test !_is_fourier_faster(d, batch(turn - 1))
         @test _is_fourier_faster(d, batch(turn))
     end
-    # Quadrature would integrate over an integral.
+    # One table among four laws pays for itself at one point.
+    one_table = convolved(gamma(1), gamma(2), gamma(3), waits(1))
+    @test _is_fourier_faster(one_table, point)
+    # One half of the sum is itself three laws.
     @test _is_fourier_faster(convolved(four, waits(5)), point)
     @test _is_fourier_faster(difference(two, waits(5)), point)
     @test !_is_fourier_faster(difference(waits(5), waits(1)), point)
