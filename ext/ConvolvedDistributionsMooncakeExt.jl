@@ -4,6 +4,7 @@ using ConvolvedDistributions: _window_quantile, _search_range,
     _check_count_law, _check_size_law, _is_tail_done,
     _size_of_top, _size_of_share, _is_lost,
     _settled_range, _is_rest_done, _holds_plain,
+    _has_day_rule, _day_edges,
     AbstractSolverMethod, _resolve_closed_form,
     _check_atoms_visible, AbstractConvolvedDistribution, _adaptive_breaks,
     _cf_nodes, _cf_tables, _check_parameter_support, _check_law_methods,
@@ -69,6 +70,11 @@ Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
 }
 # A question about types.
 Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_holds_plain), Any}
+# Where the panels over a window end, found on primal values.
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{typeof(_has_day_rule), Any}
+Mooncake.@zero_derivative Mooncake.DefaultCtx Tuple{
+    typeof(_day_edges), Any, Any, Any, Any,
+}
 
 # `_resolve_closed_form(components, method)` answers which quantities
 # resolve to a closed form for `components`, when `evaluation_path` or

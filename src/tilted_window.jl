@@ -1,7 +1,6 @@
 # A delay plus an `ExponentiallyTilted` window, as for a primary event in a
-# growing epidemic. The sum has the numeric route of any other. Some delays also
-# have a closed form or a series, which is faster and is used where it does not
-# lose digits.
+# growing epidemic. Any delay has a short integral over the window. Some also
+# have a closed form, which is faster and is used where it does not lose digits.
 #
 # With `d = x - a` and `q = d - w` the reach of the window, let `M` be the mass
 # of the delay on `[q, d]`, `I = ∫_q^d exp(r (d - u)) f(u) du` and `D = I - M`.
@@ -12,9 +11,7 @@
 # All are divided by `exp(r w)` for a positive tilt, so that they stay finite.
 # `shift` is the log of that.
 
-const _TiltedNotUniform = Union{
-    Exponential, Normal, Gamma, Erlang, Chisq, LogNormal,
-}
+const _TiltedNotUniform = Union{Exponential, Normal, Gamma, Erlang, Chisq}
 const _TiltedLaw = Union{Uniform, _TiltedNotUniform}
 
 # `(I, D, e, f)`, with bounds `e` and `f` on the rounding errors of `I` and `D`,
@@ -84,59 +81,6 @@ _tilted_terms(comp::Chisq, r, q, d, shift) = _tilted_terms(
     Gamma(dof(comp) / 2, oftype(float(dof(comp)), 2); check_args = false),
     r, q, d, shift
 )
-
-# A `LogNormal` has no closed form, but `exp(-r u)` can be expanded in powers of
-# `u`: with `M_n = ∫_q^d u^n f(u) du`,
-#   D = (exp(r d) - 1) M_0 + exp(r d) Σ_{n ≥ 1} (-r)^n M_n / n!
-# The series is that of the primarycensored R package. It is used while it has
-# few terms that do not cancel.
-const _TILT_SERIES_TERMS = 300
-const _TILT_SERIES_TOL = 1.0e-17
-
-# `log M_n = n μ + n^2 σ^2 / 2 + log(Φ(z_d - n σ) - Φ(z_q - n σ))`, where
-# `z_t = (log(t) - μ) / σ`.
-function _lognormal_moment(μ, σ, zq, zd, n)
-    s = n * σ
-    return n * μ + s^2 / 2 + _log_normal_mass(zq - s, zd - s)
-end
-# The log scale is the faster one below the median, where most of the terms are.
-function _log_normal_mass(from, to)
-    primal(to) < 0 || return _part_logmass(Normal(), from, to)
-    below = logcdf_ad_safe(Normal(), to)
-    primal(from) == -Inf && return below
-    return below + log1mexp(logcdf_ad_safe(Normal(), from) - below)
-end
-
-function _tilted_terms(comp::LogNormal, r, q, d, shift)
-    rd = r * d
-    size = abs(primal(rd))
-    μ, σ = meanlogx(comp), stdlogx(comp)
-    failed = _no_terms(rd * μ * σ)
-    size < _TILT_SERIES_TERMS - 50 || return failed
-    zd = (log(d) - μ) / σ
-    zq = primal(q) > 0 ? (log(q) - μ) / σ : oftype(zd, -Inf)
-    M = exp(_lognormal_moment(μ, σ, zq, zd, 0))
-    D = expm1(rd) * M
-    total = abs(primal(D))
-    log_factorial = 0.0
-    for n in 1:_TILT_SERIES_TERMS
-        log_factorial += log(n)
-        term = exp(
-            rd + n * log(abs(r)) - log_factorial +
-                _lognormal_moment(μ, σ, zq, zd, n)
-        )
-        D += primal(r) > 0 && isodd(n) ? -term : term
-        total += primal(term)
-        isfinite(total) || return failed
-        if n + 1 > size &&
-                primal(term) * size / (n + 1 - size) <= _TILT_SERIES_TOL * total
-            f = exp(-shift)
-            e = _CLOSED_ROUNDING * total * primal(f)
-            return (M + D) * f, D * f, e, e
-        end
-    end
-    return failed
-end
 
 # Largest relative error a closed form may have.
 const _TILTED_ERROR = 1.0e-11
@@ -260,6 +204,121 @@ function _log_at(f::F, d::Convolved{<:_BesideTilt}, x, p) where {F}
             oftype(total, logaddexp(total, term))
     end
     return total
+end
+
+# The numeric route: with `f` the density and `F` the CDF of the delay, and `W`
+# the CDF of the window,
+#   cdf(x) = F(x - b) + ∫ f(t) W(x - t) dt
+# over `x - b < t < x - a`, as `W` is one below that. The survival and the
+# density are the same with those of the window. The mesh that serves any pair
+# costs more than this whole integral, so it is only used for a delay whose scale
+# is not known or is far below the width of the window, and for a solver that the
+# user chose.
+const _DefaultRule = Union{
+    AnalyticalSolver{<:GaussLegendre{<:Any, true}},
+    NumericSolver{<:GaussLegendre{<:Any, true}},
+}
+const _TiltedSum = Convolved{<:_BesideTilt, <:_DefaultRule}
+
+const _DAY_GL = _GL(12)
+# A panel is at most this many times the scale of the delay, its distance from
+# the start of the delay, and the distance over which a tail and the tilt change
+# by a factor of `e`. The error is then below `1e-12`.
+const _SCALES_PER_PANEL = 2.0
+const _RATES_PER_PANEL = 10.0
+# Next to the start of the delay the panels halve until the mass that is left
+# does not count. It is added at the last edge.
+const _MASS_LEFT = 1.0e-16
+# With more scales or powers of `e` in the window the mesh is used.
+const _MOST_SCALES = 200
+
+@noinline function _has_day_rule(parts)
+    delay, window = map(_primal_law, _law_and_tilt(parts))
+    w = maximum(window) - minimum(window)
+    return isempty(density_breaks(delay)) &&
+        w < _MOST_SCALES * density_scale(delay) &&
+        abs(window.r) * w < _MOST_SCALES
+end
+
+# The inner edges of the panels from the last to the first, on primal values.
+@noinline function _day_edges(delay, tilt, from, to)
+    d, lo, hi = _primal_law(delay), Float64(primal(from)), Float64(primal(to))
+    scale, start = density_scale(d), Float64(minimum(d))
+    rate = max(
+        pdf_ad_safe(d, lo) / ccdf_ad_safe(d, lo),
+        pdf_ad_safe(d, hi) / cdf_ad_safe(d, hi)
+    )
+    widest = _SCALES_PER_PANEL * scale
+    rate = abs(Float64(primal(tilt))) + (isfinite(rate) ? rate : 0.0)
+    widest = min(widest, _RATES_PER_PANEL / rate)
+    edges, edge = Float64[], hi
+    least = _MASS_LEFT * (hi - start) * cdf_ad_safe(d, hi)
+    while true
+        edge -= min(widest, (edge - start) / 2)
+        edge > lo || return edges
+        push!(edges, edge)
+        lo > start && continue
+        cdf_ad_safe(d, edge) * (edge - start) > least || return edges
+    end
+    return
+end
+struct _DayTerm{F, D, W, X} <: Function
+    f::F
+    delay::D
+    window::W
+    x::X
+end
+(k::_DayTerm)(t) = pdf_ad_safe(k.delay, t) * k.f(k.window, k.x - t)
+
+# `f`, one of `pdf`, `cdf` and `ccdf`, of the sum at `x`.
+function _over_day(f::F, d, x) where {F}
+    delay, window = _law_and_tilt(d.components)
+    low, high = x - maximum(window), x - minimum(window)
+    from, to = _max2(low, minimum(delay)), _min2(high, maximum(delay))
+    edges = _day_edges(delay, window.r, from, to)
+    term = _DayTerm(f, delay, window, x)
+    right = to
+    total = _outside_day(f, delay, low, high) + zero(term(to))
+    for i in eachindex(edges)
+        left = oftype(right, _fixed(edges, i))
+        total += gl_integrate(term, left, right, _DAY_GL)
+        right = left
+    end
+    primal(from) > primal(minimum(delay)) &&
+        return total + gl_integrate(term, from, right, _DAY_GL)
+    return total + cdf_ad_safe(delay, right) * f(window, x - right)
+end
+_outside_day(::typeof(cdf), delay, low, high) = cdf_ad_safe(delay, low)
+_outside_day(::typeof(ccdf), delay, low, high) = ccdf_ad_safe(delay, high)
+_outside_day(::typeof(pdf), delay, low, high) = zero(cdf_ad_safe(delay, low))
+
+for (numeric, f, below) in (
+        (:_numeric_pdf, :pdf, 0), (:_numeric_cdf, :cdf, 0),
+        (:_numeric_ccdf, :ccdf, 1),
+    )
+    @eval function $numeric(d::_TiltedSum, x::Real)
+        S = _quad_eltype(d, x)
+        if _is_small(S)
+            wide = Convolved(map(_double, d.components), d.method)
+            return convert(S, $numeric(wide, _double(x)))
+        end
+        _is_unknown(d, x) && return convert(S, NaN)
+        x <= minimum(d) && return convert(S, $below)
+        x < maximum(d) && _has_day_rule(d.components) ||
+            return $numeric(d, x, _law_points(d, typeof(x)))
+        return convert(S, _over_day($f, d, x))
+    end
+end
+# A batch only shares the mesh.
+for (batched, numeric) in (
+        (:_convolved_numeric_cdf_batched, :_numeric_cdf),
+        (:_convolved_numeric_pdf_batched, :_numeric_pdf),
+    )
+    @eval function $batched(d::_TiltedSum, xs::AbstractVector{<:Real})
+        _has_day_rule(d.components) &&
+            return _at_each($numeric, d, xs)
+        return _at_each($numeric, d, xs, _law_points(d, eltype(xs)))
+    end
 end
 
 # The numeric route integrates over the window, which is bounded and smooth.

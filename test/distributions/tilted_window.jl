@@ -340,3 +340,77 @@ end
         end
     end
 end
+
+@testitem "the rule over the window agrees with a solver of your choice" setup = [
+    TiltedSum,
+] begin
+    using ConvolvedDistributions: ConvolvedDistributions as CD, GaussLegendre
+    using Distributions
+
+    # A user's own law, with and without a known scale.
+    struct Scaled{D} <: ContinuousUnivariateDistribution
+        law::D
+    end
+    struct Unscaled{D} <: ContinuousUnivariateDistribution
+        law::D
+    end
+    for L in (:Scaled, :Unscaled)
+        for f in (:cdf, :ccdf, :pdf, :logpdf, :quantile)
+            @eval Distributions.$f(d::$L, x::Real) = $f(d.law, x)
+        end
+        @eval Distributions.minimum(d::$L) = minimum(d.law)
+        @eval Distributions.maximum(d::$L) = maximum(d.law)
+        @eval Distributions.params(d::$L) = params(d.law)
+        @eval Distributions.partype(d::$L) = partype(d.law)
+        @eval CD.map_params(g::G, d::$L) where {G} =
+            $L(CD.map_params(g, d.law))
+    end
+    CD.density_scale(d::Scaled) = CD.density_scale(d.law)
+
+    delays = (
+        LogNormal(1.5, 0.8), LogNormal(1.0, 0.05), LogNormal(0.5, 2.0),
+        Weibull(0.6, 3.0), Weibull(6.0, 3.0), Gamma(0.3, 2.0),
+        truncated(LogNormal(1.5, 0.8); upper = 5.0),
+        truncated(Weibull(2.0, 3.0); lower = 1.0),
+        Scaled(Weibull(1.5, 3.0)), Unscaled(Weibull(1.5, 3.0)),
+    )
+    chosen = NumericSolver(GaussLegendre(n = 200))
+    for delay in delays, r in (-0.9, 1.0e-7, 1.3, 30.0), w in (1.0, 7.0)
+        window = ExponentiallyTilted(0.0, w, r)
+        d = convolved(delay, window)
+        expected = CD.Convolved((delay, window), chosen)
+        for x in (0.3, 1.0, 2.4, 6.0, 12.0), f in (cdf, ccdf, pdf)
+            @test f(d, x) ≈ f(expected, x) rtol = 1.0e-8 atol = 1.0e-14
+        end
+        @test cdf(convolved(window, delay), 2.4) == cdf(d, 2.4)
+    end
+end
+
+@testitem "no jump where the number of panels changes" setup = [
+    TiltedSum,
+] begin
+    using ConvolvedDistributions: _day_edges
+    using Distributions
+    using ForwardDiff: derivative
+
+    for x in (0.8, 3.0), make in (s -> LogNormal(1.0, s), s -> Weibull(s, 3.0))
+        f(s) = cdf(tilted(make(s), 0.0, 1.0, 0.9), x)
+        panels(s) = length(_day_edges(make(s), 0.9, max(x - 1, 0.0), x))
+        sizes = range(0.05, 6.0; length = 2001)
+        changes = [
+            (a, b) for (a, b) in zip(sizes, sizes[2:end])
+                if panels(a) != panels(b)
+        ]
+        @test !isempty(changes)
+        for (a, b) in changes
+            # Close in on the change, where each side has its own panels.
+            for _ in 1:40
+                mid = (a + b) / 2
+                panels(mid) == panels(a) ? (a = mid) : (b = mid)
+            end
+            @test f(a) ≈ f(b) rtol = 1.0e-10 atol = 1.0e-14
+            before, after = derivative(f, a), derivative(f, b)
+            @test before ≈ after rtol = 1.0e-8 atol = 1.0e-12
+        end
+    end
+end
