@@ -37,8 +37,8 @@ _partner(::_Scaled, z, t) = z / t
 _partner(::_Quotient, z, t) = z * t
 _inverse(::_Sum, z, r) = z - r
 _inverse(::_Gap, z, r) = r - z
-_inverse(::_Scaled, z, r) = z / r
-_inverse(::_Quotient, z, r) = r / z
+_inverse(::_Scaled, z, r) = _end_ratio(z, r)
+_inverse(::_Quotient, z, r) = _end_ratio(r, z)
 _inverse_slope(::Union{_Sum, _Gap}, z, r) = one(r)
 _inverse_slope(::_Scaled, z, r) = z / r^2
 _inverse_slope(::_Quotient, z, r) = inv(abs(z))
@@ -303,12 +303,12 @@ _has_peak(d) = false
 _has_peak(d::Difference) = true
 _has_peak(d::Convolved) = any(_has_peak, d.components)
 function _peaks(d::Difference)
-    return minimum(d.x) - minimum(d.y), maximum(d.x) - maximum(d.y)
+    return _lower(d.x) - _lower(d.y), _upper(d.x) - _upper(d.y)
 end
 _peaks(d::Convolved) =
     _over_parts(+, first ∘ _peaks_or_ends, d.components),
     _over_parts(+, last ∘ _peaks_or_ends, d.components)
-_peaks_or_ends(d) = _has_peak(d) ? _peaks(d) : (minimum(d), maximum(d))
+_peaks_or_ends(d) = _has_peak(d) ? _peaks(d) : (_lower(d), _upper(d))
 
 _peak_powers(d, points) = map(_ -> oftype(points[1], Inf), (1, 2))
 function _peak_powers(d::Union{Difference, Convolved}, points)
@@ -712,7 +712,7 @@ function _whole_integral(q, op, quad::F, C, R, z, tlo, thi, points) where {F}
     D = _between_masses(C)
     # A CDF of `R` has its masses, and only a density leaves them out.
     S = q isa _Density ? _between_masses(R) : R
-    lo, hi = _max2(tlo, minimum(D)), _min2(thi, maximum(D))
+    lo, hi = _max2(tlo, _lower(D)), _min2(thi, _upper(D))
     return _mass_terms(q, op, C, R, D, S, z, tlo, thi) +
         _smooth_integral(q, op, quad, D, S, z, lo, hi, points)
 end
@@ -720,7 +720,7 @@ end
 function _smooth_integral(
         q::Q, op::O, quad::F, C, R, z, tlo, thi, points::_PairPoints{P}
     ) where {Q <: _Quantity, O <: _PairOp, F, P}
-    r1, r2 = minimum(R), maximum(R)
+    r1, r2 = _lower(R), _upper(R)
     T = float(
         promote_type(
             map(typeof, (z, tlo, thi, r1, r2))...,
@@ -736,7 +736,7 @@ function _smooth_integral(
     end
     k_low, k_high = _saturated(q, R, !up), _saturated(q, R, up)
     ends = _Ends{T, P}(
-        (T(minimum(C)), T(maximum(C))), (T(r1), T(r2)),
+        (T(_lower(C)), T(_upper(C))), (T(r1), T(r2)),
         points.cpowers, points.rpowers
     )
     at_c, at_r = _peaks_or_ends(C), _peaks_or_ends(R)
@@ -923,11 +923,11 @@ _tail_mass(q, C, side, t) =
 function _mass_between(d, side, near, t)
     if side > 0
         mass = cdf_ad_safe(d, t)
-        return primal(near) > primal(minimum(d)) ?
+        return primal(near) > primal(_lower(d)) ?
             mass - cdf_ad_safe(d, near) : mass
     end
     mass = _mass_above(d, t)
-    return primal(near) < primal(maximum(d)) ?
+    return primal(near) < primal(_upper(d)) ?
         mass - _mass_above(d, near) : mass
 end
 
@@ -1000,14 +1000,14 @@ end
 function _law_integral(q::_Quantity, d, z, points)
     op, C, R = _pair(d)
     quad = _panel_rule(d)
-    return _pair_integral(q, op, quad, C, R, z, minimum(C), maximum(C), points)
+    return _pair_integral(q, op, quad, C, R, z, _lower(C), _upper(C), points)
 end
 # A denominator on both sides of zero splits there: `R <= z t` turns into
 # `R >= z t` for a negative `t`.
 function _law_integral(q::_Quantity, d::Ratio, z, points)
     op, C, R = _pair(d)
     quad = _panel_rule(d)
-    lo, hi = minimum(C), maximum(C)
+    lo, hi = _lower(C), _upper(C)
     result = zero(_pair_float(C, R, _quad_float(typeof(z))))
     if hi > 0
         result += _pair_integral(
@@ -1145,7 +1145,7 @@ function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
     x = _expectation_points(X, points)
     return _pair_integral(
         _Expected(g), _Sum(), _fine_rule, X, _Everywhere(), 0.0,
-        minimum(X), maximum(X), x
+        _lower(X), _upper(X), x
     )
 end
 @noinline function _expectation_points(X, points)

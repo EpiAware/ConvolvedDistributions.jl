@@ -107,16 +107,16 @@ function _logmass_by_tails(::Type{T}, d, from, to) where {T}
     return _narrow(T, larger + log1mexp(smaller - larger))
 end
 
-_reaches_end(d, x) = primal(x) >= primal(maximum(d))
+_reaches_end(d, x) = primal(x) >= primal(_upper(d))
 # Whether `d` has no mass at or below `x`.
 function _none_below(d, x)
-    lo = primal(minimum(d))
+    lo = primal(_lower(d))
     return primal(x) < lo || (primal(x) == lo && !_starts_with_mass(d))
 end
 function _starts_with_mass(d)
     d isa Distributions.Distribution &&
         Distributions.value_support(typeof(d)) === Discrete && return true
-    return any(((x, _),) -> primal(x) == primal(minimum(d)), _masses(d))
+    return any(((x, _),) -> primal(x) == primal(_lower(d)), _masses(d))
 end
 # The count may be zero.
 _starts_with_mass(::Compound) = true

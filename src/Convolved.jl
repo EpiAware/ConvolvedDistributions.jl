@@ -326,8 +326,8 @@ function Base.eltype(::Type{<:Convolved{C}}) where {C <: Tuple}
     return Base.promote_op(+, map(eltype, fieldtypes(C))...)
 end
 
-minimum(d::Convolved) = _over_parts(+, minimum, d.components)
-maximum(d::Convolved) = _over_parts(+, maximum, d.components)
+minimum(d::Convolved) = _over_parts(+, _lower, d.components)
+maximum(d::Convolved) = _over_parts(+, _upper, d.components)
 
 function insupport(d::Convolved, x::Real)
     return _on_lattice(d, x) && minimum(d) <= x <= maximum(d)
