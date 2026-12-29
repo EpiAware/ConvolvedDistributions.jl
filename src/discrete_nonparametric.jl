@@ -295,6 +295,12 @@ end
 function convolve_pair(a::DiscreteNonParametric, b::DiscreteNonParametric)
     return _atom_combination(+, a, b)
 end
+# A mixture of values that need not be whole, as the table it is.
+_as_table(c) = c
+_as_table(c::UnivariateMixture{Discrete, <:Dirac}) =
+    support_kind(typeof(c)) === Discrete ? c :
+    _merge_atoms(map(part -> part.value, components(c)), probs(c))
+
 convolve_pair(a::DiscreteNonParametric, b::Dirac) =
     convolve_pair(a, DiscreteNonParametric([b.value], [1.0]))
 convolve_pair(a::Dirac, b::DiscreteNonParametric) = convolve_pair(b, a)

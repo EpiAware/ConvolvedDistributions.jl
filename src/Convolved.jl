@@ -211,7 +211,7 @@ function convolved(
     )
     length(components) >= 2 ||
         throw(ArgumentError("convolved needs at least two components"))
-    fixed, rest = _split_fixed(components)
+    fixed, rest = _split_fixed(map(_as_table, components))
     isempty(fixed) && return _checked_sum(rest, method, strict)
     shift = _over_parts(+, c -> c.value, fixed)
     isempty(rest) && return Dirac(shift)

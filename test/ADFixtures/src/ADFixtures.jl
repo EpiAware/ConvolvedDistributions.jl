@@ -655,6 +655,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [0.4, 1.5, 2.0]
     )
     _push!(
+        "Convolved with a mixture of fitted Dirac values",
+        θ -> begin
+            waits = MixtureModel([Dirac(θ[1]), Dirac(θ[2])], [θ[3], 1 - θ[3]])
+            logpdf(convolved(Gamma(θ[4], 1.3), waits), 6.0) +
+                cdf(convolved(Uniform(0.0, 1.0), waits), 3.2)
+        end,
+        [2.5, 3.6, 0.3, 2.0]
+    )
+    _push!(
         "User type that is no Distribution+Uniform cdf and ccdf",
         (θ, xs) -> begin
             delay, window = _PlainWaiting(θ[1]), Uniform(0.0, θ[2])
