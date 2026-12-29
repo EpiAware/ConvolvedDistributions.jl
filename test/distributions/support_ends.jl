@@ -21,3 +21,15 @@
         @test _upper(d) === maximum(d)
     end
 end
+
+@testitem "The end of a count has one type" begin
+    using Distributions
+
+    poisson, binomial = Poisson(1.0), Binomial(3, 0.5)
+    nested = compound(compound(poisson, poisson), poisson)
+    for d in (nested, product(poisson, binomial), convolved(poisson, binomial))
+        @test (@inferred maximum(d)) === Inf
+    end
+    @test (@inferred maximum(compound(binomial, binomial))) === 9
+    @test (@inferred maximum(product(binomial, binomial))) === 9
+end

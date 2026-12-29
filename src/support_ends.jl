@@ -6,6 +6,8 @@
 
 _lower(d) = minimum(d)
 _upper(d) = maximum(d)
+# This is the integer `0` or `Inf`, and Enzyme refuses a value of two types.
+_upper(d::Poisson) = float(maximum(d))
 _lower(d::Distributions.AffineDistribution) =
     _moved_end(d, primal(d.σ) > 0 ? _lower(d.ρ) : _upper(d.ρ))
 _upper(d::Distributions.AffineDistribution) =
@@ -14,7 +16,6 @@ _moved_end(d, x) = isinf(primal(x)) ?
     _infinity(_end_type(d.μ, d.σ, x), primal(d.σ) * primal(x)) :
     _shift_scale(d.μ, d.σ, x)
 # `u * v` for two ends. A zero end by an infinite one gives zero, not `NaN`.
-# As floats, since the last count of a `Poisson` can be `0` or `Inf`.
 _end_product(u, v) = _end_times(float(u), float(v))
 _end_product(u::Integer, v::Integer) = u * v
 function _end_times(u, v)
