@@ -335,11 +335,8 @@ end
 # strictly constant wrt AD parameters.
 function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
     lo, hi = _fourier_leaf_bounds(d)
-    # The outer panels run from the window ends to the outermost quantile
-    # breaks, so the 1e-6 tails beyond those breaks are not dropped.
-    breaks = vcat(lo, _panel_breaks(d, lo, hi), hi)
     wmax = isempty(ws) ? 0.0 : Float64(ws[end])
-    ts, wts = _cf_nodes(breaks, wmax)
+    ts, wts = _cf_nodes(d, lo, hi, wmax)
 
     if isempty(ts)
         Tz = promote_type(Tw, typeof(pdf_ad_safe(d, Tw(lo))))
@@ -355,12 +352,16 @@ function _leaf_cf_grid(d, ws::AbstractVector{Tw}) where {Tw <: AbstractFloat}
     return cos_table * dens, sin_table * dens
 end
 
-# Quadrature nodes and weights of the leaf characteristic function over the
-# panels `breaks`, as Float64 constants of the primal bounds. The sub-panel
-# count follows the phase `wmax * span` alone, so control flow never depends on
-# the differentiated parameters; every AD backend treats the result as a
-# constant.
-function _cf_nodes(breaks::AbstractVector, wmax::Real)
+# Quadrature nodes and weights of the characteristic function of the leaf `d`
+# from `lo` to `hi`, as Float64 constants of the primal bounds. The panels meet
+# at the mesh points of `d` but the outermost, and run to both ends, so the
+# tails are not dropped.
+# The sub-panel count follows the phase `wmax * span` alone, so control flow
+# never depends on the differentiated parameters; every AD backend treats the
+# result as a constant.
+function _cf_nodes(d, lo, hi, wmax::Real)
+    _, inside..., _ = _mesh_points(d, Float64)
+    breaks = [lo; filter(t -> lo < t < hi, collect(inside)); hi]
     nodes = _PANEL_GL.nodes
     weights = _PANEL_GL.weights
     ts = Float64[]
@@ -486,7 +487,7 @@ function _fourier_coeffs(d, n::Int, ::Type{Tw}) where {Tw <: AbstractFloat}
     return a, b, Ak
 end
 
-function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
+function _fourier_pdf_from_coeffs(d, x::Real, a::Float64, b::Float64, Ak)
     T = promote_type(float(typeof(x)), float(safe_partype(d)), eltype(Ak))
     isnan(x) && return convert(T, NaN)
     (x <= minimum(d) || x >= maximum(d)) && return zero(T)
@@ -510,7 +511,7 @@ function _fourier_pdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
     return max(acc, zero(acc))
 end
 
-function _fourier_cdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
+function _fourier_cdf_from_coeffs(d, x::Real, a::Float64, b::Float64, Ak)
     T = promote_type(float(typeof(x)), float(safe_partype(d)), eltype(Ak))
     isnan(x) && return convert(T, NaN)
     x <= minimum(d) && return zero(T)
@@ -538,98 +539,20 @@ function _fourier_cdf_from_coeffs(a::Float64, b::Float64, Ak, d, x::Real)
     return clamp(acc, zero(acc), one(acc))
 end
 
-function _fourier_pdf(d, n::Int, x::Real)
+# `from_coeffs` at a point or at each of a vector of them, which share one set
+# of coefficients.
+function _fourier_at(from_coeffs::F, d, n::Int, x) where {F}
     _check_fourier_support(d)
-    Tw = promote_type(
-        typeof(primal(zero(float(safe_partype(d))))),
-        typeof(primal(float(x)))
-    )
-    a, b, Ak = _fourier_coeffs(d, n, Tw)
-    return _fourier_pdf_from_coeffs(a, b, Ak, d, x)
+    plain(T) = typeof(primal(zero(float(T))))
+    Tw = promote_type(plain(safe_partype(d)), plain(eltype(x)))
+    coeffs = _fourier_coeffs(d, n, Tw)
+    x isa Real && return from_coeffs(d, x, coeffs...)
+    return _at_each(from_coeffs, d, x, coeffs...)
 end
 
-function _fourier_pdf(d, n::Int, xs::AbstractVector{<:Real})
-    _check_fourier_support(d)
-    Tw = promote_type(
-        typeof(primal(zero(float(safe_partype(d))))),
-        typeof(primal(float(zero(eltype(xs)))))
-    )
-    a, b, Ak = _fourier_coeffs(d, n, Tw)
-    return _fourier_eval(_fourier_pdf_from_coeffs, a, b, Ak, d, xs)
-end
-
-function _fourier_logpdf(d, n::Int, x::Real)
-    p = _fourier_pdf(d, n, x)
-    T = typeof(p)
-    isnan(x) && return convert(T, NaN)
-    insupport(d, x) || return convert(T, -Inf)
-    return p <= 0 ? convert(T, -Inf) : log(p)
-end
-
-function _fourier_logpdf(d, n::Int, xs::AbstractVector{<:Real})
-    ps = _fourier_pdf(d, n, xs)
-    T = eltype(ps)
-    out = Vector{T}(undef, length(xs))
-    for i in eachindex(xs)
-        out[i] = _fourier_logpdf_point(d, xs[i], ps[i], T)
-    end
-    return out
-end
-
-function _fourier_logpdf_point(d, xi, p, ::Type{T}) where {T}
-    isnan(xi) && return convert(T, NaN)
-    insupport(d, xi) || return convert(T, -Inf)
-    return p <= 0 ? convert(T, -Inf) : log(p)
-end
-
-# Evaluate `from_coeffs` at every point of `xs` with a plain loop, not a `map`
-# closure: the closure would hold the constant coefficient arrays next to the
-# differentiated law, which Enzyme without runtime activity rejects.
-function _fourier_eval(from_coeffs::F, a, b, Ak, d, xs) where {F}
-    isempty(xs) && return map(xi -> from_coeffs(a, b, Ak, d, xi), xs)
-    first_value = from_coeffs(a, b, Ak, d, xs[firstindex(xs)])
-    out = Vector{typeof(first_value)}(undef, length(xs))
-    for (j, i) in enumerate(eachindex(xs))
-        out[j] = from_coeffs(a, b, Ak, d, xs[i])
-    end
-    return out
-end
-
-function _fourier_cdf(d, n::Int, x::Real)
-    _check_fourier_support(d)
-    Tw = promote_type(
-        typeof(primal(zero(float(safe_partype(d))))),
-        typeof(primal(float(x)))
-    )
-    a, b, Ak = _fourier_coeffs(d, n, Tw)
-    return _fourier_cdf_from_coeffs(a, b, Ak, d, x)
-end
-
-function _fourier_cdf(d, n::Int, xs::AbstractVector{<:Real})
-    _check_fourier_support(d)
-    Tw = promote_type(
-        typeof(primal(zero(float(safe_partype(d))))),
-        typeof(primal(float(zero(eltype(xs)))))
-    )
-    a, b, Ak = _fourier_coeffs(d, n, Tw)
-    return _fourier_eval(_fourier_cdf_from_coeffs, a, b, Ak, d, xs)
-end
-
-function _fourier_logcdf(d, n::Int, x::Real)
-    c = _fourier_cdf(d, n, x)
-    T = typeof(c)
-    isnan(x) && return convert(T, NaN)
-    return c <= 0 ? convert(T, -Inf) : log(c)
-end
-
-function _fourier_ccdf(d, n::Int, x::Real)
-    c = _fourier_cdf(d, n, x)
-    return one(c) - c
-end
-
-function _fourier_logccdf(d, n::Int, x::Real)
-    q = _fourier_ccdf(d, n, x)
-    T = typeof(q)
-    isnan(x) && return convert(T, NaN)
-    return q <= 0 ? convert(T, -Inf) : log(q)
-end
+_fourier_pdf(d, n, x) = _fourier_at(_fourier_pdf_from_coeffs, d, n, x)
+_fourier_cdf(d, n, x) = _fourier_at(_fourier_cdf_from_coeffs, d, n, x)
+_fourier_ccdf(d, n, x) = map(p -> 1 - p, _fourier_cdf(d, n, x))
+_fourier_logpdf(d, n, x) = map(_log_or_none, _fourier_pdf(d, n, x))
+_fourier_logcdf(d, n, x) = map(_log_or_none, _fourier_cdf(d, n, x))
+_fourier_logccdf(d, n, x) = map(_log_or_none, _fourier_ccdf(d, n, x))

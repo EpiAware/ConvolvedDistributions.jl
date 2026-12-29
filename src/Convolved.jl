@@ -550,31 +550,6 @@ _window_sentinel(::Type{Float16}) = Float16(1.0e4)
     return _over_parts(+, c -> _window_quantile(c, p), d.components)
 end
 
-# Interior panel breaks for the quantile-panelled quadrature: the integration
-# component's `_PANEL_PROBS` quantiles that fall
-# strictly inside the primal window `(lo, hi)`, in increasing order
-# (quantiles are monotone in `p`). Like the window clamp above, the
-# breaks are quadrature hyperparameters — just *where* to split — so
-# they are computed on AD-stripped params (`_window_quantile`) and stay
-# non-differentiated constants across every AD backend.
-@noinline function _panel_breaks(
-        comp, lo::T, hi::T
-    ) where {T <: Union{Float16, Float32, Float64}}
-    # Sized once for every probability and shrunk to the interior count, so
-    # the scalar quadrature allocates one small vector per call instead of
-    # growing one `push!` at a time.
-    breaks = Vector{T}(undef, length(_PANEL_PROBS))
-    n = 0
-    for point in panel_points(_primal_law(comp), _PANEL_PROBS)
-        b = T(point)
-        if lo < b < hi
-            n += 1
-            @inbounds breaks[n] = b
-        end
-    end
-    return resize!(breaks, n)
-end
-
 # `q` (an occurrence probability) as the working float type `T`: the mass a
 # defective law's cdf saturates at. A plain `Float64` is converted to `T` so
 # `Float32` routes keep one concrete type; an AD number (a defective

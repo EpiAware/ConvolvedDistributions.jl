@@ -76,14 +76,6 @@ const _CONVOLVED_NODES = 192
 # Default rule for the convolution quadrature, built once at load.
 const _CONVOLVED_GL = _GL(_CONVOLVED_NODES)
 
-# Interior split probabilities of a characteristic function by quadrature. They
-# step geometrically toward each tail, so node density follows the law's mass
-# and no panel spans orders of magnitude of density.
-const _PANEL_PROBS = (
-    1.0e-6, 1.0e-4, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99,
-    1 - 1.0e-4, 1 - 1.0e-6,
-)
-
 # The rule applied to each quadrature panel.
 const _PANEL_GL = _GL(10)
 # That of the panels between the mesh points of a pair. Its nodes set the

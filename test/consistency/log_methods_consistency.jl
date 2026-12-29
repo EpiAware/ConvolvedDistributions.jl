@@ -132,12 +132,12 @@ end
 
 @testitem "quadrature has no jump where its panels meet" begin
     using Distributions
-    using ConvolvedDistributions: _PANEL_PROBS
+    using ConvolvedDistributions: _MESH_LEVELS
 
     # Panels meet at quantiles of the part that is integrated over, which evenly
     # spaced points can miss.
     x, y = Gamma(2.0, 1.0), LogNormal(0.5, 0.4)
-    joins = [quantile(y, p) for p in _PANEL_PROBS]
+    joins = [quantile(y, p) for p in _MESH_LEVELS]
     @test !isempty(joins)
     h = 1.0e-6
     for d in (convolved(x, y), difference(x, y), product(x, y), ratio(x, y)),
