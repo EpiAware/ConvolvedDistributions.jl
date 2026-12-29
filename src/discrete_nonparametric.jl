@@ -295,6 +295,9 @@ end
 function convolve_pair(a::DiscreteNonParametric, b::DiscreteNonParametric)
     return _atom_combination(+, a, b)
 end
+convolve_pair(a::DiscreteNonParametric, b::Dirac) =
+    convolve_pair(a, DiscreteNonParametric([b.value], [1.0]))
+convolve_pair(a::Dirac, b::DiscreteNonParametric) = convolve_pair(b, a)
 
 function difference_pair(x::DiscreteNonParametric, y::DiscreteNonParametric)
     return _atom_combination(-, x, y)

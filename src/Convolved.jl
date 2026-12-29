@@ -123,8 +123,11 @@ const _SingleConvolved = Convolved{<:Tuple{UnivariateDistribution}}
 Create the distribution of a sum of independent delays (a convolution).
 
 Accepts either two or more positional component distributions, or a
-single vector/tuple of components. Returns a [`Convolved`](@ref)
-distribution.
+single vector/tuple of components.
+
+A `Dirac` component is a delay of fixed length, which may be a parameter to
+fit. It moves the sum of the others, so the result is that sum plus the fixed
+length.
 
 # Arguments
 - `components`: Two or more `UnivariateDistribution`s, or a vector/tuple
@@ -154,7 +157,9 @@ distribution.
   the route after construction instead of asserting it up front.
 
 # Returns
-- A [`Convolved`](@ref) distribution of the sum of the components.
+- A [`Convolved`](@ref) distribution of the sum of the components. With a
+  `Dirac` beside a continuous component it is the law of the others plus a
+  number, and with every component a `Dirac` it is a `Dirac`.
 
 # Examples
 ```jldoctest
@@ -173,9 +178,13 @@ dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
     method = NumericSolver())
 round(cdf(dn, 2.0); digits = 10)
 
+# A step of fixed length moves the rest
+moved = convolved(Gamma(2.0, 1.0), LogNormal(1.5, 0.5), Dirac(2.5))
+cdf(moved, 7.5) == cdf_at_5
+
 # output
 
-0.672639577
+true
 ```
 
 # See also
@@ -186,20 +195,14 @@ function convolved(
         components::AbstractVector;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    length(components) >= 2 ||
-        throw(ArgumentError("convolved needs at least two components"))
-    d = Convolved(Tuple(components); method = method)
-    _check_route(d, strict)
-    return d
+    return convolved(Tuple(components); method = method, strict = strict)
 end
 
 function convolved(
         c1, c2, rest...;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
     )
-    d = Convolved((c1, c2, rest...); method = method)
-    _check_route(d, strict)
-    return d
+    return convolved((c1, c2, rest...); method = method, strict = strict)
 end
 
 function convolved(
@@ -208,10 +211,41 @@ function convolved(
     )
     length(components) >= 2 ||
         throw(ArgumentError("convolved needs at least two components"))
+    fixed, rest = _split_fixed(components)
+    isempty(fixed) && return _checked_sum(rest, method, strict)
+    shift = _over_parts(+, c -> c.value, fixed)
+    isempty(rest) && return Dirac(shift)
+    _check_components(rest)
+    length(rest) == 1 && return _moved_by(only(rest), shift)
+    return _checked_sum(rest, method, strict) + shift
+end
+_moved_by(d::UnivariateDistribution, shift) = d + shift
+_moved_by(d, shift) = throw(
+    ArgumentError(
+        "convolved can add a fixed step to a `UnivariateDistribution`, and " *
+            "a $(typeof(d)) is not one"
+    )
+)
+function _checked_sum(components, method, strict)
     d = Convolved(components; method = method)
     _check_route(d, strict)
     return d
 end
+
+# The `Dirac` components, which only move the others, and the rest. Beside
+# discrete components alone they are left in, as rounding can put a point of a
+# shifted law beside its atom.
+function _split_fixed(components)
+    rest = _not_fixed(components...)
+    !isempty(rest) && all(_is_discrete_leaf, rest) && return (), components
+    return _only_fixed(components...), rest
+end
+_only_fixed() = ()
+_only_fixed(c, others...) = _only_fixed(others...)
+_only_fixed(c::Dirac, others...) = (c, _only_fixed(others...)...)
+_not_fixed() = ()
+_not_fixed(c, others...) = (c, _not_fixed(others...)...)
+_not_fixed(::Dirac, others...) = _not_fixed(others...)
 
 # The component-family names for a `strict = true` construction error
 # (see `_check_strict` in interface.jl).
