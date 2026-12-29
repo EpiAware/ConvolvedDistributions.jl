@@ -214,15 +214,6 @@ _end_powers(comp, points) = (
     _end_power(points, primal(minimum(comp)), 1),
     _end_power(reverse(points), primal(maximum(comp)), -1),
 )
-# The density does not stop short of a bound inside the support, so the power
-# there is one. Far out in a tail the quantiles have too few digits to show it.
-function _end_powers(d::Truncated, points::_MeshPoints{T}) where {T}
-    lower = primal(minimum(d.untruncated)) < primal(minimum(d)) ? one(T) :
-        _end_power(points, primal(minimum(d)), 1)
-    upper = primal(maximum(d.untruncated)) > primal(maximum(d)) ? one(T) :
-        _end_power(reverse(points), primal(maximum(d)), -1)
-    return lower, upper
-end
 function _end_power(points::_MeshPoints{T}, s, side) where {T}
     isfinite(s) && !isnan(first(points)) || return T(Inf)
     # Next to an end away from zero the innermost quantiles can round to it.
@@ -1170,8 +1161,16 @@ function _whole_expectation_points(law, points)
     none = (Inf, Inf)
     return _PairPoints{Float64}(
         # The other component is `r = -t`.
-        x, map(-, reverse(points)), _mesh_powers(X, x), none,
+        x, map(-, reverse(points)), _cut_powers(X, _mesh_powers(X, x)), none,
         _peak_powers(X, x), none
     )
+end
+# The density does not stop short of a bound inside the support, so the power
+# there is one. Far out in a tail the quantiles have too few digits to show it.
+_cut_powers(d, powers) = powers
+function _cut_powers(d::Truncated, (lower, upper))
+    law = d.untruncated
+    return primal(minimum(law)) < primal(minimum(d)) ? one(lower) : lower,
+        primal(maximum(law)) > primal(maximum(d)) ? one(upper) : upper
 end
 const _NO_POINTS = map(_ -> NaN, _MESH_LEVELS)

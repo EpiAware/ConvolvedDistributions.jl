@@ -165,3 +165,92 @@ end
         truncated(censored(Gamma(2.0, 1.0); upper = 5.0); upper = 4.0)
     )
 end
+
+@testitem "Truncated mixtures with parts far apart" begin
+    using ConvolvedDistributions: cumulants
+    using Distributions
+
+    # A mixture is that of its truncated parts, however wide the gap and
+    # however little is on the far side of it.
+    function cut_parts(laws, weights, lower, upper)
+        cut = [truncated(law, lower, upper) for law in laws]
+        kept = [w * c.tp for (w, c) in zip(weights, cut)]
+        some = kept .> 0
+        return cumulants(MixtureModel(cut[some], kept[some] ./ sum(kept)))
+    end
+    apart = (
+        ([Normal(0.0, 1.0), Normal(1000.0, 1.0)], [0.99, 0.01]),
+        ([Gamma(2.0, 1.0), Gamma(1.0e4, 0.1)], [1 - 1.0e-9, 1.0e-9]),
+        ([Poisson(2.0), Poisson(400.0)], [0.9, 0.1]),
+        ([Normal(-500.0, 0.1), Gamma(2.0, 1.0)], [0.2, 0.8]),
+    )
+    for (laws, weights) in apart, (lower, upper) in ((1, nothing), (nothing, 4))
+        got = cumulants(truncated(MixtureModel(laws, weights), lower, upper))
+        expected = cut_parts(laws, weights, lower, upper)
+        @test all(isapprox.(got, expected; rtol = 1.0e-8))
+    end
+
+    # The mixture is inside another law here.
+    delay, far = Gamma(2.0, 1.0), Normal(1000.0, 1.0)
+    weights = [0.99, 0.01]
+    mix = MixtureModel([Gamma(3.0, 1.0), far], weights)
+    inside = (
+        x -> convolved(x, delay), x -> convolved(delay, x),
+        x -> convolved(convolved(x, delay), Uniform(0.0, 1.0)),
+        x -> difference(x, delay), x -> difference(delay, x),
+    )
+    for make in inside
+        got = cumulants(truncated(make(mix); lower = 1.0))
+        laws = [make(Gamma(3.0, 1.0)), make(far)]
+        expected = cut_parts(laws, weights, 1.0, nothing)
+        @test all(isapprox.(got, expected; rtol = 1.0e-7))
+    end
+    apart = MixtureModel([Gamma(3.0, 1.0), Gamma(1.0e4, 0.1)], weights)
+    for make in (x -> product(x, delay), x -> ratio(x, Gamma(8.0, 1.0)))
+        got = cumulants(truncated(make(apart); upper = 1.0e4))
+        laws = make.(components(apart))
+        expected = cut_parts(laws, weights, nothing, 1.0e4)
+        @test all(isapprox.(got, expected; rtol = 1.0e-7))
+    end
+end
+
+@testitem "Truncated laws with values off the whole numbers" begin
+    using ConvolvedDistributions: cumulants
+    using Distributions
+
+    table = DiscreteNonParametric([0.5, 1.5, 3.25], [0.2, 0.3, 0.5])
+    cases = (
+        (Poisson(2.0) + 0.5, 0.5:60),
+        (0.5 * Poisson(2.0), 0:0.5:30),
+        (-0.5 * Poisson(2.0), -30:0.5:0),
+        (-0.25 * Binomial(9, 0.4) + 2.0, -0.25:0.25:2),
+        (2.0 * table, [1.0, 3.0, 6.5]),
+        (MixtureModel([table, table + 0.25]), 0.5:0.25:3.5),
+        (MixtureModel([Poisson(2.0) + 0.5, Poisson(3.0)]), 0:0.5:60),
+        (MixtureModel([Dirac(2.5), Dirac(0.5)], [0.2, 0.8]), [0.5, 2.5]),
+    )
+    for (d, values) in cases,
+            (lower, upper) in ((nothing, 3), (values[2], nothing))
+
+        kept = filter(
+            x -> something(lower, -Inf) <= x <= something(upper, Inf), values
+        )
+        p = pdf.(d, kept)
+        expected = cumulants(DiscreteNonParametric(kept, p ./ sum(p)))
+        got = cumulants(truncated(d, lower, upper))
+        @test all(isapprox.(got, expected; rtol = 1.0e-9, atol = 1.0e-12))
+    end
+
+    # The values of a sum are not listed anywhere, and a random sum of delays
+    # has a mass at zero.
+    refused = (
+        convolved(Poisson(2.0), table), difference(table, Poisson(2.0)),
+        compound(Poisson(1.0), Gamma(2.0, 1.0)),
+    )
+    for d in refused, f in (mean, var, skewness, kurtosis, cumulants)
+        @test_throws ArgumentError f(truncated(d; upper = 4.0))
+    end
+    cases = truncated(compound(Poisson(2.0), Poisson(3.0)); upper = 9)
+    p = pdf.(cases, 0:9)
+    @test mean(cases) ≈ sum(p .* (0:9))
+end

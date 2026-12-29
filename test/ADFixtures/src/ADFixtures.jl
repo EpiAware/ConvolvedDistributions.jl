@@ -1819,6 +1819,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 0.4]
     )
     _push!(
+        "Cumulants of truncated mixtures and moved counts",
+        θ -> begin
+            mix = MixtureModel([Gamma(θ[1], 1.0), Gamma(3.0, θ[2])], [0.4, 0.6])
+            return sum_cut(mix, θ[3], nothing) +
+                sum_cut(convolved(mix, LogNormal(0.0, 0.5)), θ[3], nothing) +
+                sum_cut(θ[2] * Poisson(θ[1]) + 0.5, nothing, 6.0)
+        end,
+        [2.0, 0.8, 1.2]
+    )
+    _push!(
         "Skewness and kurtosis of a sum with a truncated part",
         θ -> shape_of(
             convolved(

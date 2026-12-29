@@ -16,6 +16,9 @@ what is left does not count, which is far out where the tail is heavy. A moment
 that is infinite gives `Inf` or `-Inf`, and one that the tail does not settle
 gives `NaN`.
 
+A truncated random sum of delays gives an `ArgumentError`, as does a truncated
+sum, difference, product or ratio of counts that are not all whole numbers.
+
 # Arguments
 - `d`: a law from `truncated`.
 
@@ -50,11 +53,14 @@ function _truncated_moments(d, orders)
     return _replayed(_moments_of_orders, d, orders)
 end
 function _moments_of_orders(d, orders)
-    whole = _over_values(one, d, 0)
-    middle = _over_values(identity, d, 1) / whole
+    # The parts of a mixture can be of types that are not known.
+    T = _moment_float(d)
+    over(g::G, k) where {G} = convert(T, _over_values(g, d, k))::T
+    whole = over(one, 0)
+    middle = over(identity, 1) / whole
     return map(orders) do k
         k == 1 && return middle
-        return _over_values(x -> _power(x - middle, k), d, k) / whole
+        return over(x -> _power(x - middle, k), k) / whole
     end
 end
 # Multiplied out, as a derivative of `^` can take the log of a negative number
@@ -65,15 +71,59 @@ function _power(x, k)
     return k == 3 ? square * x : square * square
 end
 
-# The expectation of `g`, which grows as `x^k`.
+# The expectation of `g`, which grows as `x^k`. A mixture is taken a part at a
+# time, as its quantiles do not show a part that is far from the rest.
 function _over_values(g::G, d, k) where {G}
+    parts = _moment_parts(d)
+    _is_whole(parts) && return _over_part(g, d, k)
+    total = zero(_moment_float(d))
+    for (w, part) in _unpaired(parts)
+        total += w * _over_values(g, part, k)
+    end
+    return total
+end
+const _Pair = Union{Convolved, Difference, Product, Ratio}
+_moment_parts(d) = mixture_parts(d)
+_moment_parts(d::Truncated{<:_Pair}) =
+    _truncated_parts(d, _moment_parts(d.untruncated))
+# A sum with a mixture in it is a mixture of sums.
+_moment_parts(d::_Pair) = _split(d, (), _parts(d))
+_split(d, before, ::Tuple{}) = ((1, d),)
+function _split(d, before, laws)
+    law, after = first(laws), Base.tail(laws)
+    parts = _moment_parts(law)
+    _is_whole(parts) && return _split(d, (before..., law), after)
+    return map_parts(c -> _with_parts(d, (before..., c, after...)), parts)
+end
+_with_parts(d::Convolved, laws) = Convolved(laws, d.method)
+_with_parts(d::Difference, (x, y)) = Difference(x, y; method = d.method)
+_with_parts(d::Product, (x, y)) = Product(x, y; method = d.method)
+_with_parts(d::Ratio, (x, y)) = Ratio(x, y; method = d.method)
+
+_moment_float(d) = float(
+    promote_type(safe_partype(d), typeof(_lower(d)), typeof(_upper(d)))
+)
+function _over_part(g::G, d, k) where {G}
+    _is_listed(d.untruncated) || _no_moment(mean, d)
     low, high = _settled_end(d, k, -1), _settled_end(d, k, 1)
-    lo, hi = _lower(d), _upper(d)
-    T = promote_type(Float64, safe_partype(d), typeof(lo), typeof(hi))
+    T = _moment_float(d)
     # Two infinite ends of an odd moment have no sum.
     isfinite(low) && isfinite(high) || return T(low + high)
     return T(_between_ends(g, d, low, high))
 end
+# The values of a shifted or scaled count are those of the count, moved.
+const _MovedCount = Distributions.AffineDistribution{<:Real, Discrete}
+function _over_part(g::G, d::Truncated{<:_MovedCount}, k) where {G}
+    law = d.untruncated
+    ends = (_primal_or(d.lower, -Inf), _primal_or(d.upper, Inf))
+    lower, upper =
+        minmax(map(x -> (x - primal(law.μ)) / primal(law.σ), ends)...)
+    counts = truncated_ad_safe(law.ρ, lower, upper)
+    return _over_part(x -> g(law.μ + law.σ * x), counts, k)
+end
+_primal_or(::Nothing, x) = x
+_primal_or(x, _) = Float64(primal(x))
+
 function _between_ends(
         g::G, d::Truncated{<:Any, Continuous}, low, high
     ) where {G}
@@ -91,9 +141,19 @@ function _between_ends(
     return sum(x -> g(x) * pdf_ad_safe(d, x), _values(d.untruncated, low, high))
 end
 _values(d, low, high) = ceil(Int, low):floor(Int, high)
-_values(d::DiscreteNonParametric, low, high) =
+_values(d::Union{DiscreteNonParametric, Dirac}, low, high) =
     filter(x -> low <= primal(x) <= high, support(d))
 _values(d::Truncated, low, high) = _values(d.untruncated, low, high)
+
+# Whether `d` has a density to integrate, or values that `_values` gives. A sum
+# of counts with a part off the whole numbers has neither.
+_is_listed(d) = !_is_discrete_leaf(d) || support_kind(typeof(d)) === Discrete
+_is_listed(::Union{DiscreteNonParametric, Dirac, _MovedCount}) = true
+_is_listed(d::Truncated) = _is_listed(d.untruncated)
+_is_listed(d::_Pair) = support_kind(typeof(d)) === Discrete ||
+    !all(_is_discrete_leaf, _parts(d))
+# A random sum of delays has a mass at zero, by which the panels are too wide.
+_is_listed(d::Compound) = support_kind(typeof(d)) === Discrete
 
 # The lower end of the support for `side` of `-1` and the upper for `1`, or
 # where an infinite one can be cut. That is where `x^(k + 1)` times the density
@@ -108,6 +168,10 @@ _values(d::Truncated, low, high) = _values(d.untruncated, low, high)
     step = Float64(_window_quantile(law, 0.75)) -
         Float64(_window_quantile(law, 0.25))
     step > 0 || (step = max(abs(middle), 1.0))
+    # The density can be nearly zero before here, between two peaks.
+    far = Float64(
+        _window_quantile(law, side > 0 ? 1 - _CONVOLVED_TAIL : _CONVOLVED_TAIL)
+    )
     counts = support_kind(typeof(d)) === Discrete
     most = before = now = -Inf
     for i in 0:_MOST_DOUBLINGS
@@ -117,7 +181,7 @@ _values(d::Truncated, low, high) = _values(d.untruncated, low, high)
         before = now
         now = (k + 1) * log(u) + Float64(logpdf(law, x))
         most = max(most, now)
-        now < most + _LOG_SETTLED && return x
+        now < most + _LOG_SETTLED && !(side * x < side * far) && return x
     end
     now > before - 1.0e-3 && return side^k * Inf
     return NaN
