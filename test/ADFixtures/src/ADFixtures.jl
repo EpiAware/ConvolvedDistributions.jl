@@ -1783,7 +1783,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
     )
     # In the bounds as well as the parameters. `Distributions` cannot build a
     # truncated `Poisson` from a rate that is differentiated.
-    sum_cut(d, lower, upper) = sum(cumulants(truncated_ad_safe(d, lower, upper)))
+    sum_cut(d, lower, upper) =
+        sum(cumulants(truncated_ad_safe(d, lower, upper)))
     _push!(
         "Cumulants of delays truncated above",
         θ -> sum_cut(Gamma(θ[1], θ[2]), nothing, θ[3]) +
