@@ -121,6 +121,9 @@ via a 1D characteristic-function Fourier cosine (COS) expansion.
 Uses `n` cosine modes on a fixed primal support window, computing real and
 imaginary characteristic-function components purely in real arithmetic so
 automatic differentiation preserves parameter derivatives across backends.
+A vector of points shares one expansion, so one call is quicker than one for
+each point.
+
 [`AnalyticalSolver`](@ref) selects it for a continuous sum or difference tree of
 three or more leaves with no closed form, where the densities are smooth, the
 value is not far in a tail, and it is faster than quadrature. That is so for a

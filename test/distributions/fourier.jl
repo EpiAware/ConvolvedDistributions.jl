@@ -263,3 +263,40 @@ end
     @test safe_partype(difference(convolved(a, dual), b)) <: ForwardDiff.Dual
     @test safe_partype(convolved(a, difference(a, dual), b)) <: D
 end
+
+@testitem "A vector of points shares one set of Fourier coefficients" begin
+    using Distributions
+
+    # A `LogNormal` that counts the calls to its density.
+    struct Counted <: ContinuousUnivariateDistribution
+        law::LogNormal{Float64}
+        calls::Base.RefValue{Int}
+    end
+    for f in (:minimum, :maximum, :mean, :var, :std)
+        @eval Distributions.$f(d::Counted) = $f(d.law)
+    end
+    for f in (:cdf, :logpdf, :quantile)
+        @eval Distributions.$f(d::Counted, x::Real) = $f(d.law, x)
+    end
+    function Distributions.pdf(d::Counted, x::Real)
+        d.calls[] += 1
+        return pdf(d.law, x)
+    end
+
+    law = Counted(LogNormal(0.5, 0.4), Ref(0))
+    xs = [-1.0, 1.0, 3.0, 5.0, 9.0, Inf]
+    method = FourierSolver()
+    for d in (
+                convolved(law, Gamma(2.0, 1.0); method),
+                difference(law, Gamma(2.0, 1.0); method),
+            ),
+            f in (pdf, logpdf, cdf, logcdf, ccdf, logccdf)
+        by_point = map(x -> f(d, x), xs)
+        law.calls[] = 0
+        f(d, 3.0)
+        for_one = law.calls[]
+        @test for_one > 0
+        @test f(d, xs) == by_point
+        @test law.calls[] == 2 * for_one
+    end
+end
