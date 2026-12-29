@@ -5,7 +5,7 @@
 # force the numeric Gauss-Legendre quadrature. The default constructors wrap
 # the package's lightweight `GaussLegendre` solver.
 
-@doc "
+@doc raw"""
 Abstract type for solver methods used in CDF/PDF computation.
 
 Subtypes determine whether analytical solutions are preferred or
@@ -15,7 +15,7 @@ numerical integration is forced.
 - [`AnalyticalSolver`](@ref): prefer closed forms, fall back to
   quadrature.
 - [`NumericSolver`](@ref): always use quadrature.
-"
+"""
 abstract type AbstractSolverMethod end
 
 # The default solver payload: a fixed 64-node `GaussLegendre` rule. The
@@ -26,7 +26,7 @@ abstract type AbstractSolverMethod end
 # when the extension is loaded).
 _default_solver_payload() = _default_gl_payload()
 
-@doc "
+@doc raw"""
 Solver that attempts analytical solutions when available, falling back to
 numerical integration.
 
@@ -40,10 +40,25 @@ nodes in each panel instead, for more accuracy, and an Integrals.jl algorithm
 (with the extension loaded) routes the integration window through
 `IntegralProblem`/`solve`.
 
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: GaussLegendre
+
+# No closed form, so this is integrated with 256 nodes in each panel.
+fine = AnalyticalSolver(GaussLegendre(; n = 256))
+d = convolved(Gamma(2.0, 1.0), LogNormal(1.5, 0.5); method = fine)
+round(cdf(d, 5.0); digits = 6)
+
+# output
+
+0.261512
+```
+
 # See also
 - [`NumericSolver`](@ref): force the quadrature path.
 - [`GaussLegendre`](@ref): the default fallback quadrature solver.
-"
+"""
 struct AnalyticalSolver{S} <: AbstractSolverMethod
     "Fallback solver for when no analytical solution exists."
     solver::S
@@ -51,7 +66,7 @@ struct AnalyticalSolver{S} <: AbstractSolverMethod
     AnalyticalSolver(solver::S) where {S} = new{S}(solver)
 end
 
-@doc "
+@doc raw"""
 Solver that always uses numerical integration.
 
 Forces numerical computation even when analytical solutions are available,
@@ -64,10 +79,24 @@ custom `GaussLegendre(n)` raises the nodal accuracy, and an Integrals.jl
 algorithm (with the extension loaded) routes the integration window
 through `IntegralProblem`/`solve`.
 
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+exact = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0))
+numeric = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
+    method = NumericSolver())
+isapprox(cdf(numeric, 2.0), cdf(exact, 2.0); atol = 1e-6)
+
+# output
+
+true
+```
+
 # See also
 - [`AnalyticalSolver`](@ref): the default, preferring closed forms.
 - [`GaussLegendre`](@ref): the default quadrature solver.
-"
+"""
 struct NumericSolver{S} <: AbstractSolverMethod
     "Numerical integration solver to use."
     solver::S
@@ -85,7 +114,7 @@ function Base.show(io::IO, s::Union{AnalyticalSolver, NumericSolver})
     return print(io, ")")
 end
 
-@doc "
+@doc raw"""
 Solver that evaluates continuous additive trees (`Convolved` and `Difference`)
 via a 1D characteristic-function Fourier cosine (COS) expansion.
 
@@ -99,11 +128,25 @@ batch of more than a few points, for five or more leaves, and for one point
 where every leaf has its characteristic function in closed form, as `Normal` and
 `Gamma` do.
 
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+parts = (Gamma(2.0, 1.0), Gamma(3.0, 0.7), LogNormal(0.8, 0.4))
+fourier = convolved(parts; method = FourierSolver(; n = 1024))
+quadrature = convolved(parts; method = NumericSolver())
+isapprox(cdf(fourier, 6.0), cdf(quadrature, 6.0); atol = 1e-6)
+
+# output
+
+true
+```
+
 # See also
 - [`AnalyticalSolver`](@ref): the default, preferring closed forms then
   multi-term Fourier inversion.
 - [`NumericSolver`](@ref): always uses real-space quadrature.
-"
+"""
 struct FourierSolver <: AbstractSolverMethod
     "Number of cosine expansion modes."
     n::Int

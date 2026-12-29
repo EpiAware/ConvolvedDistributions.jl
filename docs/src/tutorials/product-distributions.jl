@@ -12,7 +12,7 @@
 #
 # ### What might I need to know before starting
 #
-# This tutorial builds on the [Getting started](@ref getting-started) overview and uses AlgebraOfGraphics.jl and CairoMakie.jl for plotting.
+# This tutorial builds on the [Getting started](@ref getting-started) overview and needs AlgebraOfGraphics.jl, CairoMakie.jl and DataFramesMeta.jl for the plots.
 # No fitting or MCMC is involved; every quantity is a direct evaluation.
 
 # ## Packages used

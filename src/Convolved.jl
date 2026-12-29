@@ -1,16 +1,16 @@
-@doc """
+@doc raw"""
 
 Distribution of a sum of independent random variables (a convolution).
 
-`Convolved` represents ``X = X_1 + X_2 + \\dots + X_n`` where the
+`Convolved` represents ``X = X_1 + X_2 + \dots + X_n`` where the
 ``X_i`` are independent univariate distributions. It is the keystone
 primitive for multi-delay epidemiological models, where an observed
 delay is the sum of several independent stages (e.g.
-onset-to-death = onset-to-admission ``\\oplus`` admission-to-death).
+onset-to-death = onset-to-admission ``\oplus`` admission-to-death).
 
 Components may have negative support (for example a `Normal` capturing
 pre-symptomatic transmission timing); `minimum` and `maximum` are the
-sums of the component supports, taking the value ``\\pm\\infty`` where a
+sums of the component supports, taking the value ``\pm\infty`` where a
 component is unbounded.
 
 # Value support
@@ -25,16 +25,9 @@ points per evaluation (and multiplies across nested components), so
 evaluating at a very large point is correspondingly expensive; no cap is
 imposed.
 
-A duck-typed component is taken as continuous unless its `Base.eltype` is
-an `Integer` type or it has a method of [`support_kind`](@ref), so a discrete
-one must define one of the two to reach the exact fold.
-Without it the leaf is integrated by quadrature over a comb of point
-masses and the answer is wrong with no error.
-
 Counts beside other components are summed over: the density or CDF is
 that of the sum of the other components, averaged over the values of the
-sum of the counts. A duck-typed count beside a continuous component throws
-an `ArgumentError`.
+sum of the counts.
 
 # CDF computation
 
@@ -42,7 +35,7 @@ The CDF is computed by integrating one component out against the CDF of
 the others:
 
 ```math
-F_X(x) = \\int F_{R}(x - t)\\, f_{C}(t)\\, \\mathrm{d}t
+F_X(x) = \int F_{R}(x - t)\, f_{C}(t)\, \mathrm{d}t
 ```
 
 where ``C`` is the last component (the integration variable) and ``R``
@@ -81,6 +74,18 @@ ForwardDiff there, or move one parameter by a small amount such as `1e-5`.
 for, from the component and method types, and cached per type
 combination. Construction does no method-table lookup.
 
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = convolved(Gamma(2.0, 1.0), Exponential(3.0))
+mean(d), var(d), minimum(d)
+
+# output
+
+(5.0, 11.0, 0.0)
+```
+
 # See also
 - [`convolved`](@ref): Constructor function
 """
@@ -118,7 +123,7 @@ const _DiscreteConvolved = Convolved{<:Tuple, <:AbstractSolverMethod, Discrete}
 
 const _SingleConvolved = Convolved{<:Tuple{UnivariateDistribution}}
 
-@doc "
+@doc raw"""
 
 Create the distribution of a sum of independent delays (a convolution).
 
@@ -131,21 +136,7 @@ length.
 
 # Arguments
 - `components`: Two or more `UnivariateDistribution`s, or a vector/tuple
-  of them. A component may instead be duck-typed, implementing the
-  Distributions.jl univariate interface without subtyping
-  `UnivariateDistribution`. Construction does not check which methods a
-  component has: what it needs depends on where it sits and which
-  quantity is asked for, and a missing method fails on the call itself,
-  naming what to define. Verify a leaf up front with
-  `TestUtils.test_component_interface`.
-
-  A duck-typed component may sit in any position, including the
-  quadrature's integration slot, and supports the CDF quantities as
-  well as the densities. It never has a registered
-  [`convolve_pair`](@ref) closed form, so it always routes through
-  numeric quadrature rather than an analytic fast path. A discrete
-  duck-typed component must define `Base.eltype` as an `Integer` type
-  or a method of [`support_kind`](@ref) to reach the exact lattice route.
+  of them, or [laws of your own](@ref duck-typed).
 
 # Keyword Arguments
 - `method`: The solver method, an [`AnalyticalSolver`](@ref) (the default)
@@ -190,7 +181,7 @@ true
 # See also
 - [`Convolved`](@ref): The distribution type
 - [`evaluation_path`](@ref): Check the route without asserting it.
-"
+"""
 function convolved(
         components::AbstractVector;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
@@ -344,7 +335,7 @@ end
 
 params(d::Convolved) = map(params, d.components)
 
-@doc """
+@doc raw"""
     components(d::Convolved)
 
 The independent delay distributions whose sum `d` represents, returned as the
@@ -388,28 +379,28 @@ end
 _component_mean(c) = mean(c)
 _component_var(c) = var(c)
 
-@doc "
+@doc raw"""
 
 Mean of the convolution: the exact sum of the component means.
 
 A [`Convolved`](@ref) is a sum of independent components, so the mean is
-``\\sum_i \\mathbb{E}[X_i]``. Each component must provide an analytic `mean`;
+``\sum_i \mathbb{E}[X_i]``. Each component must provide an analytic `mean`;
 a component without one errors (there is no numeric fallback).
 
 See also: [`var`](@ref)
-"
+"""
 mean(d::Convolved) = _over_parts(+, _component_mean, d.components)
 
-@doc "
+@doc raw"""
 
 Variance of the convolution: the exact sum of the component variances.
 
-Independence makes the variance additive, ``\\sum_i \\mathrm{Var}[X_i]``. As
+Independence makes the variance additive, ``\sum_i \mathrm{Var}[X_i]``. As
 for [`mean`](@ref), each component must provide an analytic `var` or the call
 errors.
 
 See also: [`mean`](@ref)
-"
+"""
 var(d::Convolved) = _over_parts(+, _component_var, d.components)
 
 # Fraction of probability trimmed from each tail of an unbounded

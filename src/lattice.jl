@@ -3,9 +3,8 @@
 # `Convolved`, `Difference`, and `Product` each compute an exact pmf/cdf
 # by summing over the integer lattice when every component is
 # integer-lattice discrete (see `support_kind`/`_exact_discrete_route`
-# in `src/interface.jl`). These helpers do the actual summation; the
-# per-type fold functions (`_convolved_lattice_pdf` etc.) build the
-# window and the summand.
+# in `src/interface.jl`). These helpers do the actual summation; `_fold` in
+# `src/mixed_fold.jl` builds the window and the summand.
 #
 # This is dedicated code, not a solver plugged into the `integrate` layer
 # (`src/integration.jl`): `integrate` is contracted as "integrate a
