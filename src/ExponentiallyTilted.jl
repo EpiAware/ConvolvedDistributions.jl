@@ -12,9 +12,9 @@ For ``x \in [a, b]`` and ``r \ne 0`` the density is
 f(x) = \frac{r \exp(r (x - a))}{\exp(r (b - a)) - 1}.
 ```
 
-[`convolved`](@ref) has a closed form or a series for its sum with an
-`Exponential`, `Uniform`, `Normal`, `Gamma`, `Erlang`, `Chisq` or `LogNormal`,
-which it uses where they lose no digits.
+[`convolved`](@ref) has a closed form for its sum with an `Exponential`,
+`Uniform`, `Normal`, `Gamma`, `Erlang` or `Chisq`, which it uses where it loses
+no digits.
 
 # Arguments
 - `a`, `b`: the ends of the window.

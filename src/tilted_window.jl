@@ -1,7 +1,6 @@
 # A delay plus an `ExponentiallyTilted` window, as for a primary event in a
-# growing epidemic. The sum has the numeric route of any other. Some delays also
-# have a closed form or a series, which is faster and is used where it does not
-# lose digits.
+# growing epidemic. Any delay has a short integral over the window. Some also
+# have a closed form, which is faster and is used where it does not lose digits.
 #
 # With `d = x - a` and `q = d - w` the reach of the window, let `M` be the mass
 # of the delay on `[q, d]`, `I = ∫_q^d exp(r (d - u)) f(u) du` and `D = I - M`.
@@ -12,9 +11,7 @@
 # All are divided by `exp(r w)` for a positive tilt, so that they stay finite.
 # `shift` is the log of that.
 
-const _TiltedNotUniform = Union{
-    Exponential, Normal, Gamma, Erlang, Chisq, LogNormal,
-}
+const _TiltedNotUniform = Union{Exponential, Normal, Gamma, Erlang, Chisq}
 const _TiltedLaw = Union{Uniform, _TiltedNotUniform}
 
 # `(I, D, e, f)`, with bounds `e` and `f` on the rounding errors of `I` and `D`,
@@ -84,59 +81,6 @@ _tilted_terms(comp::Chisq, r, q, d, shift) = _tilted_terms(
     Gamma(dof(comp) / 2, oftype(float(dof(comp)), 2); check_args = false),
     r, q, d, shift
 )
-
-# A `LogNormal` has no closed form, but `exp(-r u)` can be expanded in powers of
-# `u`: with `M_n = ∫_q^d u^n f(u) du`,
-#   D = (exp(r d) - 1) M_0 + exp(r d) Σ_{n ≥ 1} (-r)^n M_n / n!
-# The series is that of the primarycensored R package. It is used while it has
-# few terms that do not cancel.
-const _TILT_SERIES_TERMS = 300
-const _TILT_SERIES_TOL = 1.0e-17
-
-# `log M_n = n μ + n^2 σ^2 / 2 + log(Φ(z_d - n σ) - Φ(z_q - n σ))`, where
-# `z_t = (log(t) - μ) / σ`.
-function _lognormal_moment(μ, σ, zq, zd, n)
-    s = n * σ
-    return n * μ + s^2 / 2 + _log_normal_mass(zq - s, zd - s)
-end
-# The log scale is the faster one below the median, where most of the terms are.
-function _log_normal_mass(from, to)
-    primal(to) < 0 || return _part_logmass(Normal(), from, to)
-    below = logcdf_ad_safe(Normal(), to)
-    primal(from) == -Inf && return below
-    return below + log1mexp(logcdf_ad_safe(Normal(), from) - below)
-end
-
-function _tilted_terms(comp::LogNormal, r, q, d, shift)
-    rd = r * d
-    size = abs(primal(rd))
-    μ, σ = meanlogx(comp), stdlogx(comp)
-    failed = _no_terms(rd * μ * σ)
-    size < _TILT_SERIES_TERMS - 50 || return failed
-    zd = (log(d) - μ) / σ
-    zq = primal(q) > 0 ? (log(q) - μ) / σ : oftype(zd, -Inf)
-    M = exp(_lognormal_moment(μ, σ, zq, zd, 0))
-    D = expm1(rd) * M
-    total = abs(primal(D))
-    log_factorial = 0.0
-    for n in 1:_TILT_SERIES_TERMS
-        log_factorial += log(n)
-        term = exp(
-            rd + n * log(abs(r)) - log_factorial +
-                _lognormal_moment(μ, σ, zq, zd, n)
-        )
-        D += primal(r) > 0 && isodd(n) ? -term : term
-        total += primal(term)
-        isfinite(total) || return failed
-        if n + 1 > size &&
-                primal(term) * size / (n + 1 - size) <= _TILT_SERIES_TOL * total
-            f = exp(-shift)
-            e = _CLOSED_ROUNDING * total * primal(f)
-            return (M + D) * f, D * f, e, e
-        end
-    end
-    return failed
-end
 
 # Largest relative error a closed form may have.
 const _TILTED_ERROR = 1.0e-11
