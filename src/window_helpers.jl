@@ -43,7 +43,7 @@ uniform_window_cdf(
     _answer(convolved_cdf, convolved(component, window), x)
 uniform_window_cdf(
     component, window::Uniform, x,
-    below::F = partial_expectation(component)
+    below::F = _needed(partial_expectation, component)
 ) where {F} = _by_parts(component, window, x, below, nothing)
 
 @doc raw"
@@ -86,8 +86,8 @@ uniform_window_ccdf(
     _answer(convolved_ccdf, convolved(component, window), x)
 uniform_window_ccdf(
     component, window::Uniform, x,
-    below::F = partial_expectation(component),
-    above::G = upper_partial_expectation(component)
+    below::F = _needed(partial_expectation, component),
+    above::G = _needed(upper_partial_expectation, component)
 ) where {F, G} = _by_parts(component, window, x, below, above)
 
 # The window of a law from its partial means below and above a point, or for the
@@ -163,8 +163,10 @@ _held_finite(x) = min(x, floatmax(typeof(primal(x)))^(1 // 4))
 
 The partial first moment ``t \mapsto \int_{-\infty}^t u f(u) \, \mathrm{d}u``
 of `component`.
-A method for a delay of your own gives it a closed form in
-[`uniform_window_cdf`](@ref).
+It is `nothing` for a law that has no method.
+A method of this and of [`upper_partial_expectation`](@ref) for a delay of your
+own gives its sum with a `Uniform` window a closed form, in
+[`convolved`](@ref) and in [`uniform_window_cdf`](@ref).
 
 # Arguments
 - `component`: The distribution whose partial first moment is wanted.
@@ -183,8 +185,7 @@ true
 "
 partial_expectation(component::Union{_TailLaw, _MeanTailLaw}) =
     _partial_mean(component, false)
-partial_expectation(component) =
-    _no_partial_mean(partial_expectation, component)
+partial_expectation(component) = nothing
 
 @doc raw"
 
@@ -192,6 +193,7 @@ partial_expectation(component) =
 
 The upper partial first moment ``t \mapsto \int_t^\infty u f(u) \, \mathrm{d}u``
 of `component`.
+It is `nothing` for a law that has no method.
 [`uniform_window_ccdf`](@ref) needs a method of it for a delay of your own, and
 [`top_share`](@ref) and [`top_fraction`](@ref) for a continuous law of your own.
 
@@ -212,9 +214,11 @@ true
 "
 upper_partial_expectation(component::Union{_TailLaw, _MeanTailLaw}) =
     _partial_mean(component, true)
-upper_partial_expectation(component) =
-    _no_partial_mean(upper_partial_expectation, component)
-function _no_partial_mean(f, component)
+upper_partial_expectation(component) = nothing
+# `f(component)` where there is no other way.
+function _needed(f, component)
+    mean_to = f(component)
+    mean_to === nothing || return mean_to
     name = nameof(typeof(component))
     throw(
         ArgumentError(

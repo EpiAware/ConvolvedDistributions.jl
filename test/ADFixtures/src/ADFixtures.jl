@@ -32,6 +32,7 @@ using DifferentiationInterface: DifferentiationInterface, Constant
 import DifferentiationInterfaceTest as DIT
 import ForwardDiff, ReverseDiff, Mooncake, Enzyme
 using Integrals: QuadGKJL
+using SurvivalDistributions: GeneralizedGamma
 using EpiAwareADTools: EpiAwareADTools, nondifferentiable, truncated_ad_safe
 
 export scenarios, backends, broken_scenario_names,
@@ -967,6 +968,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             [6.0, 2.0, 1.0]
         )
     end
+    _push!(
+        "Convolved GeneralizedGamma+Uniform cdf, logccdf and logmass",
+        (θ, xs) -> begin
+            d = convolved(
+                GeneralizedGamma(θ[1], θ[2], θ[3]), Uniform(0.0, θ[4])
+            )
+            sum(cdf(d, xs)) + logccdf(d, xs[2]) + logmass(d, xs[1], xs[2])
+        end,
+        [3.0, 2.6, 1.3, 1.0], [0.7, 2.0, 5.0]
+    )
     # The first two points are inside the first window.
     for (name, make, θ0) in (
             ("Exponential", θ -> Exponential(θ[1]), [1.5, 1.0]),
