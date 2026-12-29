@@ -12,16 +12,28 @@ const _DefaultRule = Union{
     AnalyticalSolver{<:GaussLegendre{<:Any, true}},
     NumericSolver{<:GaussLegendre{<:Any, true}},
 }
-const _TiltedSum = Convolved{<:_BesideTilt, <:_DefaultRule}
+const _WindowSum = Convolved{
+    <:Union{_BesideTilt, Tuple{Any, Uniform}, Tuple{Uniform, Any}},
+    <:_DefaultRule,
+}
+# Beside a tilted window a `Uniform` is the delay.
+_delay_and_window(parts) = _law_and_tilt(parts)
+_delay_and_window(parts::Tuple{Any, Uniform}) =
+    parts[1] isa ExponentiallyTilted ? reverse(parts) : parts
+_delay_and_window(parts::Tuple{Uniform, Any}) =
+    parts[2] isa ExponentiallyTilted ? parts : reverse(parts)
+_delay_and_window(parts::Tuple{Uniform, Uniform}) = parts
+_tilt(window::ExponentiallyTilted) = window.r
+_tilt(window::Uniform) = zero(window.a)
 
 # With more scales or powers of `e` in the window the mesh is used.
 const _MOST_SCALES = 200
 @noinline function _has_window_rule(parts)
-    delay, window = map(_primal_law, _law_and_tilt(parts))
+    delay, window = map(_primal_law, _delay_and_window(parts))
     w = maximum(window) - minimum(window)
     return isempty(density_breaks(delay)) &&
         w < _MOST_SCALES * density_scale(delay) &&
-        abs(window.r) * w < _MOST_SCALES
+        abs(_tilt(window)) * w < _MOST_SCALES
 end
 
 # The panels are found on primal values, from the last to the first. One is at
@@ -78,7 +90,7 @@ struct _WindowShape{T <: Real}
 end
 function _window_shape(window)
     w = maximum(window) - minimum(window)
-    r = window.r
+    r = _tilt(window)
     return _WindowShape(promote(r, w, inv(w * _exp_rel_expm1(r * w)))...)
 end
 _at_window(::typeof(pdf), k, s) = exp(k.r * s) * k.c
@@ -105,18 +117,18 @@ end
 
 # `f`, one of `pdf`, `cdf` and `ccdf`, of the sum at `x`.
 function _over_window(f::F, d, x) where {F}
-    delay, window = _law_and_tilt(d.components)
+    delay, window = _delay_and_window(d.components)
     low, high = x - maximum(window), x - minimum(window)
     start = _lower(delay)
     to = _min2(high, _upper(delay))
     term = _WindowTerm(f, delay, _window_shape(window), high)
     total = _past_window(f, delay, low, high) + zero(term(to))
     if primal(low) > primal(start)
-        edges = _panel_edges(delay, window.r, low, to)
+        edges = _panel_edges(delay, _tilt(window), low, to)
         total, right = _add_panels(total, term, to, edges, _WINDOW_RULE)
         return total + gl_integrate(term, low, right, _WINDOW_RULE)
     end
-    edges = _log_panel_edges(delay, window.r, to)
+    edges = _log_panel_edges(delay, _tilt(window), to)
     total, right = _add_panels(
         total, _FromStart(term, start), log(to - start), edges, _START_RULE
     )
@@ -140,11 +152,32 @@ _past_window(::typeof(cdf), delay, low, high) = cdf_ad_safe(delay, low)
 _past_window(::typeof(ccdf), delay, low, high) = ccdf_ad_safe(delay, high)
 _past_window(::typeof(pdf), delay, low, high) = zero(cdf_ad_safe(delay, low))
 
+# The closed form beside a `Uniform` of a delay that gives its partial means.
+_has_partial_mean(d) = false
+_has_partial_mean(d::Convolved{<:Tuple, <:AnalyticalSolver}) =
+    _has_partial_mean(d.components)
+function _has_partial_mean(
+        parts::Union{Tuple{Any, Uniform}, Tuple{Uniform, Any}}
+    )
+    delay = first(_delay_and_window(parts))
+    # A law with a form of its own only gets here if it has no mean.
+    delay isa _KnownWindowLaw && return false
+    return partial_expectation(delay) !== nothing &&
+        upper_partial_expectation(delay) !== nothing
+end
+_by_partial_mean(f, d, x) = nothing
+function _by_partial_mean(f::Union{typeof(cdf), typeof(ccdf)}, d, x)
+    _has_partial_mean(d) || return nothing
+    delay, window = _delay_and_window(d.components)
+    above = f === cdf ? nothing : upper_partial_expectation(delay)
+    return _by_parts(delay, window, x, partial_expectation(delay), above)
+end
+
 for (numeric, f, below) in (
         (:_numeric_pdf, :pdf, 0), (:_numeric_cdf, :cdf, 0),
         (:_numeric_ccdf, :ccdf, 1),
     )
-    @eval function $numeric(d::_TiltedSum, x::Real)
+    @eval function $numeric(d::_WindowSum, x::Real)
         S = _quad_eltype(d, x)
         if _is_small(S)
             wide = Convolved(map(_double, d.components), d.method)
@@ -152,6 +185,8 @@ for (numeric, f, below) in (
         end
         _is_unknown(d, x) && return convert(S, NaN)
         x <= minimum(d) && return convert(S, $below)
+        p = _by_partial_mean($f, d, x)
+        p === nothing || return _narrow(S, p)
         x < maximum(d) && _has_window_rule(d.components) ||
             return $numeric(d, x, _law_points(d, typeof(x)))
         return _narrow(S, _over_window($f, d, x))
@@ -162,8 +197,8 @@ for (batched, numeric) in (
         (:_convolved_numeric_cdf_batched, :_numeric_cdf),
         (:_convolved_numeric_pdf_batched, :_numeric_pdf),
     )
-    @eval function $batched(d::_TiltedSum, xs::AbstractVector{<:Real})
-        _has_window_rule(d.components) &&
+    @eval function $batched(d::_WindowSum, xs::AbstractVector{<:Real})
+        (_has_partial_mean(d) || _has_window_rule(d.components)) &&
             return _at_each($numeric, d, xs)
         return _at_each($numeric, d, xs, _law_points(d, eltype(xs)))
     end
