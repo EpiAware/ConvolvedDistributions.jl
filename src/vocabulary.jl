@@ -14,6 +14,8 @@ probability `p`, so `cdf(d, Inf) == p`.
 Its `ccdf` is `1 - cdf`, so it counts the mass that never occurs as the event
 `X = Inf`: `ccdf(d, Inf) == 1 - p`, not zero.
 The survival conditional on occurrence is `1 - cdf(d, x) / p`.
+Its `quantile` inverts that `cdf`, so a level above `p` gives the upper end of
+the support.
 Wrapper packages add methods for types that can fail to occur, for example a
 censored or competing-risk distribution whose total mass is below one.
 

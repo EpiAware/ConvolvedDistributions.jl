@@ -1,5 +1,4 @@
-# Public API declarations for Julia 1.11+ (public but not exported). These form
-# the surface ComposedDistributions re-exports downstream, so keep it clean.
+# Public API declarations for Julia 1.11+ (public but not exported).
 
 # Convolution / difference / product / ratio distribution types, and the
 # multi-base algebraic-combination family supertype they subtype. `Product`

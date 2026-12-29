@@ -81,11 +81,11 @@ A new family member should also call the shipped verifiers, as described in [Add
 **A:** They live in their own environment under `test/ad/` and are excluded from the main suite:
 
 ```bash
-task test-ad                             # all six backends
+task test-ad                             # all seven backends
 task test-ad-backend TAG=enzyme_reverse  # a single backend
 ```
 
-Each scenario is checked against a ForwardDiff reference gradient across ForwardDiff, ReverseDiff, Enzyme (reverse and forward), and Mooncake (reverse and forward).
+Each scenario is checked against a ForwardDiff reference gradient on ForwardDiff, ReverseDiff (tape and compiled), Enzyme (reverse and forward), and Mooncake (reverse and forward).
 The scenarios exercise both the analytic and the numeric quadrature paths.
 
 ## Documentation
@@ -106,26 +106,35 @@ The `--skip-notebooks` option (also `task docs-fast`) is useful during developme
 
 ### Q: How do I update docstrings?
 
-**A:** We use the DocStringExtensions.jl `@template` conventions registered in `src/docstrings.jl`.
-Use `@doc "` (not `@doc """`) so the macros expand:
+**A:** Write them with `@doc raw"""`, so that LaTeX and `$` need no escapes:
 
-```julia
-@doc "
-$(TYPEDSIGNATURES)
-
+````julia
+@doc raw"""
 Compute the square of `x`.
 
+# Arguments
+- `x`: a number.
+
+# Examples
+```jldoctest
+using MyPackage
+
+my_function(3.0)
+
+# output
+
+9.0
+```
+
 # See also
-- [`sqrt`](@ref): Inverse operation
-"
+- [`sqrt`](@ref): the inverse.
+"""
 function my_function(x::Real)
     return x^2
 end
-```
+````
 
-Reach for `@doc """` only when the docstring also carries LaTeX math, as the `Convolved` and `Difference` type docstrings do.
-**Never use `@doc raw"` with DocStringExtensions macros**, as it prevents macro expansion.
-Note that the `DocStringExtensions` import lives in the module file, not in `docstrings.jl`, to satisfy the kit's import-centralisation gate.
+The templates in `src/docstrings.jl` add the signature, and the field list of a type, so leave those out.
 
 ## Code quality
 

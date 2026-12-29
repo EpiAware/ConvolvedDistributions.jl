@@ -1,4 +1,4 @@
-@doc """
+@doc raw"""
     ConvolvedDistributions
 
 The distribution of a sum, difference, product or ratio of independent
@@ -120,31 +120,17 @@ include("interface.jl")
 include("support_ends.jl")
 include("lattice.jl")
 include("Convolved.jl")
-# Difference (Z = X - Y), the dual of Convolved. After Convolved.jl since it
-# reuses `_window_quantile` / `_CONVOLVED_TAIL` for the quadrature window
-# clamp, and before solver_dispatch.jl since the `difference_*` generics
-# there dispatch on the `Difference` type itself.
+# The other laws of two parts. They use the window helpers of Convolved.jl, and
+# the solver functions in solver_dispatch.jl dispatch on their types.
 include("Difference.jl")
-# Product (Z = X * Y), the Mellin-convolution member for non-negative
-# components. After Convolved.jl for `_window_quantile` /
-# `_CONVOLVED_TAIL` / `_max2` / `_min2`, and before solver_dispatch.jl
-# since the `product_*` generics there dispatch on the `Product` type
-# itself.
 include("Product.jl")
-# Ratio (Z = X / Y), the quotient member. After Convolved.jl for
-# `_window_quantile` / `_CONVOLVED_TAIL` / `_max2` / `_min2` /
-# `_panel_integrate`, and before solver_dispatch.jl since the `ratio_*`
-# generics there dispatch on the `Ratio` type itself.
 include("Ratio.jl")
 # The quadrature shared by the four pair operations above.
 include("quadrature.jl")
 # The exact fold of one integer-lattice component with one other component,
 # shared by the sum, the difference and the product.
 include("mixed_fold.jl")
-# Compound (Z = X_1 + ... + X_N), the random-length sum. After
-# Convolved.jl for `_window_quantile` / `_CONVOLVED_TAIL`, and before
-# solver_dispatch.jl since the `compound_*` generics there dispatch on the
-# `Compound` type itself.
+# The sum of a random number of values.
 include("Compound.jl")
 # Shared vocabulary (`get_dist`, `get_dist_recursive`,
 # `occurrence_probability`), with methods for the combination types above:
@@ -212,7 +198,7 @@ __init__() =
     Base.Experimental.register_error_hint(_hint_combination, MethodError)
 
 # Interface-contract verifiers, shipped so downstream family members can
-# self-verify (mirrors CensoredDistributions.TestUtils).
+# self-verify.
 include("TestUtils.jl")
 
 # Public API (not exported) - Julia 1.11+.

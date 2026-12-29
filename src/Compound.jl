@@ -1,9 +1,9 @@
-@doc "
+@doc raw"""
 
 Distribution of a random sum of independent random variables (a compound
 distribution).
 
-`Compound` represents ``Z = X_1 + X_2 + \\dots + X_N`` where `N` (the
+`Compound` represents ``Z = X_1 + X_2 + \dots + X_N`` where `N` (the
 count) is a discrete distribution on the non-negative integers and the
 ``X_i`` (the summands) are independent, identically distributed with
 non-negative support, and independent of `N`; `Z = 0` when `N = 0`. It
@@ -40,33 +40,33 @@ are not correct for a count that depends on the summands.
 Conditioning on `N = n` gives the mixture of `n`-fold convolutions
 
 ```math
-f_Z(z) = \\sum_{n \\ge 0} \\mathbb{P}(N = n)\\, f_X^{*n}(z) ,
-\\qquad
-F_Z(z) = \\sum_{n \\ge 0} \\mathbb{P}(N = n)\\, F_X^{*n}(z) ,
+f_Z(z) = \sum_{n \ge 0} \mathbb{P}(N = n)\, f_X^{*n}(z) ,
+\qquad
+F_Z(z) = \sum_{n \ge 0} \mathbb{P}(N = n)\, F_X^{*n}(z) ,
 ```
 
 and every route in this member evaluates that mixture exactly. There is
 no quadrature route: a summand that would need one is rejected at
 construction.
 
-For a `Discrete`-typed compound the masses ``g_0, \\dots, g_z`` come from one
+For a `Discrete`-typed compound the masses ``g_0, \dots, g_z`` come from one
 ``O(z^2)`` pass over the lattice, which a batch of points shares. For a
 `Poisson`, `NegativeBinomial` or `Geometric` count it is the Panjer recursion
 
 ```math
-g_0 = \\mathrm{pgf}_N(f_0) ,
-\\qquad
-g_z = \\frac{1}{1 - a f_0} \\sum_{j = 1}^{z} \\left(a + \\frac{b j}{z}\\right)
-      f_j\\, g_{z - j} ,
+g_0 = \mathrm{pgf}_N(f_0) ,
+\qquad
+g_z = \frac{1}{1 - a f_0} \sum_{j = 1}^{z} \left(a + \frac{b j}{z}\right)
+      f_j\, g_{z - j} ,
 ```
 
-exact for any summand supported in ``\\{0, 1, 2, \\dots\\}``. A `Binomial`
+exact for any summand supported in ``\{0, 1, 2, \dots\}``. A `Binomial`
 count of `n` trials raises the law of one trial to the power `n` by repeated
-squaring, in ``O(z^2 \\log n)``. Any other count (a
+squaring, in ``O(z^2 \log n)``. Any other count (a
 `DiscreteNonParametric` on integers, a nested `Compound`) sums the
 mixture directly over `n`, with the `n`-fold pmfs built by iterated
 discrete convolution; that sum is finite and exact when
-`minimum(summand) >= 1` (only ``n \\le z`` contribute), and is
+`minimum(summand) >= 1` (only ``n \le z`` contribute), and is
 otherwise truncated at the count's ``1 - 10^{-8}`` quantile, the same
 tail clamp the quadrature windows apply and [`is_exact`](@ref) already
 tolerates. Every route returns zero mass beyond the lattice point past
@@ -97,13 +97,13 @@ recursion even for a thinning pair (useful for validation).
 
 # The atom at zero
 
-When ``\\mathbb{P}(N = 0) > 0`` and the summand is continuous, `Z` is a
-mixed law: a point mass ``\\mathbb{P}(N = 0)`` at zero next to a
-continuous density on ``(0, \\infty)``. The atom is a genuine feature
+When ``\mathbb{P}(N = 0) > 0`` and the summand is continuous, `Z` is a
+mixed law: a point mass ``\mathbb{P}(N = 0)`` at zero next to a
+continuous density on ``(0, \infty)``. The atom is a genuine feature
 of the law, so it is admitted rather than rejected. `cdf(d, 0)` equals
 `pdf(count, 0)` and the CDF carries the atom from there; `pdf(d, z)`
 for `z > 0` is the continuous density; and, by convention, `pdf(d, 0)`
-returns the point mass ``\\mathbb{P}(N = 0)`` (`logpdf(d, 0)` its log)
+returns the point mass ``\mathbb{P}(N = 0)`` (`logpdf(d, 0)` its log)
 rather than a density value. For a `Discrete`-typed compound the atom
 is just the ordinary pmf at zero.
 
@@ -119,15 +119,24 @@ throws an `ArgumentError` naming the situation rather than silently
 dropping the atom. Used as the outermost distribution, a `Compound` has
 no such restriction.
 
-# Duck-typed components
+# Laws of your own
 
-Either component may be duck-typed, implementing the Distributions.jl
-univariate interface without subtyping `UnivariateDistribution`. A
-duck-typed count must define `Base.eltype` as an `Integer` type or a
-method of [`support_kind`](@ref), as it is otherwise taken as continuous
-and rejected; a duck-typed discrete summand needs the
-same to reach the lattice recursion, and a duck-typed continuous
-summand needs a [`convolve_power`](@ref) method.
+A component need not be a `Distribution`. [Laws of your own](@ref duck-typed)
+lists the methods it needs. A continuous
+summand also needs a [`convolve_power`](@ref) method.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# No event happens, and the total is zero, with the chance the count gives.
+d = compound(Poisson(2.0), Gamma(2.0, 1.0))
+pdf(d, 0.0) == pdf(Poisson(2.0), 0)
+
+# output
+
+true
+```
 
 # See also
 - [`compound`](@ref): Constructor function
@@ -137,7 +146,7 @@ summand needs a [`convolve_power`](@ref) method.
 - [`Ratio`](@ref): The quotient ``X / Y``
 - [`compound_pair`](@ref): The closed-form registry
 - [`pgf`](@ref): The generating-function composition
-"
+"""
 struct Compound{
         N, X, M <: AbstractSolverMethod, S <: Distributions.ValueSupport,
     } <:
@@ -243,11 +252,11 @@ function _summand_power(summand, n::Integer)
     return convolve_power(summand, n)
 end
 
-@doc "
+@doc raw"""
 
 Create the distribution of a random sum of independent variables.
 
-Returns a [`Compound`](@ref) representing ``Z = X_1 + \\dots + X_N``,
+Returns a [`Compound`](@ref) representing ``Z = X_1 + \dots + X_N``,
 the random-length member of the family: where [`convolved`](@ref) sums
 a fixed number of delays, a compound sums a random number `N` of i.i.d.
 copies of one summand, with `Z = 0` when `N = 0`. The count must be an
@@ -298,7 +307,7 @@ mean(d), round.(pdf(d, [4, 0]); digits = 4)
 - [`product`](@ref): The product ``X Y``
 - [`ratio`](@ref): The quotient ``X / Y``
 - [`evaluation_path`](@ref): Check the route without asserting it.
-"
+"""
 function compound(
         count, summand;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
@@ -360,23 +369,23 @@ end
 # Moments: exact by the laws of total expectation and total variance
 # ---------------------------------------------------------------------------
 
-@doc "
+@doc raw"""
 
 Mean of the random sum, `mean(count) * mean(summand)` by the law of
 total expectation (Wald's identity). Exact; no quadrature.
 
 See also: [`var`](@ref)
-"
+"""
 mean(d::Compound) = mean(d.count) * mean(d.summand)
 
-@doc "
+@doc raw"""
 
 Variance of the random sum,
 `mean(count) * var(summand) + var(count) * mean(summand)^2` by the law
 of total variance. Exact; no quadrature.
 
 See also: [`mean`](@ref)
-"
+"""
 function var(d::Compound)
     μ = mean(d.summand)
     return mean(d.count) * var(d.summand) + var(d.count) * μ^2
