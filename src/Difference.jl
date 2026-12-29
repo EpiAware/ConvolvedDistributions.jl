@@ -196,8 +196,8 @@ end
 
 # Reflecting Y is what gives the two-sided support: the largest difference
 # pairs the largest X with the smallest Y, the smallest the reverse.
-minimum(d::Difference) = minimum(d.x) - maximum(d.y)
-maximum(d::Difference) = maximum(d.x) - minimum(d.y)
+minimum(d::Difference) = _lower(d.x) - _upper(d.y)
+maximum(d::Difference) = _upper(d.x) - _lower(d.y)
 
 function insupport(d::Difference, z::Real)
     return _on_lattice(d, z) && minimum(d) <= z <= maximum(d)

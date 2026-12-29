@@ -200,7 +200,7 @@ function _tilted_value(generic::F, d, parts, x, method) where {F}
     w, u = b - a, x - a
     v = r * w
     if abs(primal(v)) >= _SMALL_TILT &&
-            minimum(comp) + a < x < maximum(comp) + b
+            _lower(comp) + a < x < _upper(comp) + b
         I, D, e, f = _tilted_terms(comp, r, u - w, u, _max2(v, zero(v)))
         # `rel(v)`, over `exp(v)` for a positive tilt.
         rel = _exp_rel_expm1(-abs(v))
@@ -245,8 +245,8 @@ end
 function _log_at(f::F, d::Convolved{<:_BesideTilt}, x, p) where {F}
     _underflows(p) || return log(p)
     comp, window = _law_and_tilt(d.components)
-    lo = _max2(minimum(window), x - maximum(comp))
-    hi = _min2(maximum(window), x - minimum(comp))
+    lo = _max2(_lower(window), x - _upper(comp))
+    hi = _min2(_upper(window), x - _lower(comp))
     total = oftype(p, -Inf)
     lo < hi || return total
     mid, half = (lo + hi) / 2, (hi - lo) / 2

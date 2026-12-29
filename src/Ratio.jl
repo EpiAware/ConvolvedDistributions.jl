@@ -122,7 +122,7 @@ end
 # construction-time rejection of sign-crossing supports.
 function _check_denominator(y)
     atom = _has_atom_at_zero(y)
-    degenerate = iszero(minimum(y)) && iszero(maximum(y))
+    degenerate = iszero(_lower(y)) && iszero(_upper(y))
     (atom || degenerate) && throw(
         ArgumentError(
             "ratio requires a denominator with no probability mass at " *
@@ -246,23 +246,20 @@ function Base.eltype(::Type{<:Ratio{X, Y}}) where {X, Y}
     return float(promote_type(eltype(X), eltype(Y)))
 end
 
-# Guard the indeterminate 0 * Inf = NaN, exactly as `maximum(d::Product)`
-# does: a zero endpoint paired with an unbounded one gives 0, not NaN.
-_ratio_bound(u, v) = (iszero(u) || iszero(v)) ? zero(u) * zero(v) : u * v
-
 # The reciprocal interval 1/Y, by cases on where the denominator's
 # support sits relative to zero (`_check_denominator` has already ruled
 # out a denominator confined to {0}). An end straddling zero maps to an
 # infinite reciprocal end.
 function _ratio_reciprocal_interval(ymin, ymax)
+    low, high = _end_ratio(1, ymax), _end_ratio(1, ymin)
     if ymin > 0 || ymax < 0
-        return 1 / ymax, 1 / ymin
+        return low, high
     elseif iszero(ymin) && ymax > 0
-        return 1 / ymax, oftype(1 / ymax, Inf)
+        return low, oftype(low, Inf)
     elseif iszero(ymax) && ymin < 0
-        return oftype(1 / ymin, -Inf), 1 / ymin
+        return oftype(high, -Inf), high
     else
-        return oftype(1 / ymin, -Inf), oftype(1 / ymax, Inf)
+        return oftype(high, -Inf), oftype(low, Inf)
     end
 end
 
@@ -272,10 +269,10 @@ end
 # reciprocal interval is known, so the extremes of Z occur at some
 # combination of the extremes of X and of 1/Y.
 function _ratio_corners(d::Ratio)
-    xmin, xmax = minimum(d.x), maximum(d.x)
-    rlo, rhi = _ratio_reciprocal_interval(minimum(d.y), maximum(d.y))
-    return _ratio_bound(xmin, rlo), _ratio_bound(xmin, rhi),
-        _ratio_bound(xmax, rlo), _ratio_bound(xmax, rhi)
+    xmin, xmax = _lower(d.x), _upper(d.x)
+    rlo, rhi = _ratio_reciprocal_interval(_lower(d.y), _upper(d.y))
+    return _end_product(xmin, rlo), _end_product(xmin, rhi),
+        _end_product(xmax, rlo), _end_product(xmax, rhi)
 end
 
 function minimum(d::Ratio)
@@ -371,7 +368,7 @@ _cdf_route(d::Ratio, z::Real) = _numeric_cdf(d, z)
 # combination's numeric quadrature; used as the outermost distribution
 # it is unaffected).
 @noinline function _window_quantile(d::Ratio, p::Real)
-    (minimum(d.x) >= 0 && minimum(d.y) >= 0) || _throw_ratio_window(d)
+    (_lower(d.x) >= 0 && _lower(d.y) >= 0) || _throw_ratio_window(d)
     return _window_quantile(d.x, p) / _window_quantile(d.y, 1 - p)
 end
 

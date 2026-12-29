@@ -21,8 +21,8 @@ function _between_masses(
         d::Distributions.Censored{<:ContinuousUnivariateDistribution}
     )
     inner = d.uncensored
-    lo = d.lower === nothing ? minimum(inner) : _max2(d.lower, minimum(inner))
-    hi = d.upper === nothing ? maximum(inner) : _min2(d.upper, maximum(inner))
+    lo = d.lower === nothing ? _lower(inner) : _max2(d.lower, _lower(inner))
+    hi = d.upper === nothing ? _upper(inner) : _min2(d.upper, _upper(inner))
     return _Between(inner, lo, hi)
 end
 _between_masses(d::Distributions.AffineDistribution) =
@@ -65,10 +65,10 @@ _primal_law(d::_Between) =
     _Between(_primal_law(d.inner), primal(d.lo), primal(d.hi))
 
 # There may be a mass at the lower end.
-_none_below(d::Distributions.Censored, x) = primal(x) < primal(minimum(d))
+_none_below(d::Distributions.Censored, x) = primal(x) < primal(_lower(d))
 _none_below(d::Distributions.AffineDistribution, x) =
-    isempty(_masses(d.ρ)) ? primal(x) <= primal(minimum(d)) :
-    primal(x) < primal(minimum(d))
+    isempty(_masses(d.ρ)) ? primal(x) <= primal(_lower(d)) :
+    primal(x) < primal(_lower(d))
 
 # Whether `d` has point masses that `_masses` does not give, as a sum does of
 # which every part has some. No integral over it can see them.
@@ -113,7 +113,7 @@ else
     _mixture_quantile(d, p) = float(quantile(d, p))
 end
 _none_below(d::UnivariateMixture, x) = _has_masses(d) ?
-    primal(x) < primal(minimum(d)) : primal(x) <= primal(minimum(d))
+    primal(x) < primal(_lower(d)) : primal(x) <= primal(_lower(d))
 
 # Each pair of parts on its own, in the order of `_pair_points`.
 function _mixture_integral(
@@ -122,7 +122,7 @@ function _mixture_integral(
     total = zero(T)
     i = 0
     for (p, c) in _unpaired(cs)
-        lo, hi = _max2(tlo, minimum(c)), _min2(thi, maximum(c))
+        lo, hi = _max2(tlo, _lower(c)), _min2(thi, _upper(c))
         for (w, r) in _unpaired(rs)
             own = _part_points(points, i += 1)
             total += p * w *
