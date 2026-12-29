@@ -21,7 +21,7 @@ using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     partial_expectation, upper_partial_expectation, uniform_window_cdf,
     uniform_window_ccdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
-    ContinuousUnivariateDistribution,
+    ContinuousUnivariateDistribution, Dirac,
     DiscreteNonParametric, Exponential, Gamma, Geometric, InverseGaussian,
     LogLogistic, LogNormal, NegativeBinomial, Normal, Poisson, TDist,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
@@ -633,6 +633,36 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
                 logpdf(ratio(other, d), 4.0)
         end,
         [0.5, 1.1, 6.0, 2.0]
+    )
+    # A step of fixed length, fitted.
+    _push!(
+        "Convolved with a fitted Dirac logpdf and cdf",
+        θ -> begin
+            delay, fixed = Gamma(θ[1], θ[2]), Dirac(θ[3])
+            pair = convolved(delay, fixed, LogNormal(θ[4], 0.5))
+            counted = convolved(Poisson(θ[2]), delay, fixed)
+            logpdf(convolved(delay, fixed), 5.0) + logpdf(pair, 7.0) +
+                cdf(pair, 6.0) + logpdf(counted, 7.0)
+        end,
+        [2.0, 1.3, 2.5, 0.4]
+    )
+    _push!(
+        "Convolved DiscreteNonParametric with a fitted Dirac beside a delay",
+        θ -> begin
+            steps = DiscreteNonParametric([0.5, 2.0], [θ[1], 1 - θ[1]])
+            nested = convolved(steps, Dirac(θ[2]))
+            logpdf(convolved(nested, Gamma(θ[3], 1.0)), 6.0)
+        end,
+        [0.4, 1.5, 2.0]
+    )
+    _push!(
+        "Convolved with a mixture of fitted Dirac values",
+        θ -> begin
+            waits = MixtureModel([Dirac(θ[1]), Dirac(θ[2])], [θ[3], 1 - θ[3]])
+            logpdf(convolved(Gamma(θ[4], 1.3), waits), 6.0) +
+                cdf(convolved(Uniform(0.0, 1.0), waits), 3.2)
+        end,
+        [2.5, 3.6, 0.3, 2.0]
     )
     _push!(
         "User type that is no Distribution+Uniform cdf and ccdf",

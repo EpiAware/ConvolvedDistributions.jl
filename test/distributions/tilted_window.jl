@@ -417,3 +417,30 @@ end
         end
     end
 end
+
+@testitem "a law that does not give its parameter type" setup = [
+    TiltedSum,
+] begin
+    using ConvolvedDistributions: ConvolvedDistributions as CD
+    using Distributions
+    using ForwardDiff: gradient
+
+    struct Untyped{T <: Real} <: ContinuousUnivariateDistribution
+        shape::T
+        scale::T
+    end
+    plain(d) = Weibull(d.shape, d.scale)
+    for f in (:cdf, :ccdf, :pdf, :logpdf)
+        @eval Distributions.$f(d::Untyped, x::Real) = $f(plain(d), x)
+    end
+    Distributions.minimum(::Untyped) = 0.0
+    Distributions.maximum(::Untyped) = Inf
+    Distributions.params(d::Untyped) = (d.shape, d.scale)
+    CD.density_scale(d::Untyped) = CD.density_scale(plain(d))
+
+    for f in (cdf, ccdf, logpdf), x in (0.6, 4.0)
+        value(law, θ) = f(tilted(law(θ[1], θ[2]), 0.0, 1.0, 0.8), x)
+        slopes = gradient(θ -> value(Untyped, θ), [1.5, 3.0])
+        @test slopes ≈ gradient(θ -> value(Weibull, θ), [1.5, 3.0])
+    end
+end

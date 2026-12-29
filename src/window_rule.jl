@@ -189,7 +189,7 @@ for (numeric, f, below) in (
         p === nothing || return convert(S, p)
         x < maximum(d) && _has_window_rule(d.components) ||
             return $numeric(d, x, _law_points(d, typeof(x)))
-        return convert(S, _over_window($f, d, x))
+        return _narrow(S, _over_window($f, d, x))
     end
 end
 # A batch only shares the mesh.
