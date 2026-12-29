@@ -13,8 +13,8 @@
 
 # `_setup(L, p...)` is what every point of a family shares: the mean first.
 # `_ends(L, p...)` is the ends of the support, as plain numbers.
-# `_slope(L, t, p)` is about the most the log of a tail changes by per unit of
-# `t`.
+# `_log_slope(L, t, p)` is about the most the log of a tail changes by per unit
+# of `t`.
 # `_tails(L, t, p, shared)` is, inside the support, which tail and which partial
 # mean it gives, true for the upper one, and then the two. They are the smaller
 # ones, and the shared code takes the others from them. `_logtail` is the log of
@@ -26,7 +26,7 @@ _ends(::Type, p...) = (0.0, Inf)
 const _LOG_TWO = Float64(logtwo)
 
 _setup(::Type{LogNormal}, μ, σ) = (exp(μ + σ^2 / 2),)
-_slope(::Type{LogNormal}, t, (μ, σ)) =
+_log_slope(::Type{LogNormal}, t, (μ, σ)) =
     primal((1 + (1 + abs((log(t) - μ) / σ)) / σ) / t)
 # The partial mean is the mean times a normal tail at `z - σ`. The mean can
 # overflow, and cancels against the tail in this form.
@@ -50,7 +50,7 @@ end
 
 # The partial mean is the mean times a tail of a gamma of shape `k + 1`.
 _setup(::Type{Gamma}, k, θ) = (k * θ, _log_scale(k))
-_slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
+_log_slope(::Type{Gamma}, t, (k, θ)) = primal(k / t + 1 / θ)
 @inline function _tails(::Type{Gamma}, t, (k, θ), (mean, log_g))
     y = t / θ
     upper = primal(y) > primal(k)
@@ -146,7 +146,7 @@ end
 # ratio, which stays finite where the mean overflows.
 _setup(::Type{Weibull}, k, λ) =
     (λ * gamma(1 + inv(k)), _log_scale(inv(k)))
-_slope(::Type{Weibull}, t, (k, λ)) = primal(k / t * (1 + (t / λ)^k))
+_log_slope(::Type{Weibull}, t, (k, λ)) = primal(k / t * (1 + (t / λ)^k))
 _power(t, k, λ) = exp(clamp(k * log(t / λ), -700, 300))
 @inline function _tails(::Type{Weibull}, t, (k, λ), (_, log_g))
     x, a = _power(t, k, λ), inv(k)
@@ -161,7 +161,7 @@ function _logtail(::Type{Weibull}, upper, t, (k, λ))
 end
 
 _setup(::Type{Exponential}, θ) = (θ,)
-_slope(::Type{Exponential}, t, (θ,)) = primal(1 / t + 1 / θ)
+_log_slope(::Type{Exponential}, t, (θ,)) = primal(1 / t + 1 / θ)
 @inline function _tails(::Type{Exponential}, t, (θ,), _)
     y = t / θ
     S = exp(-y)
@@ -177,7 +177,7 @@ _logtail(::Type{Exponential}, upper, t, (θ,)) =
 # Its inverse is a gamma of shape `α`, and its partial mean is the mean times a
 # tail of one of shape `α - 1`.
 _setup(::Type{InverseGamma}, α, θ) = (θ / (α - 1), _log_scale(α - 1))
-_slope(::Type{InverseGamma}, t, (α, θ)) = primal((α + θ / t) / t)
+_log_slope(::Type{InverseGamma}, t, (α, θ)) = primal((α + θ / t) / t)
 @inline function _tails(::Type{InverseGamma}, t, (α, θ), (mean, log_g))
     k, y = α - 1, θ / t
     upper = primal(y) < primal(k)
@@ -192,7 +192,7 @@ function _setup(::Type{LogLogistic}, α, β)
     b = inv(β)
     return (α * b * oftype(b, π) / sinpi(b),)
 end
-_slope(::Type{LogLogistic}, t, (α, β)) = primal(β / t)
+_log_slope(::Type{LogLogistic}, t, (α, β)) = primal(β / t)
 function _tails(::Type{LogLogistic}, t, (α, β), (mean,))
     v, b = β * log(t / α), inv(β)
     F, S = logistic(v), logistic(-v)
@@ -207,7 +207,7 @@ _logtail(::Type{LogLogistic}, upper, t, (α, β)) =
 # From the least value, with `v = log(1 + t / m)` the tail is `e^(-α v)`. The
 # upper partial mean needs a shape above one, and is of size `1 / (α - 1)`.
 _setup(::Type{Pareto}, α, m) = (m / (α - 1),)
-_slope(::Type{Pareto}, t, (α, m)) = primal((1 + α) / t)
+_log_slope(::Type{Pareto}, t, (α, m)) = primal((1 + α) / t)
 function _tails(::Type{Pareto}, t, (α, m), _)
     v = log1p(t / m)
     S = exp(-α * v)
@@ -224,7 +224,7 @@ _logtail(::Type{Pareto}, upper, t, (α, m)) =
 # from that of the law by `t^α (1 - t)^β / (α B(α, β))`.
 _setup(::Type{Beta}, α, β) = (α / (α + β), log(α) + logbeta(α, β))
 _ends(::Type{Beta}, p...) = (0.0, 1.0)
-_slope(::Type{Beta}, t, (α, β)) = primal((α + 1) / t + (β + 1) / (1 - t))
+_log_slope(::Type{Beta}, t, (α, β)) = primal((α + 1) / t + (β + 1) / (1 - t))
 function _tails(::Type{Beta}, t, (α, β), (mean, log_b))
     law = Beta(α, β; check_args = false)
     term = exp(α * log(t) + β * log1p(-t) - log_b)
@@ -243,7 +243,7 @@ _logtail(::Type{Beta}, upper, t, (α, β)) =
 # From the lower end.
 _setup(::Type{Uniform}, c) = (c / 2,)
 _ends(::Type{Uniform}, c) = (0.0, primal(c))
-_slope(::Type{Uniform}, t, (c,)) = primal(1 / t + 1 / (c - t))
+_log_slope(::Type{Uniform}, t, (c,)) = primal(1 / t + 1 / (c - t))
 function _tails(::Type{Uniform}, t, (c,), _)
     upper = primal(t) > primal(c) / 2
     F, M = upper ? ((c - t) / c, (c - t) * (c + t) / 2c) : (t / c, t^2 / 2c)
@@ -254,7 +254,7 @@ _logtail(::Type{Uniform}, upper, t, (c,)) = log((upper ? c - t : t) / c)
 # From the mean.
 _setup(::Type{Normal}, σ) = (zero(σ),)
 _ends(::Type{Normal}, p...) = (-Inf, Inf)
-_slope(::Type{Normal}, t, (σ,)) = primal((1 + abs(t) / σ) / σ)
+_log_slope(::Type{Normal}, t, (σ,)) = primal((1 + abs(t) / σ) / σ)
 function _tails(::Type{Normal}, t, (σ,), _)
     z = t / σ
     upper = primal(z) > 0
@@ -332,7 +332,7 @@ end
     h0, w0 = _held_end(h), _held_end(w)
     narrow = primal(w0) < abs(primal(h0)) / 100 &&
         primal(h0) < last(_ends(L, p...))
-    if narrow && 40 * primal(w0) * _slope(L, h0, p) < 1
+    if narrow && 40 * primal(w0) * _log_slope(L, h0, p) < 1
         mid, reach = h - w / 2, w / oftype(w0, sqrt(12))
         sides, v_h, _ = _tails_at(L, sides, mid + reach, p, shared)
         _, v_l, _ = _tails_at(L, sides, mid - reach, p, shared)
