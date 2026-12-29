@@ -389,13 +389,16 @@ end
 @testitem "no jump where the number of panels changes" setup = [
     TiltedSum,
 ] begin
-    using ConvolvedDistributions: _day_edges
+    using ConvolvedDistributions: _log_panel_edges, _panel_edges
     using Distributions
     using ForwardDiff: derivative
 
     for x in (0.8, 3.0), make in (s -> LogNormal(1.0, s), s -> Weibull(s, 3.0))
         f(s) = cdf(tilted(make(s), 0.0, 1.0, 0.9), x)
-        panels(s) = length(_day_edges(make(s), 0.9, max(x - 1, 0.0), x))
+        panels(s) = length(
+            x < 1 ? _log_panel_edges(make(s), 0.9, x) :
+                _panel_edges(make(s), 0.9, x - 1, x)
+        )
         sizes = range(0.05, 6.0; length = 2001)
         changes = [
             (a, b) for (a, b) in zip(sizes, sizes[2:end])

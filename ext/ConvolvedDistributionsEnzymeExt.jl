@@ -5,7 +5,7 @@ using ConvolvedDistributions: ConvolvedDistributions, _window_quantile,
     _check_count_law, _check_size_law, _is_tail_done,
     _size_of_top, _size_of_share, _is_lost,
     _settled_range, _is_rest_done, _has_masses, _hides_masses, _holds_plain,
-    _has_day_rule, _day_edges,
+    _has_window_rule, _panel_edges, _log_panel_edges,
     _check_atoms_visible, _resolve_closed_form, _check_components,
     _components_support, _adaptive_breaks, _panel_breaks, _mesh_points,
     _end_powers, _pair_points, _pair_mesh, _kinks, _fixed,
@@ -54,8 +54,9 @@ EnzymeRules.inactive(::typeof(_is_rest_done), args...) = nothing
 # A question about types.
 EnzymeRules.inactive(::typeof(_holds_plain), args...) = nothing
 # Where the panels over a window end, found on primal values.
-EnzymeRules.inactive(::typeof(_has_day_rule), args...) = nothing
-EnzymeRules.inactive(::typeof(_day_edges), args...) = nothing
+EnzymeRules.inactive(::typeof(_has_window_rule), args...) = nothing
+EnzymeRules.inactive(::typeof(_panel_edges), args...) = nothing
+EnzymeRules.inactive(::typeof(_log_panel_edges), args...) = nothing
 
 # `_check_atoms_visible` is a construction-time guard that throws or
 # returns `nothing`; no value flows out of it.
