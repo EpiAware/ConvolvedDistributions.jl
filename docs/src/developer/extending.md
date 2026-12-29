@@ -188,8 +188,7 @@ It can be any type with the methods that `convolved` calls on it, which this gui
 That interface covers the densities, the CDF quantities, the moments, sampling and element type.
 A downstream author can then use their own `Uniform`-ish type as a component of `convolved`, `difference`, `product`, or `ratio` without filing it in the package's type system.
 A duck-typed component has no registered closed form, so it always evaluates through numeric quadrature rather than an analytic fast path.
-To give a law of your own a closed form beside another, add a method of [`ConvolvedDistributions.convolved_cdf`](@ref), or of its siblings, for the two and one point.
-Set [`ConvolvedDistributions.has_point_method`](@ref) for a vector of points to use it at each point.
+To give it one, see [Closed forms of your own](@ref own-closed-forms).
 It may sit in any position, including the integration slot ("last"), where the CDF quantities route through it.
 
 Construction only asks for one of `pdf`, `logpdf` and `cdf`.
@@ -255,6 +254,46 @@ The family-member verifier `test_convolved_interface`, described in Verifying th
 The function `test_component_interface` checks a *component*, the leaf such a member folds over.
 The first verifies the member you build.
 The second verifies each leaf you pass it, before the first density computation ever runs.
+
+## [Closed forms of your own](@id own-closed-forms)
+
+Seven functions compute every combination, one for each quantity: `convolved_cdf`, `convolved_logcdf`, `convolved_ccdf`, `convolved_logccdf`, `convolved_pdf`, `convolved_logpdf` and `convolved_quantile`.
+Each takes the combination, the laws it holds, a point and a solver.
+Add a method for a pair of laws of your own, and it is used in place of quadrature.
+
+Here are waiting times whose difference has a known CDF:
+
+```@example own-closed-forms
+using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: ConvolvedDistributions as CD
+
+struct Wait <: ContinuousUnivariateDistribution
+    mean::Float64
+end
+Distributions.minimum(::Wait) = 0.0
+Distributions.maximum(::Wait) = Inf
+Distributions.pdf(d::Wait, x::Real) = x < 0 ? 0.0 : exp(-x / d.mean) / d.mean
+Distributions.cdf(d::Wait, x::Real) = x < 0 ? 0.0 : -expm1(-x / d.mean)
+
+function CD.convolved_cdf(
+        ::Difference, (a, b)::Tuple{Wait, Wait}, z::Real, ::AnalyticalSolver
+    )
+    both = a.mean + b.mean
+    return z < 0 ? b.mean / both * exp(z / b.mean) :
+        1 - a.mean / both * exp(-z / a.mean)
+end
+
+exact = difference(Wait(2.0), Wait(1.0))
+numeric = difference(Wait(2.0), Wait(1.0); method = NumericSolver())
+cdf(exact, 1.0), cdf(numeric, 1.0)
+```
+
+Name the type of the combination, here `Difference`, as the same function serves all five.
+The other quantities still use quadrature until they have a method too.
+For a sum, also set [`has_point_method`](@ref ConvolvedDistributions.has_point_method) if a vector of points should use the method at each point.
+
+Where the combination is itself a law that Distributions.jl knows, one method gives every quantity.
+Return that law from [`convolve_pair`](@ref ConvolvedDistributions.convolve_pair), [`difference_pair`](@ref ConvolvedDistributions.difference_pair), [`product_pair`](@ref ConvolvedDistributions.product_pair), [`ratio_pair`](@ref ConvolvedDistributions.ratio_pair) or [`compound_pair`](@ref ConvolvedDistributions.compound_pair).
 
 ## Test helpers
 
