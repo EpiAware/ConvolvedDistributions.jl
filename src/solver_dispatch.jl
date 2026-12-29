@@ -732,7 +732,7 @@ function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
     cdf_ok = _uniform_window_cdf_supported(components)
     flags = map(_CONVOLVED_QUANTITY_KEYS, _CONVOLVED_QUANTITY_GENERICS) do k, g
         is_cdf_q = k === :cdf || k === :logcdf || k === :ccdf || k === :logccdf
-        collapses ||
+        collapses || is_cdf_q && _has_partial_mean(components) ||
             (
             (is_cdf_q ? cdf_ok : true) &&
                 _more_specific_pair_method(g, components, method)

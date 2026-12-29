@@ -276,6 +276,7 @@ Add methods for a type of your own, as each docstring describes:
 - what is observed of it: [`occurrence_probability`](@ref ConvolvedDistributions.occurrence_probability), [`observed_distribution`](@ref ConvolvedDistributions.observed_distribution) and [`has_weight`](@ref ConvolvedDistributions.has_weight)
 - how to integrate it: [`support_kind`](@ref ConvolvedDistributions.support_kind), [`density_breaks`](@ref ConvolvedDistributions.density_breaks) and [`density_scale`](@ref ConvolvedDistributions.density_scale)
 - a form that is faster to compute with: [`native_law`](@ref ConvolvedDistributions.native_law) and [`has_native_law`](@ref ConvolvedDistributions.has_native_law)
+- a closed form beside a `Uniform` window: [`partial_expectation`](@ref ConvolvedDistributions.partial_expectation) and [`upper_partial_expectation`](@ref ConvolvedDistributions.upper_partial_expectation)
 
 The built-in members follow these rules.
 The function `get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components.

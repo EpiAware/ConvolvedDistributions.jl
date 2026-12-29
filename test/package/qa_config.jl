@@ -64,5 +64,10 @@ const QA_CONFIG = (
             triggers = ("Integrals",),
             prefixes = ("ConvolvedDistributions", "Integrals"),
         ),
+        (;
+            name = :ConvolvedDistributionsSurvivalDistributionsExt,
+            triggers = ("SurvivalDistributions",),
+            prefixes = ("ConvolvedDistributions", "SurvivalDistributions"),
+        ),
     ),
 )

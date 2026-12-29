@@ -50,6 +50,7 @@ pages = [
             "Enzyme" => "extensions/enzyme.md",
             "Integrals" => "extensions/integrals.md",
             "ReverseDiff" => "extensions/reverse-diff.md",
+            "SurvivalDistributions" => "extensions/survival-distributions.md",
         ],
     ],
     "Benchmarks" => [

@@ -21,6 +21,7 @@ Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
 Plots = "91a5bcdd-55d7-5caf-9e0b-520d859cae80"
 ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+SurvivalDistributions = "7121986e-ae89-4673-ae4e-1cb822919a18"
 
 [sources]
 ADFixtures = {path = "../test/ADFixtures"}
@@ -49,3 +50,4 @@ Mooncake = "0.5"
 Plots = "1"
 ReverseDiff = "1"
 Statistics = "1"
+SurvivalDistributions = "0.1"

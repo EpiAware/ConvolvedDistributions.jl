@@ -141,7 +141,7 @@ end
 # mean above `z`.
 function _top_share(::Type{Continuous}, law, top)
     m = _positive_mean(law)
-    above = upper_partial_expectation(law)
+    above = _needed(upper_partial_expectation, law)
     z, slope = _size_of_top(law, top)
     # Where every unit is in, `z` does not move.
     iszero(slope) && return 1 + z * (top - primal(top)) / m
@@ -153,7 +153,7 @@ _above_miss(z, law, top) = ccdf_ad_safe(law, z) - top
 
 function _top_fraction(::Type{Continuous}, law, share)
     m = _positive_mean(law)
-    above = upper_partial_expectation(law)
+    above = _needed(upper_partial_expectation, law)
     z, slope = _size_of_share(law, share)
     iszero(slope) &&
         return 1 + (share - primal(share)) * m / max(z, floatmin(Float64))
@@ -175,7 +175,7 @@ end
 # The same for the size above which units hold `share` of the total.
 @noinline function _size_of_share(law, share)
     law = _primal_law(law)
-    m, above = mean(law), upper_partial_expectation(law)
+    m, above = mean(law), _needed(upper_partial_expectation, law)
     z = _size_at(x -> log(max(above(x) / m, 0)), share, law)
     z > minimum(law) || return z, 0.0
     return z, max(Float64(z * pdf(law, z) / m), floatmin(Float64))
