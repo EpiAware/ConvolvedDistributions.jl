@@ -33,11 +33,10 @@ public GaussLegendre, integrate, gl_integrate, is_default_payload
 # The probability of an interval, for any law.
 public mass, logmass
 
-# Solver-method dispatch: the per-quantity multiple-dispatch
-# extension points a downstream package (or this one) adds an analytic
-# pair method to (on a tuple-typed `components` argument), plus the shared
-# uniform-window CDF arithmetic a new
-# distribution family plugs its `partial_expectation` into.
+# One solver function for each quantity, which serves all five laws. A package
+# adds a closed form with a method for the law and a tuple of its own types.
+# With them is the uniform-window arithmetic, which a new family plugs its
+# `partial_expectation` into.
 public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
     convolved_pdf, convolved_logpdf, convolved_quantile, has_point_method,
     uniform_window_cdf, uniform_window_ccdf,
@@ -47,34 +46,6 @@ public convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
 # are slow.
 public panel_points
 
-# The same per-quantity dispatch extension points as above, for
-# `Difference`: a downstream package adds its own analytic X/Y pair by
-# defining a method on a two-element tuple TYPE more specific than
-# `(Difference, Tuple, Real, AnalyticalSolver)`.
-public difference_cdf, difference_logcdf, difference_ccdf,
-    difference_logccdf, difference_pdf, difference_logpdf,
-    difference_quantile
-
-# The same per-quantity dispatch extension points as above, for
-# `Product`: a downstream package adds its own analytic X/Y pair by
-# defining a method on a two-element tuple TYPE more specific than
-# `(Product, Tuple, Real, AnalyticalSolver)`.
-public product_cdf, product_logcdf, product_ccdf, product_logccdf,
-    product_pdf, product_logpdf, product_quantile
-
-# The same per-quantity dispatch extension points as above, for `Ratio`:
-# a downstream package adds its own analytic X/Y pair by defining a
-# method on a two-element tuple TYPE more specific than
-# `(Ratio, Tuple, Real, AnalyticalSolver)`.
-public ratio_cdf, ratio_logcdf, ratio_ccdf, ratio_logccdf, ratio_pdf,
-    ratio_logpdf, ratio_quantile
-
-# The same per-quantity dispatch extension points as above, for
-# `Compound`: a downstream package adds its own analytic count/summand
-# pair by defining a method on a two-element tuple TYPE more specific
-# than `(Compound, Tuple, Real, AnalyticalSolver)`.
-public compound_cdf, compound_logcdf, compound_ccdf, compound_logccdf,
-    compound_pdf, compound_logpdf, compound_quantile
 # The analytic-closed-form registries each verb consults before falling
 # back to pairwise collapse, the exact recursion, or numeric quadrature:
 # one `*_pair` hook per operation for a two-component combination, and

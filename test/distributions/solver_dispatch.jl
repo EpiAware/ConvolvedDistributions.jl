@@ -24,14 +24,12 @@
     # A value the numeric route cannot give, to show which one ran.
     const OWN_VALUE = 0.12345
     delay = (OwnDelay, Uniform)
-    for (generic, T, pair) in (
-            (:convolved_cdf, Convolved, delay),
-            (:convolved_cdf, Convolved, reverse(delay)),
-            (:difference_cdf, Difference, delay),
-            (:product_cdf, Product, delay), (:ratio_cdf, Ratio, delay),
-            (:compound_cdf, Compound, (Poisson, OwnCount)),
+    for (T, pair) in (
+            (Convolved, delay), (Convolved, reverse(delay)),
+            (Difference, delay), (Product, delay), (Ratio, delay),
+            (Compound, (Poisson, OwnCount)),
         )
-        @eval ConvolvedDistributions.$generic(
+        @eval ConvolvedDistributions.convolved_cdf(
             ::$T, ::Tuple{$(pair...)}, x::Real, ::AnalyticalSolver
         ) = OWN_VALUE
     end
@@ -55,6 +53,36 @@
     end
 end
 
+@testitem "a method for a pair comes before the law the pair combines to" begin
+    using Distributions
+    using ConvolvedDistributions: ConvolvedDistributions, Difference, Ratio
+
+    # A pair with a closed form of both kinds, for a difference and for a ratio.
+    struct Counted <: ContinuousUnivariateDistribution end
+    Base.minimum(::Counted) = 0.0
+    Base.maximum(::Counted) = Inf
+    Distributions.params(::Counted) = ()
+    Distributions.pdf(::Counted, x::Real) = pdf(Exponential(1.0), x)
+    Distributions.cdf(::Counted, x::Real) = cdf(Exponential(1.0), x)
+    const BOTH = Tuple{Counted, Counted}
+    for (T, pair) in ((Difference, :difference_pair), (Ratio, :ratio_pair))
+        @eval begin
+            ConvolvedDistributions.$pair(::Counted, ::Counted) = Laplace()
+            ConvolvedDistributions.convolved_cdf(
+                ::$T, ::BOTH, x::Real, ::AnalyticalSolver
+            ) = 0.12345
+        end
+    end
+    for combine in (difference, ratio)
+        d = combine(Counted(), Counted())
+        @test cdf(d, 1.5) == 0.12345
+        @test cdf(d, [1.5, 2.0]) == [0.12345, 0.12345]
+        # The other quantities still come from the law.
+        @test pdf(d, 1.5) == pdf(Laplace(), 1.5)
+        @test quantile(d, 0.7) == quantile(Laplace(), 0.7)
+    end
+end
+
 @testitem "a solver with no method errors for every quantity" begin
     using Distributions
     using ConvolvedDistributions: AbstractSolverMethod, Compound, Convolved,
@@ -66,21 +94,21 @@ end
     counted = (Poisson(3.0), Gamma(2.0, 1.0))
     random_sum = Compound(counted...; method = solver)
     vector = (:cdf, :pdf, :logpdf)
-    for (member, d, parts, batches) in (
-            ("convolved", Convolved(pair; method = solver), pair, vector),
-            ("difference", Difference(pair...; method = solver), pair, ()),
-            ("product", Product(pair...; method = solver), pair, ()),
-            ("ratio", Ratio(pair...; method = solver), pair, ()),
-            ("compound", random_sum, counted, vector),
+    generic(q) = getfield(ConvolvedDistributions, Symbol(:convolved_, q))
+    for (law, d, parts, batches) in (
+            ("Convolved", Convolved(pair; method = solver), pair, vector),
+            ("Difference", Difference(pair...; method = solver), pair, ()),
+            ("Product", Product(pair...; method = solver), pair, ()),
+            ("Ratio", Ratio(pair...; method = solver), pair, ()),
+            ("Compound", random_sum, counted, vector),
         )
-        generic(q) = getfield(ConvolvedDistributions, Symbol(member, "_", q))
         for q in (:cdf, :logcdf, :ccdf, :logccdf, :pdf, :logpdf, :quantile)
-            @test_throws "$(member)_$q not implemented" generic(q)(
+            @test_throws "convolved_$q not implemented for a $law" generic(q)(
                 d, parts, 0.5, solver
             )
         end
         for q in batches
-            @test_throws "$(member)_$q not implemented" generic(q)(
+            @test_throws "convolved_$q not implemented for a $law" generic(q)(
                 d, parts, [0.5, 1.0], solver
             )
         end

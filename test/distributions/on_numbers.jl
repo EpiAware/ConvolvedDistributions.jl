@@ -80,13 +80,13 @@ end
     g, u = Gamma(2.0, 1.5), Uniform(1.0, 3.0)
     CD = ConvolvedDistributions
     for (d, f, x) in (
-            (compound(Poisson(3.0), g), CD.compound_pdf, 0.0),
+            (compound(Poisson(3.0), g), CD.convolved_pdf, 0.0),
             (convolved(Pareto(2.5, 1.0), u), CD.convolved_cdf, 4.0),
             (convolved(Poisson(3.0), u), CD.convolved_pdf, 1.0),
-            (product(Uniform(0.0, 1.0), g), CD.product_cdf, 0.0),
-            (ratio(Exponential(2.0), g), CD.ratio_pdf, 0.0),
+            (product(Uniform(0.0, 1.0), g), CD.convolved_cdf, 0.0),
+            (ratio(Exponential(2.0), g), CD.convolved_pdf, 0.0),
             (
-                product(truncated(Poisson(3.0), 1, 15), g), CD.product_pdf,
+                product(truncated(Poisson(3.0), 1, 15), g), CD.convolved_pdf,
                 1.2,
             ),
         )
