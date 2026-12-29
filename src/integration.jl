@@ -8,7 +8,7 @@
 # (e.g. `QuadGKJL()`, `HCubatureJL()`), so a user can pass an Integrals.jl
 # solver and have that integral routed through `IntegralProblem`/`solve`.
 
-@doc "
+@doc raw"""
 
 Fixed-node Gauss-Legendre quadrature solver (the package default).
 
@@ -53,7 +53,7 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 # See also
 - [`gl_integrate`](@ref): The underlying quadrature reduction.
 - [`integrate`](@ref): The pluggable entry point dispatching on a solver.
-"
+"""
 struct GaussLegendre{N, D} end
 
 # Fixed Gauss-Legendre rule carrying its own reference nodes/weights on
@@ -149,7 +149,7 @@ _default_gl_payload() = GaussLegendre{_DEFAULT_NODES, true}()
 Base.:(==)(::GaussLegendre{N}, ::GaussLegendre{M}) where {N, M} = N == M
 Base.hash(::GaussLegendre{N}, h::UInt) where {N} = hash(N, h)
 
-@doc "
+@doc raw"""
 
     is_default_payload(solver)
 
@@ -181,7 +181,7 @@ explicit = ConvolvedDistributions.GaussLegendre(; n = 64)
 
 (true, false, true)
 ```
-"
+"""
 is_default_payload(::GaussLegendre{N, D}) where {N, D} = D
 is_default_payload(::Any) = false
 
@@ -207,7 +207,7 @@ end
     return acc
 end
 
-@doc "
+@doc raw"""
 
 Integrate a scalar function `f` over `[lo, hi]` by fixed-node
 Gauss-Legendre quadrature.
@@ -243,7 +243,7 @@ approx = ConvolvedDistributions.gl_integrate(x -> x^2, 0.0, 1.0)
 # See also
 - [`GaussLegendre`](@ref): The default solver wrapping this rule.
 - [`integrate`](@ref): The pluggable entry point.
-"
+"""
 function gl_integrate(f::F, lo, hi, rule::_GL = _CONVOLVED_GL) where {F}
     hi <= lo && return zero(f(lo))
     h = (hi - lo) / 2
@@ -264,7 +264,7 @@ end
 # constant.
 function _adaptive_breaks end
 
-@doc "
+@doc raw"""
 
 Integrate a scalar function `f` over `[lower, upper]` using `solver`.
 
@@ -301,7 +301,7 @@ approx = ConvolvedDistributions.integrate(solver, x -> x^2, 0.0, 1.0)
 # See also
 - [`GaussLegendre`](@ref): The default solver.
 - [`gl_integrate`](@ref): The default quadrature reduction.
-"
+"""
 function integrate(solver::GaussLegendre, f::F, lower, upper) where {F}
     return gl_integrate(f, lower, upper, _rule(solver))
 end

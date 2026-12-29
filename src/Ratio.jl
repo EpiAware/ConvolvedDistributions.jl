@@ -1,4 +1,4 @@
-@doc "
+@doc raw"""
 
 Distribution of a ratio of two independent random variables.
 
@@ -17,7 +17,7 @@ that, either component may have two-sided support — unlike
 denominator directly, splitting the quadrature at zero rather than
 rejecting it (see *Density and CDF computation* below). The support of
 `Z` is the interval quotient of the component supports (division by an
-interval straddling zero gives all of ``\\mathbb{R}``).
+interval straddling zero gives all of ``\mathbb{R}``).
 
 Value support is `Continuous` unconditionally, including when both
 components are discrete: the ratio of two integer-valued variables is
@@ -35,21 +35,22 @@ dependent components.
 Conditioning on `Y = y` and differentiating gives
 
 ```math
-f_Z(z) = \\int |y|\\, f_X(z y)\\, f_Y(y)\\, \\mathrm{d}y ,
-\\qquad
-F_Z(z) = \\int_{y > 0} F_X(z y)\\, f_Y(y)\\, \\mathrm{d}y +
-         \\int_{y < 0} \\bar{F}_X(z y)\\, f_Y(y)\\, \\mathrm{d}y .
+f_Z(z) = \int |y|\, f_X(z y)\, f_Y(y)\, \mathrm{d}y ,
+\qquad
+F_Z(z) = \int_{y > 0} F_X(z y)\, f_Y(y)\, \mathrm{d}y +
+         \int_{y < 0} \bar{F}_X(z y)\, f_Y(y)\, \mathrm{d}y .
 ```
 
 The integral splits at zero, where `|y|` has a kink and the map
-`y \\mapsto z y` changes direction.
+``y \mapsto z y`` changes direction.
 
-Three pairs have closed forms: `Normal(0, \\sigma_X)` /
-`Normal(0, \\sigma_Y)` gives `Cauchy(0, \\sigma_X / \\sigma_Y)` (zero
-means only — the general case has no elementary form); `Gamma` /
-`Gamma` gives a scaled `BetaPrime`; `Chisq` / `Chisq` gives a scaled
-`FDist`. All other cases use the same AD-safe fixed-node Gauss-Legendre
-quadrature (`gl_integrate`) the rest of the package uses.
+Three pairs have closed forms. A ``\mathrm{Normal}(0, \sigma_X)`` over a
+``\mathrm{Normal}(0, \sigma_Y)`` gives a
+``\mathrm{Cauchy}(0, \sigma_X / \sigma_Y)``, for means of zero only, as the
+general case has no elementary form. `Gamma` over `Gamma` gives a scaled
+`BetaPrime`, and `Chisq` over `Chisq` a scaled `FDist`. All other cases use the
+same AD-safe fixed-node Gauss-Legendre quadrature (`gl_integrate`) as the rest
+of the package.
 
 At means of exactly zero the gradient of a `Normal`/`Normal` pair is right
 on every backend, and so are second derivatives with ForwardDiff. Enzyme and
@@ -73,24 +74,30 @@ nesting throws an `ArgumentError` naming the offending component,
 rather than silently narrowing the outer window. Used as the outermost
 distribution, a `Ratio` has no such restriction.
 
-# Duck-typed components
+# Laws of your own
 
-A component may instead be duck-typed, implementing the
-Distributions.jl univariate interface without subtyping
-`UnivariateDistribution`. Construction does not check which methods a
-component has: what it needs depends on where it sits and which
-quantity is asked for, and a missing method fails on the call itself,
-naming what to define. Verify a leaf up front with
-`TestUtils.test_component_interface`. A duck-typed component has no
-registered [`ratio_pair`](@ref) closed form, so it routes through
-numeric quadrature rather than an analytic fast path.
+A component need not be a `Distribution`. [Laws of your own](@ref duck-typed)
+lists the methods it needs.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# The chance that the first of two delays is the shorter.
+d = ratio(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
+round(cdf(d, 1.0); digits = 4)
+
+# output
+
+0.3125
+```
 
 # See also
 - [`ratio`](@ref): Constructor function
 - [`Convolved`](@ref): The sum ``X + Y``
 - [`Difference`](@ref): The signed gap ``X - Y``
 - [`Product`](@ref): The product ``X Y``
-"
+"""
 struct Ratio{
         X, Y,
         M <: AbstractSolverMethod,
@@ -162,7 +169,7 @@ function _has_atom_at_zero(y)
     return insupport(y, 0) && pdf(y, 0) > 0
 end
 
-@doc "
+@doc raw"""
 
 Create the distribution of a ratio of two independent variables.
 
@@ -177,9 +184,9 @@ otherwise); either component may otherwise have two-sided support.
 
 # Arguments
 - `x`: The numerator distribution (the `X` in `Z = X / Y`), a
-  `UnivariateDistribution` or a duck-typed component.
+  `UnivariateDistribution` or a [law of your own](@ref duck-typed).
 - `y`: The denominator distribution (the `Y` in `Z = X / Y`), a
-  `UnivariateDistribution` or a duck-typed component, with no
+  `UnivariateDistribution` or a [law of your own](@ref duck-typed), with no
   probability mass at zero. A discrete duck-typed denominator must
   define `Distributions.insupport` (in addition to the interface
   `TestUtils.test_component_interface` checks) for the atom-at-zero
@@ -217,7 +224,7 @@ mean(d)
 - [`difference`](@ref): The signed gap ``X - Y``
 - [`product`](@ref): The product ``X Y``
 - [`evaluation_path`](@ref): Check the route without asserting it.
-"
+"""
 function ratio(
         x, y;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
@@ -321,7 +328,7 @@ function _ratio_moment_source(d::Ratio)
     return analytic
 end
 
-@doc "
+@doc raw"""
 
 Mean of the ratio, delegating to the analytic ratio distribution's own
 mean (`NaN` for the zero-mean `Normal`/`Normal` pair, since its ratio is
@@ -330,16 +337,16 @@ no analytic ratio exists: `E[X / Y] = E[X] E[1/Y]` needs an inverse
 moment of the denominator, which is not generally available.
 
 See also: [`var`](@ref)
-"
+"""
 mean(d::Ratio) = mean(_ratio_moment_source(d))
 
-@doc "
+@doc raw"""
 
 Variance of the ratio, delegating to the analytic ratio distribution's
 own variance. See [`mean`](@ref) for when this throws.
 
 See also: [`mean`](@ref)
-"
+"""
 var(d::Ratio) = var(_ratio_moment_source(d))
 
 # A `Ratio` has quadrature as its only numeric route.

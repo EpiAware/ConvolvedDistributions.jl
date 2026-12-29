@@ -1,4 +1,4 @@
-@doc "
+@doc raw"""
 
 Distribution of a product of two independent random variables.
 
@@ -11,25 +11,14 @@ when a delay is stretched by an independent multiplicative factor.
 
 Both components must satisfy `minimum(d) >= 0`; the constructor throws
 an `ArgumentError` otherwise.
-The support of `Z` runs from ``\\min(X)\\min(Y)`` to
-``\\max(X)\\max(Y)``, taking the value ``\\infty`` where a component is
+The support of `Z` runs from ``\min(X)\min(Y)`` to
+``\max(X)\max(Y)``, taking the value ``\infty`` where a component is
 unbounded.
 
-# Duck-typed components
+# Laws of your own
 
-A component may instead be duck-typed, implementing the
-Distributions.jl univariate interface without subtyping
-`UnivariateDistribution`. Construction does not check which methods a
-component has: what it needs depends on where it sits and which
-quantity is asked for, and a missing method fails on the call itself,
-naming what to define. Verify a leaf up front with
-`TestUtils.test_component_interface`. A duck-typed component has no
-registered [`product_pair`](@ref) closed form, so it routes through
-numeric quadrature rather than an analytic fast path; a discrete duck-
-typed component must define `Base.eltype` as an `Integer` type or a
-method of [`support_kind`](@ref) to reach the exact divisor fold. Such a
-component next to a continuous one throws an `ArgumentError`, as
-quadrature cannot see its point masses.
+A component need not be a `Distribution`. [Laws of your own](@ref duck-typed)
+lists the methods it needs.
 
 # Value support
 
@@ -56,26 +45,26 @@ dependent components.
 # Density and CDF computation
 
 This section describes the `Continuous`-typed path (see
-\"Value support\" above for the `Discrete` case: an exact divisor
+"Value support" above for the `Discrete` case: an exact divisor
 enumeration for the density, and an exact conditioning sum, `O(z)` mass
 evaluations, for the CDF).
 
 The density is the Mellin convolution of the two component densities:
 
 ```math
-f_Z(z) = \\int f_X(z / y)\\, f_Y(y)\\, \\frac{\\mathrm{d}y}{y}
+f_Z(z) = \int f_X(z / y)\, f_Y(y)\, \frac{\mathrm{d}y}{y}
 ```
 
 and the CDF integrates `X`'s CDF against `Y`'s density:
 
 ```math
-F_Z(z) = \\int F_X(z / y)\\, f_Y(y)\\, \\mathrm{d}y ,
+F_Z(z) = \int F_X(z / y)\, f_Y(y)\, \mathrm{d}y ,
 ```
 
-evaluated over ``\\log y``.
+evaluated over ``\log y``.
 
 For a `LogNormal`-`LogNormal` pair the closed form
-``\\mathrm{LogNormal}(\\mu_X + \\mu_Y, \\sqrt{\\sigma_X^2 + \\sigma_Y^2})``
+``\mathrm{LogNormal}(\mu_X + \mu_Y, \sqrt{\sigma_X^2 + \sigma_Y^2})``
 is used directly unless a [`NumericSolver`](@ref) method is set. All
 other `Continuous`-typed cases use AD-safe fixed-node Gauss-Legendre
 quadrature (`gl_integrate`), the same construction [`Convolved`](@ref)
@@ -84,7 +73,7 @@ reference domain ``(-1, 1)`` onto the integration bounds inside the
 integrand and reduced as a bare weighted dot product, so every AD
 backend specialises on the integrand's own type and component `Dual`s
 and tangents propagate. A `Discrete`-typed `Product` never reaches
-quadrature at all — see \"Value support\" above.
+quadrature at all — see "Value support" above.
 
 The `method` field selects the backend: an [`AnalyticalSolver`](@ref)
 (the default) uses the analytic product where one exists and falls back
@@ -92,14 +81,26 @@ to the numeric path otherwise, while a [`NumericSolver`](@ref) forces
 that numeric path even for a `LogNormal`-`LogNormal` pair (useful for
 validation). For a `Continuous`-typed `Product` the numeric path is
 quadrature; for a `Discrete`-typed one it is the exact divisor/
-conditioning-sum fold, never quadrature — `NumericSolver` means \"skip
-the closed form\", not \"run Gauss-Legendre\".
+conditioning-sum fold, never quadrature — `NumericSolver` means "skip
+the closed form", not "run Gauss-Legendre".
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = product(Gamma(2.0, 1.0), Gamma(3.0, 1.0))
+mean(d), var(d)
+
+# output
+
+(6.0, 36.0)
+```
 
 # See also
 - [`product`](@ref): Constructor function
 - [`Convolved`](@ref): The sum ``X + Y``
 - [`Difference`](@ref): The signed gap ``X - Y``
-"
+"""
 struct Product{
         X, Y,
         M <: AbstractSolverMethod, S <: Distributions.ValueSupport,
@@ -175,7 +176,7 @@ const _DiscreteProduct = Product{
     <:Any, <:Any, <:AbstractSolverMethod, Discrete,
 }
 
-@doc "
+@doc raw"""
 
 Create the distribution of a product of two independent variables.
 
@@ -190,10 +191,10 @@ multiplicative factor. Both components must have non-negative support
 
 # Arguments
 - `x`: The multiplicand distribution (the `X` in `Z = X * Y`), a
-  `UnivariateDistribution` or a duck-typed component, with
+  `UnivariateDistribution` or a [law of your own](@ref duck-typed), with
   non-negative support.
 - `y`: The multiplier distribution (the `Y` in `Z = X * Y`), a
-  `UnivariateDistribution` or a duck-typed component with
+  `UnivariateDistribution` or a [law of your own](@ref duck-typed) with
   non-negative support.
 
 # Keyword Arguments
@@ -227,7 +228,7 @@ mean(d)
 - [`convolved`](@ref): The sum ``X + Y``
 - [`difference`](@ref): The signed gap ``X - Y``
 - [`evaluation_path`](@ref): Check the route without asserting it.
-"
+"""
 function product(
         x, y;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
@@ -361,24 +362,24 @@ end
 # is AD-safe; a component without an analytic moment errors from its own
 # call.
 
-@doc "
+@doc raw"""
 
 Mean of the product: the product of the component means,
-``\\mathbb{E}[X]\\,\\mathbb{E}[Y]`` (exact under independence).
+``\mathbb{E}[X]\,\mathbb{E}[Y]`` (exact under independence).
 
 See also: [`var`](@ref)
-"
+"""
 mean(d::Product) = mean(d.x) * mean(d.y)
 
-@doc "
+@doc raw"""
 
 Variance of the product:
-``\\mathbb{E}[X^2]\\mathbb{E}[Y^2] - (\\mathbb{E}[X]\\mathbb{E}[Y])^2``
-with ``\\mathbb{E}[W^2] = \\mathrm{Var}[W] + \\mathbb{E}[W]^2``, exact
+``\mathbb{E}[X^2]\mathbb{E}[Y^2] - (\mathbb{E}[X]\mathbb{E}[Y])^2``
+with ``\mathbb{E}[W^2] = \mathrm{Var}[W] + \mathbb{E}[W]^2``, exact
 under independence.
 
 See also: [`mean`](@ref)
-"
+"""
 function var(d::Product)
     mx = mean(d.x)
     my = mean(d.y)
@@ -387,7 +388,7 @@ function var(d::Product)
     return ex2 * ey2 - (mx * my)^2
 end
 
-@doc "
+@doc raw"""
 
     product_power(d, k)
 
@@ -410,7 +411,7 @@ function ConvolvedDistributions.product_power(::MyFactor, k::Integer)
     return LogNormal(0.0, sqrt(k))
 end
 ```
-"
+"""
 product_power(d::UnivariateDistribution, k::Integer) = nothing
 
 function product_power(d::LogNormal, k::Integer)

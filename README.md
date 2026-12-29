@@ -71,7 +71,8 @@ A fixed delay of two days is added with `+`:
 mean(d + 2.0)
 ```
 
-The components and their sum can be compared visually,
+The components and their sum can be compared in a plot.
+This also needs the packages CairoMakie, AlgebraOfGraphics and DataFramesMeta.
 
 ```julia
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta

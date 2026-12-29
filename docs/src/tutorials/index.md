@@ -36,7 +36,7 @@ d3 = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4),
 mean(d3)
 ```
 
-Add a fixed delay with `+`.
+Add a fixed delay with `+`, or give it as a `Dirac` among the delays.
 A whole number after a single distribution means something else: that many independent copies of it, added up.
 
 ```@example getting-started
@@ -116,8 +116,7 @@ mean(r), cdf(r, 2.0)
 
 `mean`/`var`/`std` throw unless an analytic pair applies: `E[X / Y] = E[X] E[1/Y]` needs an inverse moment of the denominator, which this package does not compute and which need not exist.
 
-A `Ratio` can itself be a component of another combination only when both its numerator and its denominator are non-negative.
-Outside that regime the ratio's tails are Cauchy-like, so nesting it throws rather than silently narrowing the outer window (see the [FAQ](@ref faq)).
+A `Ratio` can be a component of another combination when both its parts are non-negative (see [`Ratio`](@ref)).
 
 ## Random sums
 
@@ -149,8 +148,7 @@ pdf(cg, 0.0)
 ```
 
 The functions `mean` and `var` are exact by the laws of total expectation and variance.
-A `Discrete`-typed compound nests in another combination's exact lattice fold.
-A continuous one carrying the atom cannot be a component of another combination's quadrature (see the [FAQ](@ref faq)).
+A compound can be a component of another combination, unless it has such a point mass at zero (see [`Compound`](@ref)).
 
 ## Counts whose mean varies
 
@@ -186,7 +184,7 @@ For a numeric timeseries, see [How do I convolve a numeric timeseries?](@ref faq
 
 ## Choosing the solver
 
-Both constructors take a `method` keyword.
+Each constructor takes a `method` keyword.
 The default `AnalyticalSolver()` uses the closed form when one exists and falls back to quadrature; `NumericSolver()` always uses quadrature.
 
 ```@example getting-started
@@ -239,8 +237,7 @@ See [Can I use this with automatic differentiation?](@ref faq-ad) for the detail
   For setting up Julia itself, see the [EpiAware site](https://epiaware.org/).
 - Common questions (solver choice, timeseries convolutions, the extension, AD support) are answered in the [FAQ](@ref faq).
 - The full interface is in the [Public API](@ref public-api).
-- The internal quadrature (`integrate`, `gl_integrate`, `GaussLegendre`) is documented in the [Internal API](../lib/internals.md).
-  An Integrals.jl backend is available as an extension.
+- The [Convolving distributions](@ref convolving-distributions) tutorial shows how to choose a solver and a quadrature rule.
 - The packages ConvolvedDistributions works alongside are listed under
   [Related packages](../index.md) on the home page.
 - To contribute or add a new member of the combination family, start from the [developer documentation](@ref developer), the [Contributing guide](@ref developer-contributing), and [Adding a new combination](@ref extending).

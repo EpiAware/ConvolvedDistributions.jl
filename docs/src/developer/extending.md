@@ -7,7 +7,6 @@ The package ships five members.
 [`Product`](@ref ConvolvedDistributions.Product) is `Z = X * Y`, the Mellin convolution.
 [`Ratio`](@ref) is `Z = X / Y`, the Mellin-quotient form.
 [`Compound`](@ref) is `Z = X_1 + ... + X_N`, the random-length sum, evaluated by exact recursion rather than quadrature.
-The family is designed to grow, and a min or max order statistic is the natural next member.
 This page documents the contract a new member implements and the conventions the built-in members follow, using them as worked examples.
 
 ## The family supertype
@@ -182,10 +181,10 @@ It asserts that `cdf` matches the running mass sum, that an off-lattice point ca
 The last assertion catches a `Discrete`-typed member that forgot to ship an exact route (see the checklist item above).
 A downstream package defining its own member calls `test_convolved_interface` on its instances directly, and also `test_discrete_pmf` when the member is discrete.
 
-## Verifying a duck-typed component
+## [Laws of your own](@id duck-typed)
 
-A component is not required to subtype `Distributions.UnivariateDistribution`.
-A *duck-typed* leaf implements the univariate interface that `convolved` calls on it, without any distribution supertype.
+A component need not be a `Distribution`.
+It can be any type with the methods that `convolved` calls on it, which this guide calls a *duck-typed* leaf.
 That interface covers the densities, the CDF quantities, the moments, sampling and element type.
 A downstream author can then use their own `Uniform`-ish type as a component of `convolved`, `difference`, `product`, or `ratio` without filing it in the package's type system.
 A duck-typed component has no registered closed form, so it always evaluates through numeric quadrature rather than an analytic fast path.
@@ -193,8 +192,8 @@ To give a law of your own a closed form beside another, add a method of [`Convol
 Set [`ConvolvedDistributions.has_point_method`](@ref) for a vector of points to use it at each point.
 It may sit in any position, including the integration slot ("last"), where the CDF quantities route through it.
 
-Construction checks **no method list** beyond a density.
-A value with neither `pdf` nor `logpdf` (a `String`, a `Tuple`, a bare struct) is not a law, and construction throws an `ArgumentError` naming the missing method.
+Construction only asks for one of `pdf`, `logpdf` and `cdf`.
+A value with none of them (a `String`, a `Tuple`, a bare struct) is not a law, and construction throws an `ArgumentError` naming the missing methods.
 Which methods a component needs depends on where it sits and which quantity is asked for.
 A fixed list would be too strict, because it rejects a type that dispatches through a supertype or gains the method later, and too incomplete.
 A missing method instead fails on the call itself, naming what to define.
@@ -202,7 +201,7 @@ It is then only discovered mid-fold, in a `MethodError` the user has to interpre
 The function `TestUtils.test_component_interface(c; x)` is the opt-in verifier that checks a leaf against those requirements before any fold runs.
 It splits core density and support methods, plus `integration_slot = true` CDF methods when last, from optional quantity-specific methods.
 The optional methods warn by default and fail under `strict = true`.
-See `?TestUtils.test_component_interface` for the full per-tier method list.
+Its docstring, below, lists the methods of each group.
 
 For a discrete leaf on an integer lattice, defining `Base.eltype` as an `Integer` type, or a method of [`support_kind`](@ref ConvolvedDistributions.support_kind), is essential.
 Without either, `convolved` takes it as continuous and quietly routes it to quadrature instead of the exact discrete fold.
@@ -257,41 +256,26 @@ The function `test_component_interface` checks a *component*, the leaf such a me
 The first verifies the member you build.
 The second verifies each leaf you pass it, before the first density computation ever runs.
 
+## Test helpers
+
+```@docs
+ConvolvedDistributions.TestUtils
+ConvolvedDistributions.TestUtils.test_convolved_interface
+ConvolvedDistributions.TestUtils.test_abstract_membership
+ConvolvedDistributions.TestUtils.test_discrete_pmf
+ConvolvedDistributions.TestUtils.test_component_interface
+```
+
 ## Shared vocabulary
 
-This package owns seven small generic functions that wrapper packages extend rather than redefine, so every package in the ecosystem shares one meaning for them.
-They are public, not exported: call or extend them as `ConvolvedDistributions.get_dist` and so on.
+A few small functions are shared by every package that wraps a distribution, so that each has one meaning.
+They are public, not exported.
+Add methods for a type of your own, as each docstring describes:
 
-- `get_dist(d)` returns the distribution `d` immediately wraps, or `d` itself (`===`) when nothing is wrapped.
-  A wrapper over several distributions returns a vector of them.
-- `get_dist_recursive(d)` is the fixed point of `get_dist`: it unwraps one layer at a time, applying itself to each element when a layer unwraps to a vector.
-  Define `get_dist` for your wrapper only; `get_dist_recursive` follows.
-- `occurrence_probability(d)` is the probability that the event `d` describes ever occurs, in ``[0, 1]`` and equal to the limit of `cdf(d, x)` as `x` grows.
-  The fallback is `1.0` for a proper distribution.
-  Define a method for a type whose total mass can fall below one, for example a defective or censored distribution.
-  A defective law's `cdf` is its proper `cdf` scaled by that probability `p`, so `cdf(d, Inf) == p`; the window and quadrature code relies on this.
-  Its `ccdf` is `1 - cdf`, so `ccdf(d, Inf) == 1 - p`; the survival conditional on occurrence is `1 - cdf(d, x) / p`.
-  Its `quantile` follows the same convention: it inverts the defective `cdf`, so it is defined for levels up to `p` and a level above `p` is an error.
-  The window code therefore asks a defective component for the level `u * p`, the quantile of the law conditional on occurrence at `u`.
-- `observed_distribution(d)` is the distribution of the quantity observed of `d`, which is `d` itself unless the type says otherwise.
-  Add a method for a type that holds several delays and is observed as their total.
-- `has_weight(d)` is whether `logpdf(d, x)` carries a weight that the other methods of `d` leave out.
-  The fallback asks what `d` wraps, so only the weighted type itself needs a method.
-  A combination refuses a part with a weight.
-- `density_breaks(d)` is the points inside the support where the density of `d` jumps or has a corner, and is empty unless the type says otherwise.
-  Define a method for a delay that starts, stops or changes its hazard at given times.
-  Without one, a sum with such a delay is less accurate, with no error.
-- `density_scale(d)` is the width over which the density of `d` changes, and is `0.0` unless it is known.
-  ComposedDistributions scores grouped records faster when every delay has one.
-  Define a method for a type that holds another law, which passes on the one of that law, and for a smooth law of your own.
-- `mixture_parts(d)` is the `(weight, law)` pairs whose weighted sum is `d`, and is `d` itself with a weight of one unless it is a mixture.
-  Define a method for a type that holds another law, so that a mixture inside it is seen, and apply the type to each part with `map_parts`; [`ConvolvedDistributions.mixture_parts`](@ref) has an example.
-  Without one, a part much narrower than the rest can be missed, with no error.
-- `native_law(d)` is the law to compute with, and is `d` itself unless the type says otherwise.
-  Define a method for a type that holds a known family by other parameters, and densities, probabilities and quantiles then use the closed forms of that family.
-- `has_native_law(d)` is whether to ask for it, and is `nothing` for a type with no other form.
-  Define it together with `native_law`, and return `false` for parameters that are not valid.
-  A type that holds another law asks that law for both.
+- what a type holds: [`get_dist`](@ref ConvolvedDistributions.get_dist), [`get_dist_recursive`](@ref ConvolvedDistributions.get_dist_recursive), [`mixture_parts`](@ref ConvolvedDistributions.mixture_parts) and [`map_parts`](@ref ConvolvedDistributions.map_parts)
+- what is observed of it: [`occurrence_probability`](@ref ConvolvedDistributions.occurrence_probability), [`observed_distribution`](@ref ConvolvedDistributions.observed_distribution) and [`has_weight`](@ref ConvolvedDistributions.has_weight)
+- how to integrate it: [`support_kind`](@ref ConvolvedDistributions.support_kind), [`density_breaks`](@ref ConvolvedDistributions.density_breaks) and [`density_scale`](@ref ConvolvedDistributions.density_scale)
+- a form that is faster to compute with: [`native_law`](@ref ConvolvedDistributions.native_law) and [`has_native_law`](@ref ConvolvedDistributions.has_native_law)
 
 The built-in members follow these rules.
 The function `get_dist` of a `Convolved`, `Difference`, `Product`, `Ratio` or `Compound` is the vector of its components.

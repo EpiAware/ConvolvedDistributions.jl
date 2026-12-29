@@ -1,4 +1,4 @@
-@doc """
+@doc raw"""
     ConvolvedDistributions.TestUtils
 
 Interface-contract verifiers for the package's abstract family.
@@ -33,7 +33,7 @@ using ..ConvolvedDistributions: AbstractConvolvedDistribution, Convolved,
     Difference, Product, Ratio, Compound, _maybe_analytic,
     is_exact
 
-@doc "
+@doc raw"""
 
 Assert a combined distribution satisfies the
 [`AbstractConvolvedDistribution`](@ref) contract.
@@ -44,7 +44,7 @@ exposes `params`, a finite `logpdf` at the in-support point `x`, and a
 non-empty `show`. Use for [`Convolved`](@ref), [`Difference`](@ref),
 [`Product`](@ref), [`Ratio`](@ref), and [`Compound`](@ref) and any new
 member of the family. Returns the `@testset` object.
-"
+"""
 function test_convolved_interface(
         d; name::AbstractString = string(nameof(typeof(d))), x::Real = 1.0
     )
@@ -56,7 +56,7 @@ function test_convolved_interface(
     end
 end
 
-@doc "
+@doc raw"""
 
 Assert that a combination reporting the analytic evaluation path does not
 touch the quadrature machinery: `pdf`/`logpdf`/`cdf`/`logcdf` at `x` match
@@ -78,7 +78,7 @@ for that case — use [`test_discrete_pmf`](@ref) instead. Returns the
   guards.
 - [`test_discrete_pmf`](@ref): the verifier for an exact discrete
   combination.
-"
+"""
 function test_analytic_skips_quadrature(
         d; name::AbstractString = string(nameof(typeof(d))), x::Real = 1.0
     )
@@ -95,7 +95,7 @@ function test_analytic_skips_quadrature(
     end
 end
 
-@doc "
+@doc raw"""
 
 Assert a discrete-typed combination is a well-formed, exact pmf over
 `support`.
@@ -119,7 +119,7 @@ produces, is too narrow for some `Discrete`-typed members and throws
 the sum-to-one check to be meaningful (the full support for a bounded
 combination, a wide enough range for an unbounded one). Returns the
 `@testset` object.
-"
+"""
 function test_discrete_pmf(
         d; support::AbstractVector{<:Integer},
         name::AbstractString = string(nameof(typeof(d))),
@@ -156,7 +156,7 @@ function test_discrete_pmf(
     end
 end
 
-@doc "
+@doc raw"""
 
 Assert the built-in combination types subtype the family supertype.
 
@@ -167,7 +167,7 @@ stays consistent: the multi-base combinations `Convolved`, `Difference`,
 `Distributions.Distribution` so the univariate members remain
 `UnivariateDistribution`s. A type filed under the wrong family fails
 here. Returns the `@testset` object.
-"
+"""
 function test_abstract_membership()
     return @testset "abstract hierarchy membership" begin
         for T in (Convolved, Difference, Product, Ratio, Compound)
@@ -188,7 +188,7 @@ const _COMPONENT_REQUIRED = (:logpdf, :pdf, :minimum, :maximum)
 const _COMPONENT_SLOT_REQUIRED = (:cdf, :ccdf, :logcdf, :logccdf)
 const _COMPONENT_OPTIONAL = (:mean, :var, :rand, :quantile, :params)
 
-@doc "
+@doc raw"""
 
 Check a duck-typed component against what `Convolved` calls on it.
 
@@ -226,7 +226,7 @@ Pass `strict = true` to promote the warnings to failures. Returns the
 # See also
 - [`test_convolved_interface`](@ref): the contract for a family *member*
   (something subtyping `AbstractConvolvedDistribution`), not a component.
-"
+"""
 function test_component_interface(
         c; name::AbstractString = string(nameof(typeof(c))), x::Real = 1.0,
         integration_slot::Bool = false, strict::Bool = false
