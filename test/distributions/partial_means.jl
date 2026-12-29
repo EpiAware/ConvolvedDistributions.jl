@@ -64,7 +64,7 @@ end
     end
 end
 
-@testitem "the laws of SurvivalDistributions beside a window" begin
+@testitem "a GeneralizedGamma beside a window" begin
     using ConvolvedDistributions: ConvolvedDistributions as CD, GaussLegendre,
         evaluation_path, logmass, mass
     using Distributions
@@ -73,7 +73,7 @@ end
     chosen = NumericSolver(GaussLegendre(n = 200))
     laws = (
         SD.GeneralizedGamma(3.0, 2.6, 1.3), SD.GeneralizedGamma(2.0, 0.6, 0.8),
-        SD.GeneralizedGamma(5.0, 4.0, 3.0), SD.LogLogistic(1.0, 0.4),
+        SD.GeneralizedGamma(5.0, 4.0, 3.0),
     )
     for law in laws, window in (Uniform(0.0, 1.0), Uniform(0.5, 7.5))
         d = convolved(law, window)

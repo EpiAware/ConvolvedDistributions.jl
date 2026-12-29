@@ -186,7 +186,7 @@ for (numeric, f, below) in (
         _is_unknown(d, x) && return convert(S, NaN)
         x <= minimum(d) && return convert(S, $below)
         p = _by_partial_mean($f, d, x)
-        p === nothing || return convert(S, p)
+        p === nothing || return _narrow(S, p)
         x < maximum(d) && _has_window_rule(d.components) ||
             return $numeric(d, x, _law_points(d, typeof(x)))
         return _narrow(S, _over_window($f, d, x))

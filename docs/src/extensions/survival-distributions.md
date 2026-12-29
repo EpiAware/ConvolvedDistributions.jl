@@ -5,8 +5,7 @@
 ## Scope
 
 Gives a `GeneralizedGamma` plus a `Uniform` window a closed form.
-Computes a `LogLogistic` of SurvivalDistributions as the one of Distributions, which has closed forms here.
-Nothing changes in how either law is built or used.
+Beside an `ExponentiallyTilted` window it is integrated over the window alone.
 
 ## Public API
 

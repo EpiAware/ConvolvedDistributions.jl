@@ -1,18 +1,13 @@
 module ConvolvedDistributionsSurvivalDistributionsExt
 
-# What the closed forms of ConvolvedDistributions need to know about the laws of
-# SurvivalDistributions.
+# What the closed forms of ConvolvedDistributions need to know about a
+# `GeneralizedGamma`.
 
 using ConvolvedDistributions: ConvolvedDistributions as CD
-using Distributions: Distributions, Gamma, scale, shape
+using Distributions: Gamma, scale, shape
 using EpiAwareADTools: ccdf_ad_safe, cdf_ad_safe, primal_distribution
 using SpecialFunctions: loggamma
 using SurvivalDistributions: SurvivalDistributions as SD
-
-# The same family by other parameters.
-CD.has_native_law(d::SD.LogLogistic) = d.X.θ > 0
-CD.native_law(d::SD.LogLogistic) =
-    Distributions.LogLogistic(exp(d.X.μ), inv(d.X.θ))
 
 # A `GeneralizedGamma` is `Y^(1 / γ)` for a `Gamma` `Y` with shape `k`. Its
 # partial mean is its mean times the CDF of the `Gamma` with shape `k + 1 / γ`,

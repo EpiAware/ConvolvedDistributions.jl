@@ -95,7 +95,7 @@ uniform_window_ccdf(
 function _by_parts(d, window, x::Real, below::F, above::G) where {F, G}
     T, h = _parts_type(d, window, x), x - minimum(window)
     _is_inside(d, h) || return _outside(T, d, h, above)
-    return convert(T, _window_by_parts(d, window, h, below, above))
+    return _narrow(T, _window_by_parts(d, window, h, below, above))
 end
 function _by_parts(
         d, window, xs::AbstractVector, below::F, above::G
