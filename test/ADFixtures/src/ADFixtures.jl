@@ -1781,6 +1781,50 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.1, 1.2, 0.8], [0.0, 0.1, 2.0, -5.0]
     )
+    # In the bounds as well as the parameters.
+    _push!(
+        "Cumulants of delays truncated above",
+        θ -> sum(cumulants(truncated(Gamma(θ[1], θ[2]); upper = θ[3]))) +
+            sum(cumulants(truncated(Weibull(θ[4], θ[2]); upper = θ[3]))),
+        [2.3, 1.5, 6.0, 0.6]
+    )
+    _push!(
+        "Cumulants of a LogNormal truncated on both sides",
+        θ -> sum(cumulants(truncated(LogNormal(θ[1], θ[2]), θ[3], θ[4]))),
+        [1.0, 0.5, 1.5, 7.0]
+    )
+    _push!(
+        "Cumulants of a LogNormal and a Normal with an open end",
+        θ -> sum(cumulants(truncated(LogNormal(θ[1], θ[2]); lower = θ[3]))) +
+            sum(cumulants(truncated(Normal(θ[1], θ[2]); upper = θ[3]))),
+        [0.5, 0.4, 1.2]
+    )
+    _push!(
+        "Cumulants of truncated counts",
+        θ -> sum(cumulants(truncated(Poisson(θ[1]); lower = 1))) +
+            sum(cumulants(truncated(NegativeBinomial(θ[1], θ[2]), 1, 9))),
+        [2.0, 0.4]
+    )
+    _push!(
+        "Skewness and kurtosis of a sum with a truncated part",
+        θ -> shape_of(
+            convolved(
+                Gamma(θ[1], θ[2]),
+                truncated(LogNormal(θ[3], θ[4]); upper = θ[5])
+            )
+        ),
+        [2.0, 1.5, 1.0, 0.5, 8.0]
+    )
+    _push!(
+        "Skewness and kurtosis of a truncated sum",
+        θ -> shape_of(
+            truncated(
+                convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.4));
+                upper = θ[3]
+            )
+        ),
+        [2.0, 0.5, 6.0]
+    )
 
     return out
 end

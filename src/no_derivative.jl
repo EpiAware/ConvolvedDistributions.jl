@@ -22,6 +22,8 @@ const _NO_DERIVATIVE = (
     _cf_nodes, _cf_tables,
     # Which counts a sum runs over.
     _is_tail_done, _search_range, _settled_range, _is_rest_done,
+    # Where a moment stops at an infinite end.
+    _settled_end,
     # Searches on primal values. The derivative of what they find, if it has
     # one, is added after.
     _is_lost, _quantile_search, _size_of_top, _size_of_share, _last_size,

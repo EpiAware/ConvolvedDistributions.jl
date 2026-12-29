@@ -173,6 +173,7 @@ include("top_share.jl")
 include("mgf.jl")
 include("mixed.jl")
 include("cumulants.jl")
+include("truncated_moments.jl")
 
 # Quantiles by inverting a `cdf`.
 include("quantile.jl")
