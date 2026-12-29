@@ -49,7 +49,7 @@ using Random: AbstractRNG
 
 # Functions extended with new methods.
 import Distributions: params, components, insupport, pdf, logpdf, cdf, logcdf,
-    ccdf, logccdf, mean, var, quantile
+    ccdf, logccdf, mean, var, skewness, kurtosis, quantile
 import Base: minimum, maximum
 
 # Types, constructors, and helpers used without method extension.
@@ -172,6 +172,7 @@ include("pgf.jl")
 include("top_share.jl")
 include("mgf.jl")
 include("mixed.jl")
+include("cumulants.jl")
 
 # Quantiles by inverting a `cdf`.
 include("quantile.jl")

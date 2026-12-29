@@ -31,7 +31,8 @@ Pkg.add("ConvolvedDistributions")
 
 See the [Getting started documentation](https://convolveddistributions.epiaware.org/stable/tutorials/) for a walkthrough.
 
-The following example convolves two delays, an incubation period and a reporting delay, and evaluates the resulting distribution:
+An incubation period and a reporting delay are convolved, and the resulting distribution is evaluated.
+The example below also uses Distributions.
 
 ```julia
 using ConvolvedDistributions, Distributions
@@ -72,7 +73,7 @@ mean(d + 2.0)
 ```
 
 The components and their sum can be compared in a plot.
-This also needs the packages CairoMakie, AlgebraOfGraphics and DataFramesMeta.
+The example below also uses CairoMakie, AlgebraOfGraphics and DataFramesMeta.
 
 ```julia
 using CairoMakie, AlgebraOfGraphics, DataFramesMeta

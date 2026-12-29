@@ -214,9 +214,7 @@ end
 #
 # Z = X - Y with X ⟂ Y, so the mean is the difference of the means and the
 # variance the sum of the variances (subtraction flips the sign of the mean
-# contribution but not of the variance). Both flow through the component
-# parameters via the components' own analytic `mean`/`var`, so the path is
-# AD-safe; a component without an analytic moment errors from its own call.
+# contribution but not of the variance).
 
 @doc raw"""
 
@@ -225,7 +223,7 @@ Mean of the difference: the difference of the component means,
 
 See also: [`var`](@ref)
 """
-mean(d::Difference) = mean(d.x) - mean(d.y)
+mean(d::Difference) = _moment(mean, d.x) - _moment(mean, d.y)
 
 @doc raw"""
 
@@ -235,7 +233,7 @@ additive even though the means subtract).
 
 See also: [`mean`](@ref)
 """
-var(d::Difference) = var(d.x) + var(d.y)
+var(d::Difference) = _moment(var, d.x) + _moment(var, d.y)
 
 # ---------------------------------------------------------------------------
 # Numeric cross-correlation (AD-safe Gauss-Legendre dot product)
