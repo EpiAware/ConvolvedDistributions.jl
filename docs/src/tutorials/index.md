@@ -22,10 +22,10 @@ d = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4))
 cdf(d, 5.0)
 ```
 
-Densities and moments work the same way, and the mean and variance are exact.
+Densities and moments work the same way, and the mean, variance, skewness and kurtosis are exact.
 
 ```@example getting-started
-pdf(d, 5.0), mean(d), var(d)
+pdf(d, 5.0), mean(d), var(d), skewness(d), kurtosis(d)
 ```
 
 More than two components can be listed one by one, or given as a tuple or a vector.
@@ -114,7 +114,7 @@ r = ratio(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
 mean(r), cdf(r, 2.0)
 ```
 
-`mean`/`var`/`std` throw unless an analytic pair applies: `E[X / Y] = E[X] E[1/Y]` needs an inverse moment of the denominator, which this package does not compute and which need not exist.
+`mean`, `var`, `skewness` and `kurtosis` throw unless an analytic pair applies: `E[X / Y] = E[X] E[1/Y]` needs an inverse moment of the denominator, which this package does not compute and which need not exist.
 
 A `Ratio` can be a component of another combination when both its parts are non-negative (see [`Ratio`](@ref)).
 

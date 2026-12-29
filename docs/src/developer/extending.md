@@ -54,9 +54,10 @@ The mesh is found on values stripped of AD wrappers, so it is a constant on ever
 `cdf` values are clamped to `[0, 1]`, `pdf` values to non-negative, and `logpdf` returns `-Inf` outside the support and for non-positive densities, so quadrature noise never produces an invalid probability.
 
 **Exact moments where they exist.**
-The functions `mean`, `var`, and `std` use the exact algebra of the operation, not quadrature.
+The functions `mean`, `var`, `std`, `skewness` and `kurtosis` use the exact algebra of the operation, not quadrature.
 That means sums of component moments for `Convolved`, differences and sums for `Difference`, and the laws of total expectation and total variance for `Compound`.
-A component without an analytic moment errors from its own `mean`/`var`; there is no numeric fallback.
+The skewness and kurtosis are read from `ConvolvedDistributions.cumulants`, which has a method for each law.
+A component without a moment of its own gives an `ArgumentError`; there is no numeric fallback.
 
 **Support, sampling, and element type.**
 The functions `minimum` and `maximum` combine the component supports under the operation.

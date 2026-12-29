@@ -366,42 +366,31 @@ end
 # Moments: exact analytic sum of independent components
 # ---------------------------------------------------------------------------
 #
-# A `Convolved` is a sum of independent components, so the mean and variance
-# are exact and additive: `mean = sum(mean.(components))` and
-# `var = sum(var.(components))`. No sampling, no discretisation. Each component
-# must provide an analytic `mean`/`var`; a component without one errors from
-# its own `mean`/`var` (no fallback). The moments flow through the component
-# parameters, so the path is AD-safe.
-
-# Per-component moments via the component's analytic `mean`/`var`. A nested
-# `Convolved` is itself a `UnivariateDistribution`, so it recurses through this
-# same additive sum via its own `mean`/`var`.
-_component_mean(c) = mean(c)
-_component_var(c) = var(c)
+# No sampling and no integration. `_moment` gives a clear error for a part that
+# has none, and cumulants.jl has the skewness and kurtosis.
 
 @doc raw"""
 
 Mean of the convolution: the exact sum of the component means.
 
 A [`Convolved`](@ref) is a sum of independent components, so the mean is
-``\sum_i \mathbb{E}[X_i]``. Each component must provide an analytic `mean`;
-a component without one errors (there is no numeric fallback).
+``\sum_i \mathbb{E}[X_i]``. A component without a `mean` of its own gives an
+`ArgumentError`, as there is no numeric fallback.
 
 See also: [`var`](@ref)
 """
-mean(d::Convolved) = _over_parts(+, _component_mean, d.components)
+mean(d::Convolved) = _over_parts(+, c -> _moment(mean, c), d.components)
 
 @doc raw"""
 
 Variance of the convolution: the exact sum of the component variances.
 
 Independence makes the variance additive, ``\sum_i \mathrm{Var}[X_i]``. As
-for [`mean`](@ref), each component must provide an analytic `var` or the call
-errors.
+for [`mean`](@ref), a component without a `var` gives an `ArgumentError`.
 
 See also: [`mean`](@ref)
 """
-var(d::Convolved) = _over_parts(+, _component_var, d.components)
+var(d::Convolved) = _over_parts(+, c -> _moment(var, c), d.components)
 
 # Fraction of probability trimmed from each tail of an unbounded
 # integration component when clamping an infinite quadrature window.
