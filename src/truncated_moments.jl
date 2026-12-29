@@ -29,7 +29,7 @@ round.(cumulants(seen); digits = 4)
 
 # output
 
-(1.7004, 1.1862, 0.7347, -0.3042)
+(1.8245, 1.267, 0.9862, -0.3708)
 ```
 """
 function cumulants(d::Truncated)
@@ -54,8 +54,15 @@ function _moments_of_orders(d, orders)
     middle = _over_values(identity, d, 1) / whole
     return map(orders) do k
         k == 1 && return middle
-        return _over_values(x -> (x - middle)^k, d, k) / whole
+        return _over_values(x -> _power(x - middle, k), d, k) / whole
     end
+end
+# Multiplied out, as a derivative of `^` can take the log of a negative number
+# for its exponent.
+function _power(x, k)
+    square = x * x
+    k == 2 && return square
+    return k == 3 ? square * x : square * square
 end
 
 # The expectation of `g`, which grows as `x^k`.

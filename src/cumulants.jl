@@ -13,10 +13,10 @@ kurtosis do not. With ``\kappa`` for the cumulants, the skewness is
 ``\kappa_3 / \kappa_2^{3/2}`` and the kurtosis ``\kappa_4 / \kappa_2^2``.
 
 They come from the `mean`, `var`, `skewness` and `kurtosis` of `d`, where it has
-them. A combination, a mixture, a truncated law, a shifted or scaled law, a `Dirac`, a
-`BetaPrime` and an [`ExponentiallyTilted`](@ref) have a rule here. Any other law
-gives an `ArgumentError` that names what is missing, as a censored delay does.
-One that a law has but that does not exist is `NaN` or infinite.
+them. A combination, a mixture, a truncated law, a shifted or scaled law, a
+`Dirac`, a `BetaPrime` and an [`ExponentiallyTilted`](@ref) have a rule here.
+Any other law gives an `ArgumentError` that names what is missing, as a censored
+delay does. One that a law has but that does not exist is `NaN` or infinite.
 
 Add a method for a law of your own that lacks one of the four functions.
 
