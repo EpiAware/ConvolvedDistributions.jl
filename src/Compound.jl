@@ -185,7 +185,7 @@ const _ContinuousCompound = Compound{
 # duck-typed count is read through `support_kind`, as every duck-typed
 # component is.
 function _check_count(count)
-    ok = support_kind(typeof(count)) === Discrete && minimum(count) >= 0
+    ok = support_kind(typeof(count)) === Discrete && _lower(count) >= 0
     ok || throw(
         ArgumentError(
             "compound takes the count first, a distribution on the " *
@@ -203,7 +203,7 @@ end
 # runs upward from zero) and the non-negative `convolve_power` families
 # both stop applying.
 function _check_summand(summand)
-    minimum(summand) >= 0 || throw(
+    _lower(summand) >= 0 || throw(
         ArgumentError(
             "compound requires a summand with non-negative support " *
                 "(minimum(summand) >= 0), but $(nameof(typeof(summand))) " *
@@ -340,10 +340,10 @@ end
 # each summand, so the ends multiply. `N = 0` gives `Z = 0`, which is
 # exactly the `0 * minimum(summand)` corner when the count reaches zero;
 # the maximum guards the indeterminate `0 * Inf` (a degenerate zero
-# count with an unbounded summand) as `_ratio_bound` does.
-minimum(d::Compound) = minimum(d.count) * minimum(d.summand)
+# count with an unbounded summand) as `_end_product` does.
+minimum(d::Compound) = _lower(d.count) * _lower(d.summand)
 
-maximum(d::Compound) = _ratio_bound(maximum(d.count), maximum(d.summand))
+maximum(d::Compound) = _end_product(_upper(d.count), _upper(d.summand))
 
 function insupport(d::Compound, z::Real)
     return _on_lattice(d, z) && minimum(d) <= z <= maximum(d)

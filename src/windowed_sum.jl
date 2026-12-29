@@ -65,7 +65,7 @@ function _law_integral(q::_Quantity, d::_WindowedSum, z, points)
     w = maximum(U) - minimum(U)
     quad = _panel_rule(d)
     delays(quantity, s) = _pair_integral(
-        quantity, _Sum(), quad, Y, X, s, minimum(Y), maximum(Y), points
+        quantity, _Sum(), quad, Y, X, s, _lower(Y), _upper(Y), points
     )
     larger, mass = _windowed_mass(q, delays, quad, X, Y, s1, s2, w, points)
     primal(larger) <= _WINDOW_LOSS * primal(mass) && return mass / w
@@ -98,7 +98,7 @@ function _windowed_mass(
     lower = q isa _Below
     larger = delays(_partial(q), lower ? s2 : s1)
     mass = larger - delays(_partial(q), lower ? s1 : s2)
-    x_end = lower ? maximum(X) : minimum(X)
+    x_end = lower ? _upper(X) : _lower(X)
     isfinite(primal(x_end)) || return larger, mass
     # Where `X` is past its support for the whole window the integrand is `w`,
     # and where it is for part of the window, linear.
@@ -107,7 +107,7 @@ function _windowed_mass(
     D, past, s = _between_masses(Y), _PastSupport(mean(X)), lower ? s2 : s1
     line = _pair_integral(
         _partial(q), _Sum(), quad, D, past, s,
-        _max2(t1, minimum(D)), _min2(t2, maximum(D)), _past_support(points)
+        _max2(t1, _lower(D)), _min2(t2, _upper(D)), _past_support(points)
     )
     # A mass at `t1` is in the terms above.
     for (t, m) in _masses(Y)

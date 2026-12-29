@@ -22,8 +22,8 @@ using ConvolvedDistributions: pgf, GaussLegendre, NumericSolver,
     uniform_window_ccdf
 using Distributions: Distributions, Bernoulli, Beta, Binomial,
     ContinuousUnivariateDistribution,
-    DiscreteNonParametric, Exponential, Gamma, Geometric, LogLogistic,
-    LogNormal, NegativeBinomial, Normal, Poisson, TDist,
+    DiscreteNonParametric, Exponential, Gamma, Geometric, InverseGaussian,
+    LogLogistic, LogNormal, NegativeBinomial, Normal, Poisson, TDist,
     Uniform, Weibull, mean, var, mgf, pdf, logpdf, cdf, logcdf, ccdf, logccdf,
     loglikelihood, quantile, truncated, censored, MixtureModel
 using ADTypes: ADTypes, AutoForwardDiff, AutoReverseDiff, AutoMooncake,
@@ -611,6 +611,27 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             product(θ[1] * Gamma(θ[2], 1.0), LogNormal(θ[3], 0.5)), 3.0
         ),
         [1.2, 2.0, 0.3]
+    )
+    # A law that the rule for common laws does not take.
+    moved(θ) = θ[1] + θ[2] * InverseGaussian(θ[3], θ[4])
+    _push!(
+        "Convolved scaled InverseGaussian logpdf and logmass",
+        θ -> begin
+            d = convolved(moved(θ), LogNormal(1.0, 0.5))
+            cut = truncated(moved(θ); upper = 20.0)
+            logpdf(d, 4.0) +
+                logmass(convolved(cut, Uniform(0.0, 1.0)), 2.0, 5.0)
+        end,
+        [0.5, 1.1, 6.0, 2.0]
+    )
+    _push!(
+        "Product and ratios of a scaled InverseGaussian logpdf",
+        θ -> begin
+            d, other = moved(θ), LogNormal(1.0, 0.5)
+            logpdf(product(d, other), 4.0) + logpdf(ratio(d, other), 4.0) +
+                logpdf(ratio(other, d), 4.0)
+        end,
+        [0.5, 1.1, 6.0, 2.0]
     )
     _push!(
         "User type that is no Distribution+Uniform cdf and ccdf",

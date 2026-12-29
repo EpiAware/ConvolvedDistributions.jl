@@ -91,10 +91,10 @@ function _fold_value(
 end
 
 # Whether that can be other than zero, for a probability.
-_fold_counts(::_Below, d, ::Val, C, c) = c >= minimum(C)
-_fold_counts(::_Above, d, ::Val, C, c) = c < maximum(C)
-_fold_counts(::_Below, ::Difference, ::Val{1}, C, c) = c <= maximum(C)
-_fold_counts(::_Above, ::Difference, ::Val{1}, C, c) = c > minimum(C)
+_fold_counts(::_Below, d, ::Val, C, c) = c >= _lower(C)
+_fold_counts(::_Above, d, ::Val, C, c) = c < _upper(C)
+_fold_counts(::_Below, ::Difference, ::Val{1}, C, c) = c <= _upper(C)
+_fold_counts(::_Above, ::Difference, ::Val{1}, C, c) = c > _lower(C)
 # A density is zero on both sides; `_restrict_to_support` drops those terms.
 _fold_counts(::_Density, d, ::Val, C, c) = true
 _fold_counts(::_Density, ::Difference, ::Val{1}, C, c) = true
@@ -420,7 +420,7 @@ end
 function _moved_integral(
         q, op, quad::F, ::Val{true}, moved, R, z, tlo, thi, points
     ) where {F}
-    lo, hi = _max2(tlo, minimum(moved)), _min2(thi, maximum(moved))
+    lo, hi = _max2(tlo, _lower(moved)), _min2(thi, _upper(moved))
     return _pair_integral(q, op, quad, moved, R, z, lo, hi, points)
 end
 _moved_integral(
