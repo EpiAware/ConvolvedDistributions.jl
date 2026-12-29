@@ -174,9 +174,9 @@ You have two options:
 - Paste into your Julia REPL or script
 
 **Option 2: Run the tutorial scripts directly**
-1. Clone the repository: `git clone https://github.com/EpiAware/ConvolvedDistributions.jl.git`
-2. Start Julia in the docs environment: `julia --project=docs`
-3. `include` the tutorial's `.jl` source from `docs/src/tutorials/`
+1. Install the packages named at the top of the tutorial
+2. Download its `.jl` script from the [tutorials folder](https://github.com/EpiAware/ConvolvedDistributions.jl/tree/main/docs/src/tutorials)
+3. `include` the script
 
 The tutorial `.jl` files are plain Julia scripts that can be run top-to-bottom in the REPL.
 
