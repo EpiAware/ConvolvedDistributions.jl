@@ -95,8 +95,8 @@ automatic differentiation preserves parameter derivatives across backends.
 [`AnalyticalSolver`](@ref) selects it for a continuous sum or difference tree of
 three or more leaves with no closed form, where the densities are smooth, the
 value is not far in a tail, and it is faster than quadrature. That is so for a
-batch of more than a few points, for five or more leaves, and for one point where
-every leaf has its characteristic function in closed form, as `Normal` and
+batch of more than a few points, for five or more leaves, and for one point
+where every leaf has its characteristic function in closed form, as `Normal` and
 `Gamma` do.
 
 # See also
