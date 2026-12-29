@@ -93,8 +93,11 @@ Uses `n` cosine modes on a fixed primal support window, computing real and
 imaginary characteristic-function components purely in real arithmetic so
 automatic differentiation preserves parameter derivatives across backends.
 [`AnalyticalSolver`](@ref) selects it for a continuous sum or difference tree of
-three or more leaves with no closed form, where the densities are smooth and
-the value is not far in a tail.
+three or more leaves with no closed form, where the densities are smooth, the
+value is not far in a tail, and it is faster than quadrature. That is so for a
+batch of more than a few points, for five or more leaves, and for one point
+where every leaf has its characteristic function in closed form, as `Normal` and
+`Gamma` do.
 
 # See also
 - [`AnalyticalSolver`](@ref): the default, preferring closed forms then
