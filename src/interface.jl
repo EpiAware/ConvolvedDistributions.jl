@@ -203,9 +203,8 @@ _split_mixed(::Val{2}, (x, y)) = (y, x)
 # (`Compound`, whose continuous route is a finite mixture of closed
 # forms rather than quadrature; see Compound.jl). This is the SAME
 # predicate `is_exact` reads below and the route functions
-# (`_convolved_pdf_route` and its `Difference`/`Product`/`Compound`
-# counterparts) dispatch on, so a reported exactness can never drift
-# from the route actually executed.
+# (`_pdf_route` and `_cdf_route`) dispatch on, so a reported exactness
+# can never drift from the route actually executed.
 _exact_discrete_route(::AbstractConvolvedDistribution) = false
 function _exact_discrete_route(
         ::AbstractConvolvedDistribution{<:Distributions.VariateForm, Discrete}

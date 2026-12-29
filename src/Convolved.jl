@@ -25,16 +25,9 @@ points per evaluation (and multiplies across nested components), so
 evaluating at a very large point is correspondingly expensive; no cap is
 imposed.
 
-A duck-typed component is taken as continuous unless its `Base.eltype` is
-an `Integer` type or it has a method of [`support_kind`](@ref), so a discrete
-one must define one of the two to reach the exact fold.
-Without it the leaf is integrated by quadrature over a comb of point
-masses and the answer is wrong with no error.
-
 Counts beside other components are summed over: the density or CDF is
 that of the sum of the other components, averaged over the values of the
-sum of the counts. A duck-typed count beside a continuous component throws
-an `ArgumentError`.
+sum of the counts.
 
 # CDF computation
 
@@ -80,6 +73,18 @@ ForwardDiff there, or move one parameter by a small amount such as `1e-5`.
 [`evaluation_path`](@ref)'s per-quantity answer is resolved when it is asked
 for, from the component and method types, and cached per type
 combination. Construction does no method-table lookup.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = convolved(Gamma(2.0, 1.0), Exponential(3.0))
+mean(d), var(d), minimum(d)
+
+# output
+
+(5.0, 11.0, 0.0)
+```
 
 # See also
 - [`convolved`](@ref): Constructor function
@@ -131,21 +136,7 @@ length.
 
 # Arguments
 - `components`: Two or more `UnivariateDistribution`s, or a vector/tuple
-  of them. A component may instead be duck-typed, implementing the
-  Distributions.jl univariate interface without subtyping
-  `UnivariateDistribution`. Construction does not check which methods a
-  component has: what it needs depends on where it sits and which
-  quantity is asked for, and a missing method fails on the call itself,
-  naming what to define. Verify a leaf up front with
-  `TestUtils.test_component_interface`.
-
-  A duck-typed component may sit in any position, including the
-  quadrature's integration slot, and supports the CDF quantities as
-  well as the densities. It never has a registered
-  [`convolve_pair`](@ref) closed form, so it always routes through
-  numeric quadrature rather than an analytic fast path. A discrete
-  duck-typed component must define `Base.eltype` as an `Integer` type
-  or a method of [`support_kind`](@ref) to reach the exact lattice route.
+  of them, or [laws of your own](@ref duck-typed).
 
 # Keyword Arguments
 - `method`: The solver method, an [`AnalyticalSolver`](@ref) (the default)

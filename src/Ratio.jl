@@ -73,17 +73,23 @@ nesting throws an `ArgumentError` naming the offending component,
 rather than silently narrowing the outer window. Used as the outermost
 distribution, a `Ratio` has no such restriction.
 
-# Duck-typed components
+# Laws of your own
 
-A component may instead be duck-typed, implementing the
-Distributions.jl univariate interface without subtyping
-`UnivariateDistribution`. Construction does not check which methods a
-component has: what it needs depends on where it sits and which
-quantity is asked for, and a missing method fails on the call itself,
-naming what to define. Verify a leaf up front with
-`TestUtils.test_component_interface`. A duck-typed component has no
-registered [`ratio_pair`](@ref) closed form, so it routes through
-numeric quadrature rather than an analytic fast path.
+A component need not be a `Distribution`. [Laws of your own](@ref duck-typed)
+lists the methods it needs.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# The chance that the first of two delays is the shorter.
+d = ratio(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
+round(cdf(d, 1.0); digits = 4)
+
+# output
+
+0.3125
+```
 
 # See also
 - [`ratio`](@ref): Constructor function
@@ -177,9 +183,9 @@ otherwise); either component may otherwise have two-sided support.
 
 # Arguments
 - `x`: The numerator distribution (the `X` in `Z = X / Y`), a
-  `UnivariateDistribution` or a duck-typed component.
+  `UnivariateDistribution` or a [law of your own](@ref duck-typed).
 - `y`: The denominator distribution (the `Y` in `Z = X / Y`), a
-  `UnivariateDistribution` or a duck-typed component, with no
+  `UnivariateDistribution` or a [law of your own](@ref duck-typed), with no
   probability mass at zero. A discrete duck-typed denominator must
   define `Distributions.insupport` (in addition to the interface
   `TestUtils.test_component_interface` checks) for the atom-at-zero

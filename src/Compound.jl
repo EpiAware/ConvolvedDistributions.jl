@@ -119,15 +119,24 @@ throws an `ArgumentError` naming the situation rather than silently
 dropping the atom. Used as the outermost distribution, a `Compound` has
 no such restriction.
 
-# Duck-typed components
+# Laws of your own
 
-Either component may be duck-typed, implementing the Distributions.jl
-univariate interface without subtyping `UnivariateDistribution`. A
-duck-typed count must define `Base.eltype` as an `Integer` type or a
-method of [`support_kind`](@ref), as it is otherwise taken as continuous
-and rejected; a duck-typed discrete summand needs the
-same to reach the lattice recursion, and a duck-typed continuous
-summand needs a [`convolve_power`](@ref) method.
+A component need not be a `Distribution`. [Laws of your own](@ref duck-typed)
+lists the methods it needs. A continuous
+summand also needs a [`convolve_power`](@ref) method.
+
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+# No event happens, and the total is zero, with the chance the count gives.
+d = compound(Poisson(2.0), Gamma(2.0, 1.0))
+pdf(d, 0.0) == pdf(Poisson(2.0), 0)
+
+# output
+
+true
+```
 
 # See also
 - [`compound`](@ref): Constructor function

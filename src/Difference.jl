@@ -17,21 +17,10 @@ is unbounded. `Z` is therefore not a non-negative delay distribution;
 treat a `Difference` as an observation or derived quantity, not as a delay
 leaf.
 
-# Duck-typed components
+# Laws of your own
 
-A component may instead be duck-typed, implementing the
-Distributions.jl univariate interface without subtyping
-`UnivariateDistribution`. Construction does not check which methods a
-component has: what it needs depends on where it sits and which
-quantity is asked for, and a missing method fails on the call itself,
-naming what to define. Verify a leaf up front with
-`TestUtils.test_component_interface`. A duck-typed component has no
-registered [`difference_pair`](@ref) closed form, so it routes through
-numeric quadrature rather than an analytic fast path; a discrete leaf
-must define `Base.eltype` as an `Integer` type or a method of
-[`support_kind`](@ref) to reach the exact lattice fold. Such a leaf
-next to a continuous component throws an `ArgumentError`, as quadrature
-cannot see its point masses.
+A component need not be a `Distribution`. [Laws of your own](@ref duck-typed)
+lists the methods it needs.
 
 # Value support
 
@@ -88,6 +77,18 @@ for a `Discrete`-typed one it is the exact integer-lattice fold, never
 quadrature — `NumericSolver` means "skip the closed form", not "run
 Gauss-Legendre".
 
+# Examples
+```jldoctest
+using ConvolvedDistributions, Distributions
+
+d = difference(Gamma(3.0, 1.0), Gamma(2.0, 1.0))
+mean(d), minimum(d), maximum(d)
+
+# output
+
+(1.0, -Inf, Inf)
+```
+
 # See also
 - [`difference`](@ref): Constructor function
 - [`Convolved`](@ref): The dual sum ``X + Y``
@@ -136,9 +137,9 @@ non-negative delay leaf (see [`Difference`](@ref)).
 
 # Arguments
 - `x`: The minuend distribution (the `X` in `Z = X - Y`), a
-  `UnivariateDistribution` or a duck-typed component.
+  `UnivariateDistribution` or a [law of your own](@ref duck-typed).
 - `y`: The subtrahend distribution (the `Y` in `Z = X - Y`), a
-  `UnivariateDistribution` or a duck-typed component.
+  `UnivariateDistribution` or a [law of your own](@ref duck-typed).
 
 # Keyword Arguments
 - `method`: The solver method, an [`AnalyticalSolver`](@ref) (the default)

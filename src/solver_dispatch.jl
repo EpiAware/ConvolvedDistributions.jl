@@ -10,18 +10,17 @@
 # recurses (`_collapse_analytic_pair`/`_analytic` below);
 # when no pair collapses, it falls through to the `NumericSolver` arm,
 # which routes to the exact discrete lattice fold or Gauss-Legendre
-# quadrature via `_convolved_cdf_route`/`_convolved_pdf_route`
-# (Convolved.jl). A registered pair-specific closed form (e.g. the
-# Gamma+Uniform uniform-window forms in `src/uniform_window.jl`) is
-# simply a more specific method on that pair's tuple type, so ordinary
-# multiple dispatch prefers it over the generic `Tuple` fallback -- no
-# route lookup needed for evaluation itself.
+# quadrature via `_cdf_route`/`_pdf_route`. A registered pair-specific
+# closed form (e.g. the Gamma+Uniform uniform-window forms in
+# `src/uniform_window.jl`) is simply a more specific method on that pair's
+# tuple type, so ordinary multiple dispatch prefers it over the generic
+# `Tuple` fallback -- no route lookup needed for evaluation itself.
 #
-# `cdf`/`pdf`/`logpdf` repeat the skeleton for `x::AbstractVector{<:Real}`
-#, so a batched call also collapses/dispatches per component
+# `cdf`/`pdf`/`logpdf` repeat the skeleton for `x::AbstractVector{<:Real}`,
+# so a batched call also collapses/dispatches per component
 # tuple rather than falling back to per-point scalar solves.
 
-@doc "
+@doc raw"""
 
     convolve_pair(a, b)
 
@@ -48,7 +47,7 @@ end
 ```
 
 See also: [`convolve_power`](@ref)
-"
+"""
 convolve_pair(a, b) = nothing
 
 convolve_pair(a::Normal, b::Normal) =
@@ -90,7 +89,7 @@ function convolve_pair(a::NegativeBinomial, b::NegativeBinomial)
     return NegativeBinomial(r + s, p; check_args = false)
 end
 
-@doc "
+@doc raw"""
 
     convolve_power(d, k)
 
@@ -120,7 +119,7 @@ end
 ```
 
 See also: [`convolve_pair`](@ref)
-"
+"""
 convolve_power(d::UnivariateDistribution, k::Integer) = nothing
 
 function convolve_power(d::Normal, k::Integer)
@@ -158,7 +157,7 @@ convolve_power(d::Bernoulli, k::Integer) =
 # Pairwise analytic collapse: the n-component fold
 # ---------------------------------------------------------------------------
 
-@doc "
+@doc raw"""
 
     _collapse_analytic_pair(components::Tuple)
 
@@ -171,7 +170,7 @@ on the empty- and single-element base cases below), rather than
 building the result through a mutable `Vector`, so it stays
 `@inferred`-stable for the common small-`n` case instead of widening to
 `Any`.
-"
+"""
 _collapse_analytic_pair(::Tuple{}) = nothing
 _collapse_analytic_pair(::Tuple{Any}) = nothing
 
@@ -211,7 +210,7 @@ function _fully_collapse(components::Tuple)
     return remaining[1]
 end
 
-@doc "
+@doc raw"""
 
     difference_pair(x, y)
 
@@ -234,7 +233,7 @@ end
 ```
 
 See also: [`convolve_pair`](@ref)
-"
+"""
 difference_pair(x, y) = nothing
 
 function difference_pair(x::Normal, y::Normal)
@@ -243,7 +242,7 @@ function difference_pair(x::Normal, y::Normal)
     )
 end
 
-@doc "
+@doc raw"""
 
     product_pair(x, y)
 
@@ -266,7 +265,7 @@ end
 ```
 
 See also: [`convolve_pair`](@ref)
-"
+"""
 product_pair(x, y) = nothing
 
 function product_pair(x::LogNormal, y::LogNormal)
@@ -275,7 +274,7 @@ function product_pair(x::LogNormal, y::LogNormal)
     return LogNormal(μx + μy, sqrt(σx^2 + σy^2); check_args = false)
 end
 
-@doc "
+@doc raw"""
 
     ratio_pair(x, y)
 
@@ -298,7 +297,7 @@ end
 ```
 
 See also: [`convolve_pair`](@ref)
-"
+"""
 ratio_pair(x, y) = nothing
 
 # Normal(0, σx) / Normal(0, σy) ~ Cauchy(0, σx / σy). Only the zero-mean
@@ -334,7 +333,7 @@ function ratio_pair(x::Chisq, y::Chisq)
     return (νx / νy) * FDist(νx, νy)
 end
 
-@doc "
+@doc raw"""
 
     compound_pair(count, summand)
 
@@ -349,7 +348,7 @@ to the exact recursion instead.
 
 The built-in pairs are the Bernoulli-thinning identities, verified
 through the generating-function composition
-``\\mathrm{pgf}_Z(s) = \\mathrm{pgf}_N(\\mathrm{pgf}_X(s))``: a
+``\mathrm{pgf}_Z(s) = \mathrm{pgf}_N(\mathrm{pgf}_X(s))``: a
 `Bernoulli(q)` summand thins `Poisson(λ)` to `Poisson(λ q)`,
 `Binomial(n, p)` to `Binomial(n, p q)`, and `NegativeBinomial(r, p)`
 or `Geometric(p)` to the same family with success probability
@@ -370,7 +369,7 @@ end
 ```
 
 See also: [`convolve_pair`](@ref), [`pgf`](@ref)
-"
+"""
 compound_pair(count, summand) = nothing
 
 # Poisson(λ) thinned by Bernoulli(q): pgf exp(λ (1 - q + q s - 1)) =
@@ -561,7 +560,7 @@ const _QUANTITIES = (
 )
 _fourier_quantile(d, n, p) = _numeric_quantile(d, p)
 
-@doc """
+@doc raw"""
 The probability that a sum, difference, product, ratio or random sum is at most
 `x`, a number or a vector of numbers.
 
@@ -573,11 +572,11 @@ so one call is quicker than one for each point.
 See also: [`ccdf`](@ref), [`logcdf`](@ref), [`quantile`](@ref)
 """ cdf(::AbstractConvolvedDistribution, ::Real)
 
-@doc """
+@doc raw"""
 The log of the [`cdf`](@ref), which stays finite where the `cdf` underflows.
 """ logcdf(::AbstractConvolvedDistribution, ::Real)
 
-@doc """
+@doc raw"""
 The probability that a sum, difference, product, ratio or random sum is above
 `x`, which is `1 - cdf(d, x)` without the loss of digits.
 
@@ -588,11 +587,11 @@ The survival of what does occur is `1 - cdf(d, x) / occurrence_probability(d)`.
 See also: [`cdf`](@ref), [`logccdf`](@ref), [`occurrence_probability`](@ref)
 """ ccdf(::AbstractConvolvedDistribution, ::Real)
 
-@doc """
+@doc raw"""
 The log of the [`ccdf`](@ref), which stays finite where the `ccdf` underflows.
 """ logccdf(::AbstractConvolvedDistribution, ::Real)
 
-@doc """
+@doc raw"""
 The density of a sum, difference, product, ratio or random sum at `x`, a number
 or a vector of numbers, or its probability at `x` if it is a count.
 
@@ -603,11 +602,11 @@ happens, and `pdf(d, 0)` is that mass.
 See also: [`logpdf`](@ref)
 """ pdf(::AbstractConvolvedDistribution, ::Real)
 
-@doc """
+@doc raw"""
 The log of the [`pdf`](@ref), which stays finite where the `pdf` underflows.
 """ logpdf(::AbstractConvolvedDistribution, ::Real)
 
-@doc """
+@doc raw"""
 The smallest value whose [`cdf`](@ref) reaches `p`, for a sum, difference,
 product, ratio or random sum.
 

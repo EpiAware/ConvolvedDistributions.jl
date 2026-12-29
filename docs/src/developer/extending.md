@@ -181,10 +181,10 @@ It asserts that `cdf` matches the running mass sum, that an off-lattice point ca
 The last assertion catches a `Discrete`-typed member that forgot to ship an exact route (see the checklist item above).
 A downstream package defining its own member calls `test_convolved_interface` on its instances directly, and also `test_discrete_pmf` when the member is discrete.
 
-## Verifying a duck-typed component
+## [Laws of your own](@id duck-typed)
 
-A component is not required to subtype `Distributions.UnivariateDistribution`.
-A *duck-typed* leaf implements the univariate interface that `convolved` calls on it, without any distribution supertype.
+A component need not be a `Distribution`.
+It can be any type with the methods that `convolved` calls on it, which this guide calls a *duck-typed* leaf.
 That interface covers the densities, the CDF quantities, the moments, sampling and element type.
 A downstream author can then use their own `Uniform`-ish type as a component of `convolved`, `difference`, `product`, or `ratio` without filing it in the package's type system.
 A duck-typed component has no registered closed form, so it always evaluates through numeric quadrature rather than an analytic fast path.
