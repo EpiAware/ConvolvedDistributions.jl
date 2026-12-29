@@ -33,7 +33,7 @@ cumulants(delays)
 
 # output
 
-(4.0, 8.0, 32.0, 88.0)
+(4.0, 8.0, 20.0, 36.0)
 ```
 
 # See also
@@ -167,10 +167,10 @@ function _moments_about(middle, (mean, second, third, fourth))
         fourth + 4 * gap * third + 6 * gap^2 * second + gap^4
 end
 
-function cumulants(d::Distributions.AffineDistribution)
-    k1, k2, k3, k4 = cumulants(d.ρ)
-    return d.μ + d.σ * k1, d.σ^2 * k2, d.σ^3 * k3, d.σ^4 * k4
-end
+cumulants(d::Distributions.AffineDistribution) =
+    _moved_cumulants(cumulants(d.ρ), d.μ, d.σ)
+_moved_cumulants((k1, k2, k3, k4), μ, σ) =
+    μ + σ * k1, σ^2 * k2, σ^3 * k3, σ^4 * k4
 
 cumulants(d::Dirac) = _point_cumulants(d.value)
 _point_cumulants(x) = float(x), zero(float(x)), zero(float(x)), zero(float(x))

@@ -65,6 +65,16 @@ end
     @test kurtosis(d) ≈
         (m4 - 4 * m1 * m3 + 6 * m1^2 * m2 - 3 * m1^4) / v^2 - 3
 
+    # Over a value drawn from a few, a mixture of scaled copies.
+    share = DiscreteNonParametric([0.5, 2.0], [0.3, 0.7])
+    d = ratio(Gamma(2.0, 1.5), share)
+    parts = MixtureModel([Gamma(2.0, 3.0), Gamma(2.0, 0.75)], [0.3, 0.7])
+    _, v, third, fourth = cumulants(parts)
+    @test mean(d) ≈ mean(parts)
+    @test var(d) ≈ v
+    @test skewness(d) ≈ third / v^1.5
+    @test kurtosis(d) ≈ fourth / v^2
+
     # A part that varies little keeps its digits.
     near = product(Gamma(1.0e18, 1.0e-12), Gamma(2.0, 1.0))
     @test var(near) ≈ 2.0e12

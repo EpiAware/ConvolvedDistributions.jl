@@ -1746,9 +1746,13 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [2.0, 1.5, 0.5, 0.4]
     )
     _push!(
-        "Skewness and kurtosis of a ratio of Gammas",
-        θ -> shape_of(ratio(Gamma(θ[1], 1.0), Gamma(θ[2], θ[3]))),
-        [2.0, 9.0, 1.5]
+        "Skewness and kurtosis of ratios of Gammas and of point masses",
+        θ -> begin
+            share = DiscreteNonParametric([0.5, θ[3]], [θ[4], 1 - θ[4]])
+            shape_of(ratio(Gamma(θ[1], 1.0), Gamma(θ[2], θ[3]))) +
+                shape_of(ratio(Gamma(θ[1], θ[2]), share))
+        end,
+        [2.0, 9.0, 1.5, 0.3]
     )
     _push!(
         "Skewness and kurtosis of random sums",
