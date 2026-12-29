@@ -130,10 +130,7 @@ function _between_ends(
     lo, hi = _lower(d), _upper(d)
     a = isfinite(primal(lo)) ? lo : oftype(lo, _fixed(low))
     b = isfinite(primal(hi)) ? hi : oftype(hi, _fixed(high))
-    return _pair_integral(
-        _Expected(g), _Sum(), _fine_rule, d, _Everywhere(), 0.0, a, b,
-        _expectation_points(d, _NO_POINTS)
-    )
+    return _expectation(g, d, _NO_POINTS, a, b)
 end
 function _between_ends(
         g::G, d::Truncated{<:Any, Discrete}, low, high
