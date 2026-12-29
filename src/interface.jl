@@ -10,7 +10,7 @@
 # member (e.g. a min/max order statistic) implements and
 # `TestUtils.test_convolved_interface` verifies.
 
-@doc "
+@doc raw"""
 
 Supertype of the distributions of `X op Y` for independent components —
 the generalised convolutions. [`Convolved`](@ref) is the classical sum,
@@ -46,7 +46,7 @@ membership with `ConvolvedDistributions.TestUtils.test_abstract_membership`.
   [`Ratio`](@ref), [`Compound`](@ref): the concrete members.
 - `ConvolvedDistributions.TestUtils`: the interface verifiers for a new
   subtype.
-"
+"""
 abstract type AbstractConvolvedDistribution{
     F <: Distributions.VariateForm,
     S <: Distributions.ValueSupport,
@@ -264,7 +264,7 @@ function _is_analytic(d::AbstractConvolvedDistribution, f)
     return _maybe_analytic(d) !== nothing
 end
 
-@doc "
+@doc raw"""
 
 Report which route `d` will take for `quantities`, without evaluating
 any of them: `:analytic` when every quantity in `quantities` has an
@@ -318,7 +318,7 @@ ConvolvedDistributions.evaluation_path(dn)
 # See also
 - [`has_closed_form`](@ref): the boolean convenience form.
 - [`is_exact`](@ref): whether evaluation carries any quadrature error.
-"
+"""
 function evaluation_path(
         d::AbstractConvolvedDistribution,
         quantities = (pdf, cdf)
@@ -328,7 +328,7 @@ function evaluation_path(
     return all(f -> _is_analytic(law, f), qs) ? :analytic : :numeric
 end
 
-@doc "
+@doc raw"""
 
 Whether `d` has an exact closed form for `quantities` —
 `evaluation_path(d, quantities) === :analytic`. `quantities` defaults
@@ -354,14 +354,14 @@ true
 # See also
 - [`evaluation_path`](@ref): the full `:analytic`/`:numeric` predicate.
 - [`is_exact`](@ref): true for a closed form OR an exact discrete fold.
-"
+"""
 has_closed_form(
     d::AbstractConvolvedDistribution, quantities = (
         pdf, cdf,
     )
 ) = evaluation_path(d, quantities) === :analytic
 
-@doc "
+@doc raw"""
 
 Whether evaluating `d`'s density and CDF carries no quadrature error.
 
@@ -384,8 +384,8 @@ Tail clamping does not count as inexact. When a component is unbounded
 (e.g. a `Difference` of two count distributions, unbounded below), the
 discrete fold's window is clamped at the `_CONVOLVED_TAIL` quantile,
 trimming roughly `1e-8` of mass — identical to the clamp the continuous
-quadrature paths already apply. `is_exact` means \"no quadrature error\",
-not \"no approximation whatsoever\"; window clamping is a separate,
+quadrature paths already apply. `is_exact` means "no quadrature error",
+not "no approximation whatsoever"; window clamping is a separate,
 documented approximation that applies equally on both routes, so it does
 not flip `is_exact` to `false`.
 
@@ -438,7 +438,7 @@ true
 # See also
 - [`evaluation_path`](@ref): which route (`:analytic`/`:numeric`).
 - [`has_closed_form`](@ref): the closed-form-only predicate.
-"
+"""
 function is_exact(d::AbstractConvolvedDistribution)
     return has_closed_form(d) || _exact_discrete_route(d)
 end
@@ -691,11 +691,11 @@ end
 _repeat_count(k::Integer) = k
 _repeat_count(::Val{K}) where {K} = K
 
-@doc "
+@doc raw"""
 
 Validate a repeat count for `convolved(d, k)` / `product(d, k)`: must be
 a positive integer, else throw an `ArgumentError`.
-"
+"""
 function _validate_repeat_count(k::Integer)
     k > 0 || throw(
         ArgumentError(
@@ -705,7 +705,7 @@ function _validate_repeat_count(k::Integer)
     return nothing
 end
 
-@doc "
+@doc raw"""
 
 Shared mechanism behind `convolved(d, k)` and `product(d, k)`: validate
 `k`, return `d` unchanged for `k == 1`, try the closed form for `k` iid
@@ -713,7 +713,7 @@ copies of `d` via `analytic(d, k)`, and only when that returns `nothing`
 build the k-fold combination via `build(d, k)`. `k` is either a plain
 `Integer` or a `Val{K}`; `build` receives it unchanged so it can offer
 an inference-stable path for the `Val` case.
-"
+"""
 function _repeat_combination(
         analytic::A, build::B, d::UnivariateDistribution, k
     ) where {A, B}

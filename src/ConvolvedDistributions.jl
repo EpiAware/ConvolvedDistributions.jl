@@ -1,4 +1,4 @@
-@doc """
+@doc raw"""
     ConvolvedDistributions
 
 The distribution of a sum, difference, product or ratio of independent

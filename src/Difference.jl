@@ -1,4 +1,4 @@
-@doc "
+@doc raw"""
 
 Distribution of a difference of two independent random variables.
 
@@ -11,8 +11,8 @@ signed gap between two events, so it arises as a derived observation
 rather than as a delay leaf.
 
 Because the subtraction reflects `Y`, the support of `Z` is in general
-two-sided and can be negative: it runs from ``\\min(X) - \\max(Y)`` to
-``\\max(X) - \\min(Y)``, taking the value ``\\pm\\infty`` where a component
+two-sided and can be negative: it runs from ``\min(X) - \max(Y)`` to
+``\max(X) - \min(Y)``, taking the value ``\pm\infty`` where a component
 is unbounded. `Z` is therefore not a non-negative delay distribution;
 treat a `Difference` as an observation or derived quantity, not as a delay
 leaf.
@@ -58,17 +58,17 @@ dependent components.
 The density is the cross-correlation of the two component densities:
 
 ```math
-f_Z(z) = \\int f_X(z + y)\\, f_Y(y)\\, \\mathrm{d}y
+f_Z(z) = \int f_X(z + y)\, f_Y(y)\, \mathrm{d}y
 ```
 
 and the CDF integrates `X`'s CDF against `Y`'s density:
 
 ```math
-F_Z(z) = \\int F_X(z + y)\\, f_Y(y)\\, \\mathrm{d}y .
+F_Z(z) = \int F_X(z + y)\, f_Y(y)\, \mathrm{d}y .
 ```
 
 For a `Normal`-`Normal` pair the closed form
-``\\mathrm{Normal}(\\mu_X - \\mu_Y, \\sqrt{\\sigma_X^2 + \\sigma_Y^2})`` is
+``\mathrm{Normal}(\mu_X - \mu_Y, \sqrt{\sigma_X^2 + \sigma_Y^2})`` is
 used directly unless a [`NumericSolver`](@ref) method is set. All other
 `Continuous`-typed cases use AD-safe fixed-node Gauss-Legendre quadrature
 (`gl_integrate`), the same construction [`Convolved`](@ref) uses: the
@@ -76,7 +76,7 @@ integral is mapped from the fixed reference domain ``(-1, 1)`` onto the
 integration bounds inside the integrand and reduced as a bare weighted
 dot product, so every AD backend specialises on the integrand's own type
 and component `Dual`s and tangents propagate. A `Discrete`-typed
-`Difference` never reaches quadrature at all — see \"Value support\"
+`Difference` never reaches quadrature at all — see "Value support"
 above.
 
 The `method` field selects the backend: an [`AnalyticalSolver`](@ref) (the
@@ -85,13 +85,13 @@ the numeric path otherwise, while a [`NumericSolver`](@ref) forces that
 numeric path even for a `Normal`-`Normal` pair (useful for validation).
 For a `Continuous`-typed `Difference` the numeric path is quadrature;
 for a `Discrete`-typed one it is the exact integer-lattice fold, never
-quadrature — `NumericSolver` means \"skip the closed form\", not \"run
-Gauss-Legendre\".
+quadrature — `NumericSolver` means "skip the closed form", not "run
+Gauss-Legendre".
 
 # See also
 - [`difference`](@ref): Constructor function
 - [`Convolved`](@ref): The dual sum ``X + Y``
-"
+"""
 struct Difference{
         X, Y,
         M <: AbstractSolverMethod, S <: Distributions.ValueSupport,
@@ -122,7 +122,7 @@ const _DiscreteDifference = Difference{
     <:Any, <:Any, <:AbstractSolverMethod, Discrete,
 }
 
-@doc "
+@doc raw"""
 
 Create the distribution of a difference of two independent variables.
 
@@ -169,7 +169,7 @@ mean(d)
 - [`Difference`](@ref): The distribution type
 - [`convolved`](@ref): The dual sum ``X + Y``
 - [`evaluation_path`](@ref): Check the route without asserting it.
-"
+"""
 function difference(
         x, y;
         method::AbstractSolverMethod = AnalyticalSolver(), strict::Bool = false
@@ -217,23 +217,23 @@ end
 # parameters via the components' own analytic `mean`/`var`, so the path is
 # AD-safe; a component without an analytic moment errors from its own call.
 
-@doc "
+@doc raw"""
 
 Mean of the difference: the difference of the component means,
-``\\mathbb{E}[X] - \\mathbb{E}[Y]``.
+``\mathbb{E}[X] - \mathbb{E}[Y]``.
 
 See also: [`var`](@ref)
-"
+"""
 mean(d::Difference) = mean(d.x) - mean(d.y)
 
-@doc "
+@doc raw"""
 
 Variance of the difference: the sum of the component variances,
-``\\mathrm{Var}[X] + \\mathrm{Var}[Y]`` (independence makes the variance
+``\mathrm{Var}[X] + \mathrm{Var}[Y]`` (independence makes the variance
 additive even though the means subtract).
 
 See also: [`mean`](@ref)
-"
+"""
 var(d::Difference) = var(d.x) + var(d.y)
 
 # ---------------------------------------------------------------------------
