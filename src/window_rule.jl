@@ -107,8 +107,8 @@ end
 function _over_window(f::F, d, x) where {F}
     delay, window = _law_and_tilt(d.components)
     low, high = x - maximum(window), x - minimum(window)
-    start = minimum(delay)
-    to = _min2(high, maximum(delay))
+    start = _lower(delay)
+    to = _min2(high, _upper(delay))
     term = _WindowTerm(f, delay, _window_shape(window), high)
     total = _past_window(f, delay, low, high) + zero(term(to))
     if primal(low) > primal(start)
