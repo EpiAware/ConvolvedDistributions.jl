@@ -1328,17 +1328,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [1.1, 1.3, 0.2], obs
     )
-    # `exp` keeps the value finite, and a slope that is `NaN` stays one.
+    # Past the end `exp` keeps the value finite, and a `NaN` slope stays one.
     _push!(
-        "Logs of a table and a delay where the value is zero",
+        "Logs of a table and a delay past the end and far out",
         θ -> begin
             table = DiscreteNonParametric([0.5, θ[1]], [0.4, 0.6])
             delay = Gamma(θ[2], 1.0)
             total, gap = convolved(table, delay), difference(table, delay)
             past_end = exp(logccdf(gap, 3.1)) + exp(logcdf(total, 0.2)) +
                 exp(logpdf(total, 0.2))
-            far_out = exp(logpdf(total, 900.0)) + exp(logccdf(total, 900.0)) +
-                exp(logcdf(gap, -900.0))
+            far_out = logpdf(total, 900.0) + logccdf(total, 900.0) +
+                logcdf(gap, -900.0)
             return past_end + far_out + logpdf(total, 2.5)
         end,
         [1.3, 2.0]

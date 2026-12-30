@@ -338,7 +338,7 @@ moment of the denominator, which is not generally available.
 
 See also: [`var`](@ref)
 """
-mean(d::Ratio) = mean(_ratio_moment_source(d))
+mean(d::Ratio) = _moment(mean, _ratio_moment_source(d))
 
 @doc raw"""
 
@@ -347,7 +347,7 @@ own variance. See [`mean`](@ref) for when this throws.
 
 See also: [`mean`](@ref)
 """
-var(d::Ratio) = var(_ratio_moment_source(d))
+var(d::Ratio) = _moment(var, _ratio_moment_source(d))
 
 # A `Ratio` has quadrature as its only numeric route.
 _pdf_route(d::Ratio, z::Real) = _numeric_pdf(d, z)

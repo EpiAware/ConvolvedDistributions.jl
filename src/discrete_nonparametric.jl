@@ -68,8 +68,33 @@ end
 _evaluate(f::F, d, law, z) where {F} = f(law, z)
 _evaluate(::typeof(quantile), d, law::DiscreteNonParametric, p::Real) =
     quantile(law, p)
-# Away from the atoms `Distributions` gives a zero that is not of the type of the
-# other values.
+# The smallest value that reaches the level, also where there is a gap between
+# two parts of a mixture. `Distributions` gives some value in the gap.
+_evaluate(::typeof(quantile), d, law::UnivariateMixture, p::Real) =
+    _numeric_quantile(d, p)
+# Weights that are rounded can add up to a little more than one.
+function _evaluate(
+        f::Union{typeof(cdf_ad_safe), typeof(ccdf_ad_safe)}, d,
+        law::UnivariateMixture, z::Real
+    )
+    p = f(law, z)
+    return primal(p) > 1 ? one(p) : p
+end
+# The parts are added up on the log scale only where the value underflows, as
+# the logs of rounded weights lose digits.
+for (log_f, f) in (
+        (:logpdf_ad_safe, :pdf_ad_safe), (:logcdf_ad_safe, :cdf_ad_safe),
+        (:logccdf_ad_safe, :ccdf_ad_safe),
+    )
+    @eval function _evaluate(
+            ::typeof($log_f), d, law::UnivariateMixture, z::Real
+        )
+        p = _evaluate($f, d, law, z)
+        return _underflows(p) ? $log_f(law, z) : log(p)
+    end
+end
+# Away from the atoms `Distributions` gives a zero that is not of the type of
+# the other values.
 function _evaluate(f::F, d, law::DiscreteNonParametric, z::Real) where {F}
     T = float(promote_type(typeof(z), eltype(support(law)), eltype(probs(law))))
     return convert(T, f(law, _nearby_atom(law, z, _largest_operand(d, z))))
@@ -134,170 +159,14 @@ end
 # A finite atom set combined with a continuous component
 # ---------------------------------------------------------------------------
 #
-# `Z = mu_i + sigma_i * Y` with probability `p_i`: the law of a continuous
-# component `Y` combined with a finite atom set, one affine copy of `Y`
-# per atom. A sum shifts (`mu_i = s_i`, `sigma_i = 1`), a difference
-# shifts and reflects (`sigma_i = -1`) or negates the shift, a product
-# scales (`sigma_i = s_i`), and a ratio scales by the reciprocal. This
-# is a `MixtureModel` of affine copies in all but one respect: every
-# quantity is evaluated through the package's AD-safe hooks
-# (`pdf_ad_safe` and friends), and an atom whose copy does not reach the
-# evaluation point is skipped on a primal comparison rather than
-# evaluated at a point outside `Y`'s support, where the density is zero
-# but a reverse-mode gradient through `Y`'s own density is `NaN`.
-struct _AtomMixture{M, S, P, D} <: ContinuousUnivariateDistribution
-    mu::M
-    sigma::S
-    probs::P
-    base::D
-end
-
-function _atom_mixture(
-        mu::AbstractVector, sigma::AbstractVector,
-        atoms::DiscreteNonParametric, base
-    )
-    return _AtomMixture(mu, sigma, probs(atoms), base)
-end
-
-# The mixture with every AD tracer stripped, for the quantile search.
-function EpiAwareADTools.primal_distribution(d::_AtomMixture)
-    return _AtomMixture(
-        map(v -> Float64(primal(v)), d.mu),
-        map(v -> Float64(primal(v)), d.sigma),
-        map(v -> Float64(primal(v)), d.probs),
-        primal_distribution(d.base)
-    )
-end
-
-# The point of `Y` that maps to `z` under the `i`-th affine copy, and
-# whether it lies inside `Y`'s support (a primal comparison: the support
-# ends are hyperparameters of the route, as every window is).
-_atom_point(d::_AtomMixture, i, z) = (z - d.mu[i]) / d.sigma[i]
-function _atom_reaches(d::_AtomMixture, i, z)
-    y = Float64(primal(_atom_point(d, i, z)))
-    return Float64(primal(minimum(d.base))) <= y <=
-        Float64(primal(maximum(d.base)))
-end
-
-function params(d::_AtomMixture)
-    return (d.mu, d.sigma, d.probs, params(d.base))
-end
-
-# The default does not look inside the vectors.
-Distributions.partype(d::_AtomMixture) = promote_type(
-    eltype(d.mu), eltype(d.sigma), eltype(d.probs), safe_partype(d.base)
+# `Z = mu_i + sigma_i * Y` with probability `p_i`: a mixture of copies of a
+# continuous component `Y`, one for each atom. A sum shifts (`mu_i = s_i`,
+# `sigma_i = 1`), a difference shifts and reflects (`sigma_i = -1`) or negates
+# the shift, a product scales (`sigma_i = s_i`), and a ratio scales by the
+# reciprocal.
+_atom_mixture(mu, sigma, atoms, base) = Distributions.MixtureModel(
+    [m + s * base for (m, s) in zip(mu, sigma)], probs(atoms)
 )
-function Base.eltype(::Type{<:_AtomMixture{M, S, P, D}}) where {M, S, P, D}
-    return float(promote_type(eltype(M), eltype(S), eltype(D)))
-end
-
-# Each copy's ends, with a negative scale swapping them; the mixture's
-# support is their hull.
-function _atom_ends(d::_AtomMixture, i)
-    lo = d.mu[i] + _end_product(d.sigma[i], minimum(d.base))
-    hi = d.mu[i] + _end_product(d.sigma[i], maximum(d.base))
-    return _min2(lo, hi), _max2(lo, hi)
-end
-function minimum(d::_AtomMixture)
-    lo, _ = _atom_ends(d, 1)
-    for i in 2:length(d.mu)
-        lo = _min2(lo, _atom_ends(d, i)[1])
-    end
-    return lo
-end
-function maximum(d::_AtomMixture)
-    _, hi = _atom_ends(d, 1)
-    for i in 2:length(d.mu)
-        hi = _max2(hi, _atom_ends(d, i)[2])
-    end
-    return hi
-end
-insupport(d::_AtomMixture, z::Real) = minimum(d) <= z <= maximum(d)
-
-function pdf(d::_AtomMixture, z::Real)
-    acc = zero(_quad_eltype(d, z))
-    for i in eachindex(d.mu)
-        _atom_reaches(d, i, z) || continue
-        acc += d.probs[i] * pdf_ad_safe(d.base, _atom_point(d, i, z)) /
-            abs(d.sigma[i])
-    end
-    return acc
-end
-logpdf(d::_AtomMixture, z::Real) = _log_at(logpdf_ad_safe, d, z, pdf(d, z))
-
-# The mass of one copy below or above `z`: a tail of the base at the mapped
-# point, the other one when the scale reflects, and the saturated value when the
-# point lies beyond the base's support.
-function _atom_mass(q::_Quantity, d::_AtomMixture, i, z)
-    y = _atom_point(d, i, z)
-    lo = Float64(primal(minimum(d.base)))
-    hi = Float64(primal(maximum(d.base)))
-    yp = Float64(primal(y))
-    T = _quad_eltype(d, z)
-    lower = (q isa _Below) == (d.sigma[i] > 0)
-    yp < lo && return lower ? zero(T) : one(T)
-    yp > hi && return lower ? one(T) : zero(T)
-    return lower ? cdf_ad_safe(d.base, y) : ccdf_ad_safe(d.base, y)
-end
-
-function _atom_mass(q::_Quantity, d::_AtomMixture, z)
-    acc = zero(_quad_eltype(d, z))
-    for i in eachindex(d.mu)
-        acc += d.probs[i] * _atom_mass(q, d, i, z)
-    end
-    return clamp(acc, zero(acc), one(acc))
-end
-cdf(d::_AtomMixture, z::Real) = _atom_mass(_Below(), d, z)
-ccdf(d::_AtomMixture, z::Real) = _atom_mass(_Above(), d, z)
-logcdf(d::_AtomMixture, z::Real) = _log_at(logcdf_ad_safe, d, z, cdf(d, z))
-logccdf(d::_AtomMixture, z::Real) =
-    _log_at(logccdf_ad_safe, d, z, ccdf(d, z))
-
-# Exact moments from the affine copies.
-function mean(d::_AtomMixture)
-    m = _moment(mean, d.base)
-    return sum(i -> d.probs[i] * (d.mu[i] + d.sigma[i] * m), eachindex(d.mu))
-end
-function var(d::_AtomMixture)
-    m, v, middle = _moment(mean, d.base), _moment(var, d.base), mean(d)
-    return sum(eachindex(d.mu)) do i
-        gap = d.mu[i] + d.sigma[i] * m - middle
-        d.probs[i] * (d.sigma[i]^2 * v + gap^2)
-    end
-end
-function cumulants(d::_AtomMixture)
-    base = cumulants(d.base)
-    return _mixture_cumulants(
-        [_moved_cumulants(base, m, s) for (m, s) in zip(d.mu, d.sigma)],
-        d.probs
-    )
-end
-
-# Pick a copy by its weight, then draw from it.
-function Base.rand(rng::AbstractRNG, d::_AtomMixture)
-    u = rand(rng)
-    acc = zero(u)
-    i = firstindex(d.mu)
-    for j in eachindex(d.mu)
-        i = j
-        acc += primal(d.probs[j])
-        acc >= u && break
-    end
-    return d.mu[i] + d.sigma[i] * rand(rng, d.base)
-end
-
-# A copy per atom, each with kinks at its own support ends.
-function _kinks(d::_AtomMixture)
-    return Float64[
-        primal(d.mu[i]) + primal(d.sigma[i]) * e
-            for i in eachindex(d.mu) for e in _edge_points(d.base)
-    ]
-end
-
-function quantile(d::_AtomMixture, p::Real)
-    _validate_quantile_p(p)
-    return _numeric_quantile(d, p)
-end
 
 # --- two finite atom sets ---------------------------------------------------
 

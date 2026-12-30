@@ -308,7 +308,7 @@ end
     end
 end
 
-@testitem "_AtomMixture interface, bounds, quantiles, and sampling" setup = [AtomCases] begin
+@testitem "The mixture of a table and a law: bounds, quantiles, sampling" setup = [AtomCases] begin
     using Random: MersenneTwister
     using Statistics: mean as smean, var as svar
 
@@ -319,8 +319,6 @@ end
     # saturation arms (`yp < lo` and `yp > hi`), bounds, and log quantities.
     d_pos = convolved(half, u)
     m_pos = ConvolvedDistributions._maybe_analytic(d_pos)
-    @test eltype(m_pos) === Float64
-    @test params(m_pos) == (support(half), ones(3), probs(half), params(u))
     @test minimum(m_pos) == 0.0
     @test maximum(m_pos) == 2.0
     @test insupport(m_pos, 0.5)
@@ -358,12 +356,10 @@ end
     m_single = ConvolvedDistributions._maybe_analytic(convolved(single, g))
     @test quantile(m_single, 0.5) ≈ 1.5 + quantile(g, 0.5)
 
-    # Sampling (`rand` and `sampler`) on `_AtomMixture` matches analytic
-    # moments for both positive- and negative-scale mixtures.
+    # Draws match the analytic moments, with a positive and a negative scale.
     rng = MersenneTwister(2026)
     d_sum = convolved(half, g)
     m_sum = ConvolvedDistributions._maybe_analytic(d_sum)
-    @test Distributions.sampler(m_sum) === m_sum
     draws = rand(rng, m_sum, 40_000)
     @test smean(draws) ≈ mean(d_sum) atol = 0.05
     @test svar(draws) ≈ var(d_sum) rtol = 0.05
@@ -516,23 +512,36 @@ end
     end
 end
 
-@testitem "a log of a table beside a law that is -Inf has a zero gradient" begin
+@testitem "logs of a table beside a law past its end and far out" begin
     using Distributions
     using ForwardDiff: gradient
 
     table(θ) = DiscreteNonParametric([0.5, θ[1]], [0.4, 0.6])
     delay(θ) = Gamma(θ[2], 1.0)
-    # Past the end of the support, and so far out that the value underflows.
-    cases = (
+    θ = [1.3, 2.0]
+    past_end = (
         (θ -> logccdf(difference(table(θ), delay(θ)), 3.1)),
         (θ -> logcdf(convolved(table(θ), delay(θ)), 0.2)),
         (θ -> logpdf(convolved(table(θ), delay(θ)), 0.2)),
-        (θ -> logpdf(convolved(table(θ), delay(θ)), 900.0)),
-        (θ -> logccdf(convolved(table(θ), delay(θ)), 900.0)),
-        (θ -> logcdf(difference(table(θ), delay(θ)), -900.0)),
     )
-    for f in cases
-        @test f([1.3, 2.0]) == -Inf
-        @test gradient(f, [1.3, 2.0]) == zeros(2)
+    for f in past_end
+        @test f(θ) == -Inf
+        @test gradient(f, θ) == zeros(2)
+    end
+    # The value itself underflows here, and its log does not.
+    p, v = [0.4, 0.6], [0.5, 1.3]
+    log_sum(terms) = maximum(terms) + log(sum(exp.(terms .- maximum(terms))))
+    far_out = (
+        (θ -> logpdf(convolved(table(θ), delay(θ)), 900.0)) =>
+            log_sum(log.(p) .+ logpdf.(delay(θ), 900.0 .- v)),
+        (θ -> logccdf(convolved(table(θ), delay(θ)), 900.0)) =>
+            log_sum(log.(p) .+ logccdf.(delay(θ), 900.0 .- v)),
+        (θ -> logcdf(difference(table(θ), delay(θ)), -900.0)) =>
+            log_sum(log.(p) .+ logccdf.(delay(θ), 900.0 .+ v)),
+    )
+    for (f, expected) in far_out
+        @test f(θ) ≈ expected
+        slope = (f(θ .+ [0, 1.0e-5]) - f(θ .- [0, 1.0e-5])) / 2.0e-5
+        @test gradient(f, θ)[2] ≈ slope rtol = 1.0e-6
     end
 end
