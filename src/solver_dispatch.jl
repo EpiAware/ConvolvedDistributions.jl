@@ -424,7 +424,8 @@ _closed_pair(::Compound, parts) = compound_pair(parts...)
 # `direct` of the closed form `law` of `d`.
 _closed(direct::F, d, law, x::Real) where {F} = _evaluate(direct, d, law, x)
 _closed(direct::F, d, law, xs) where {F} =
-    map(x -> _evaluate(direct, d, law, x), xs)
+    _at_each(_closed_at, d, xs, direct, law)
+_closed_at(d, x, direct::F, law) where {F} = _evaluate(direct, d, law, x)
 
 # The `AnalyticalSolver` method of `generic`: the closed form of the pair where
 # it has one, and otherwise the numeric route.

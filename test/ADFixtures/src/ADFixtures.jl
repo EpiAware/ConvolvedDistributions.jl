@@ -1318,6 +1318,16 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         [1.1, 1.3, 1.7]
     )
     _push!(
+        "Batches of points of a table and a delay",
+        (θ, obs) -> begin
+            weights = [θ[3], 0.5 - θ[3], 0.5]
+            table = DiscreteNonParametric([θ[1], θ[2], 4.0], weights)
+            d = convolved(table, Gamma(2.0, θ[2]))
+            return sum(logpdf(d, obs)) + sum(cdf(d, obs))
+        end,
+        [1.1, 1.3, 0.2], obs
+    )
+    _push!(
         "Convolved DiscreteNonParametric+Gamma shift mixture",
         (θ, obs) -> begin
             w = θ[1:3] ./ sum(θ[1:3])
