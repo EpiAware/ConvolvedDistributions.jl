@@ -1328,7 +1328,7 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
             d = convolved(table, Gamma(2.0, θ[2]))
             return sum(exp, logpdf(d, obs)) + sum(cdf(d, obs))
         end,
-        [1.1, 1.3, 0.2], obs
+        [1.1, 1.3, 0.15], obs
     )
     _push!(
         "Batches of points of a closed form",
