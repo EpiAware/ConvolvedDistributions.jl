@@ -229,7 +229,8 @@ A sum, difference, product or ratio ends a panel of its quadrature at each of
 them, as a panel that crosses a jump loses accuracy.
 A package whose distribution has such points, such as a delay with a hazard that
 changes at given times, adds a method that returns them as a tuple or a vector.
-The fallback returns none.
+The fallback returns `()`, and a method for a law that never has any does the
+same: beside a uniform window that is quicker than an empty vector.
 The ends of the support are known already and need not be listed.
 
 A law that holds a mixture says so with

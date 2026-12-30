@@ -42,13 +42,17 @@ function _mass(d, from, to)
     starts, ends = _none_below(d, from), _reaches_end(d, to)
     total = occurrence_probability(d)
     starts && ends && return _narrow(T, total)
-    ends && return _narrow(T, ccdf_ad_safe(d, from) - (one(total) - total))
-    F = cdf_ad_safe(d, to)
-    starts && return _narrow(T, F)
-    held = F - cdf_ad_safe(d, from)
-    # The difference of two values near one has lost digits only if it is small.
-    primal(F) > 0.5 && primal(held) < 1.0e-4 || return _narrow(T, held)
-    return _narrow(T, ccdf_ad_safe(d, from) - ccdf_ad_safe(d, to))
+    if !ends
+        F = cdf_ad_safe(d, to)
+        starts && return _narrow(T, F)
+        held = F - cdf_ad_safe(d, from)
+        # The difference of two values near one has lost digits only if it is
+        # small.
+        primal(F) > 0.5 && primal(held) < 1.0e-4 || return _narrow(T, held)
+    end
+    above = ccdf_ad_safe(d, from)
+    ends && return _narrow(T, above - (one(total) - total))
+    return _narrow(T, above - ccdf_ad_safe(d, to))
 end
 
 @doc raw"""
@@ -88,13 +92,16 @@ end
 # and reach a value that Enzyme does not use, so they must not be asked for.
 @noinline _is_lost(d, from, to) =
     _logmass_by_tails(Float64, _primal_law(d), primal(from), primal(to)) == -Inf
+# Enzyme reverse keeps what every tail needs in one nested type, and fails where
+# that is too large. So this and `_mass` name each tail in few places, and which
+# tails to use is found without a derivative.
 function _logmass_by_tails(::Type{T}, d, from, to) where {T}
     nothing_there = T(-Inf)
     primal(from) < primal(to) || return nothing_there
     _reaches_end(d, from) && return nothing_there
     starts, ends = _none_below(d, from), _reaches_end(d, to)
     # The larger log tail, less the smaller. A log at zero has no derivative.
-    if starts || primal(cdf_ad_safe(d, to)) <= 0.5
+    if starts || _is_lower_half(d, to)
         larger = logcdf_ad_safe(d, to)
         starts && return _narrow(T, larger)
         smaller = logcdf_ad_safe(d, from)
@@ -106,6 +113,8 @@ function _logmass_by_tails(::Type{T}, d, from, to) where {T}
     primal(smaller) < primal(larger) || return nothing_there
     return _narrow(T, larger + log1mexp(smaller - larger))
 end
+
+@noinline _is_lower_half(d, x) = cdf_ad_safe(_primal_law(d), primal(x)) <= 0.5
 
 _reaches_end(d, x) = primal(x) >= primal(_upper(d))
 # Whether `d` has no mass at or below `x`.
