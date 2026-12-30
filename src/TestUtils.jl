@@ -58,12 +58,16 @@ end
 
 @doc raw"""
 
-Assert that a combination reporting the analytic evaluation path does not
-touch the quadrature machinery: `pdf`/`logpdf`/`cdf`/`logcdf` at `x` match
-the package's evaluation of the closed-form distribution exactly (`===`, not
-just `≈`), rather than merely agreeing with it to within a numerical
-tolerance a quadrature computation could also hit by coincidence. They also
-agree (`≈`) with the `pdf`, `logpdf`, `cdf` and `logcdf` of that distribution.
+Check that a combination `d` with a closed form answers from it, without
+quadrature. Use it to test a closed form of your own.
+
+`pdf`, `logpdf`, `cdf` and `logcdf` of `d` at `x` are compared twice:
+
+- With what the package evaluates from the closed form. These must be
+  identical (`===`), which a number from quadrature would not be.
+- With the same function of the closed form itself. These must agree (`≈`).
+  They can differ in the last digit, as the package uses versions that have
+  gradients, and can take the log of a value where a law sums logs.
 
 A no-op when `d` has no closed form (nothing is asserted), so it can be
 called unconditionally in a sweep over both analytic and numeric cases.
