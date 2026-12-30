@@ -28,7 +28,13 @@ _tilt(window::Uniform) = zero(window.a)
 
 # With more scales or powers of `e` in the window the mesh is used.
 const _MOST_SCALES = 200
-@noinline function _has_window_rule(parts)
+_has_window_rule(parts) = _can_be_smooth(first(_delay_and_window(parts))) &&
+    _is_short_window(parts)
+# Known from the type, so that the rule is not compiled for a law that lists its
+# breaks. The rule and the mesh together are a lot for reverse mode to compile.
+_can_be_smooth(::D) where {D} =
+    Tuple{} <: Base.promote_op(density_breaks, D)
+@noinline function _is_short_window(parts)
     delay, window = map(_primal_law, _delay_and_window(parts))
     w = maximum(window) - minimum(window)
     return isempty(density_breaks(delay)) &&

@@ -1031,11 +1031,10 @@ _opposite(::_Above) = _Below()
 const _NEAR_ONE = 0.99
 
 function _complemented(q, allowed::Bool, d, z, points)
-    allowed || return _law_integral(q, d, z, points)
-    side = _law_side(d, primal(z), points)
+    side = allowed ? _law_side(d, primal(z), points) : 0
     if side != (q isa _Below ? 1 : -1)
         p = _law_integral(q, d, z, points)
-        primal(p) > _NEAR_ONE || return p
+        allowed && primal(p) > _NEAR_ONE || return p
     end
     return 1 - _law_integral(_opposite(q), d, z, points)
 end

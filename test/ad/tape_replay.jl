@@ -354,3 +354,39 @@ end
         end
     end
 end
+
+# `logmass` reads a mass that underflows from the log of whichever tail is
+# smaller, which a replay has to choose again.
+@testitem "A compiled tape of a log mass replays in the other tail" tags = [
+    :ad, :reversediff_compiled,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: logmass
+    import ForwardDiff, ReverseDiff
+
+    delay(x) = Gamma(x[1], x[2])
+    window = Uniform(0.0, 1.0)
+    cases = (
+        (
+            x -> convolved(delay(x), window; method = NumericSolver()),
+            [1.0e3, 1.0e-2], (3.6, 10.4, 26.0),
+        ),
+        (x -> difference(delay(x), window), [1.0e3, 1.0e-2], (2.5, 9.0, 24.0)),
+        (
+            x -> product(delay(x), LogNormal(0.0, 0.05)),
+            [400.0, 0.01], (0.35, 4.0, 25.0),
+        ),
+    )
+    for (law, p, places) in cases
+        f(x) = logmass(law(x), x[3], x[3] + 0.1)
+        @test f([p; first(places)]) < -370 && f([p; last(places)]) < -370
+        for recorded in places, replayed in places
+            tape = ReverseDiff.compile(
+                ReverseDiff.GradientTape(f, [p; recorded])
+            )
+            x = [p; replayed]
+            gradient = ReverseDiff.gradient!(similar(x), tape, x)
+            @test gradient ≈ ForwardDiff.gradient(f, x) rtol = 1.0e-9
+        end
+    end
+end
