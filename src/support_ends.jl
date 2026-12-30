@@ -9,9 +9,11 @@ _upper(d) = maximum(d)
 # This is the integer `0` or `Inf`, and Enzyme refuses a value of two types.
 _upper(d::Poisson) = float(maximum(d))
 _lower(d::Distributions.AffineDistribution) =
-    _moved_end(d, primal(d.σ) > 0 ? _lower(d.ρ) : _upper(d.ρ))
+    _moved_end(d, primal(d.σ) > 0 ? first(_ends(d.ρ)) : last(_ends(d.ρ)))
 _upper(d::Distributions.AffineDistribution) =
-    _moved_end(d, primal(d.σ) > 0 ? _upper(d.ρ) : _lower(d.ρ))
+    _moved_end(d, primal(d.σ) > 0 ? last(_ends(d.ρ)) : first(_ends(d.ρ)))
+# In one type, as a count can have a whole number and `Inf`.
+_ends(d) = promote(_lower(d), _upper(d))
 _moved_end(d, x) = isinf(primal(x)) ?
     _infinity(_end_type(d.μ, d.σ, x), primal(d.σ) * primal(x)) :
     _shift_scale(d.μ, d.σ, x)
