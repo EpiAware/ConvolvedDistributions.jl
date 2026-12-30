@@ -68,8 +68,12 @@ end
 _evaluate(f::F, d, law, z) where {F} = f(law, z)
 _evaluate(::typeof(quantile), d, law::DiscreteNonParametric, p::Real) =
     quantile(law, p)
-_evaluate(f::F, d, law::DiscreteNonParametric, z::Real) where {F} =
-    f(law, _nearby_atom(law, z, _largest_operand(d, z)))
+# Away from the atoms `Distributions` gives a zero that is not of the type of the
+# other values.
+function _evaluate(f::F, d, law::DiscreteNonParametric, z::Real) where {F}
+    T = float(promote_type(typeof(z), eltype(support(law)), eltype(probs(law))))
+    return convert(T, f(law, _nearby_atom(law, z, _largest_operand(d, z))))
+end
 _evaluate(f::F, d, law::DiscreteNonParametric, z::AbstractVector) where {F} =
     f(law, map(v -> _nearby_atom(law, v, _largest_operand(d, v)), z))
 
@@ -181,6 +185,10 @@ function params(d::_AtomMixture)
     return (d.mu, d.sigma, d.probs, params(d.base))
 end
 
+# The default does not look inside the vectors.
+Distributions.partype(d::_AtomMixture) = promote_type(
+    eltype(d.mu), eltype(d.sigma), eltype(d.probs), safe_partype(d.base)
+)
 function Base.eltype(::Type{<:_AtomMixture{M, S, P, D}}) where {M, S, P, D}
     return float(promote_type(eltype(M), eltype(S), eltype(D)))
 end
@@ -209,7 +217,7 @@ end
 insupport(d::_AtomMixture, z::Real) = minimum(d) <= z <= maximum(d)
 
 function pdf(d::_AtomMixture, z::Real)
-    acc = zero(float(promote_type(typeof(z), eltype(d))))
+    acc = zero(_quad_eltype(d, z))
     for i in eachindex(d.mu)
         _atom_reaches(d, i, z) || continue
         acc += d.probs[i] * pdf_ad_safe(d.base, _atom_point(d, i, z)) /
@@ -227,7 +235,7 @@ function _atom_mass(q::_Quantity, d::_AtomMixture, i, z)
     lo = Float64(primal(minimum(d.base)))
     hi = Float64(primal(maximum(d.base)))
     yp = Float64(primal(y))
-    T = float(promote_type(typeof(z), eltype(d)))
+    T = _quad_eltype(d, z)
     lower = (q isa _Below) == (d.sigma[i] > 0)
     yp < lo && return lower ? zero(T) : one(T)
     yp > hi && return lower ? one(T) : zero(T)
@@ -235,7 +243,7 @@ function _atom_mass(q::_Quantity, d::_AtomMixture, i, z)
 end
 
 function _atom_mass(q::_Quantity, d::_AtomMixture, z)
-    acc = zero(float(promote_type(typeof(z), eltype(d))))
+    acc = zero(_quad_eltype(d, z))
     for i in eachindex(d.mu)
         acc += d.probs[i] * _atom_mass(q, d, i, z)
     end

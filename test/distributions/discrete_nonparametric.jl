@@ -489,22 +489,30 @@ end
     using Distributions
     using ForwardDiff: gradient
 
-    table = DiscreteNonParametric([1.1f0, 4.0f0], [0.5f0, 0.5f0])
-    for other in (table, Gamma(2.0f0, 1.0f0)), f in (pdf, logpdf, cdf)
-        d = convolved(table, other)
-        # Below the support, inside it and past an atom.
-        points = [0.5, 2.2, 5.1]
-        batch = f(d, points)
-        @test isconcretetype(eltype(batch))
-        @test batch == [f(d, x) for x in points]
-    end
-    law(θ) = convolved(
-        DiscreteNonParametric([θ[1], 4.0], [0.5, 0.5]), Gamma(2.0, θ[2])
+    table(θ) = DiscreteNonParametric([0.5, θ[1]], [θ[3], 1 - θ[3]])
+    delay(θ) = Gamma(2.0, θ[2])
+    laws = (
+        θ -> convolved(table(θ), delay(θ)), θ -> difference(table(θ), delay(θ)),
+        θ -> difference(delay(θ), table(θ)), θ -> product(table(θ), delay(θ)),
+        θ -> ratio(delay(θ), table(θ)), θ -> convolved(table(θ), table(θ)),
+        θ -> difference(table(θ), table(θ)), θ -> product(table(θ), table(θ)),
+        θ -> ratio(table(θ), table(θ)),
     )
-    for f in (pdf, cdf), points in ([0.5, 2.5], [2.5, 0.5])
-        batch = gradient(θ -> sum(f(law(θ), points)), [1.1, 1.3])
-        each = gradient(θ -> sum(x -> f(law(θ), x), points), [1.1, 1.3])
-        @test batch ≈ each
+    # Below the support, inside it and above it, in either order.
+    points = ([-900.0, 0.9, 30.0], [30.0, 0.9, -900.0])
+    finite(values) = sum(v -> isfinite(v) ? v : zero(v), values)
+    θ = [1.3, 0.9, 0.4]
+    for law in laws, f in (logpdf, ccdf)
+        for xs in points
+            each(t) = [f(law(t), x) for x in xs]
+            @test f(law(θ), xs) == each(θ)
+            @test gradient(t -> finite(f(law(t), xs)), θ) ≈
+                gradient(t -> finite(each(t)), θ)
+        end
+    end
+    for law in laws
+        batch = pdf(law(Float32.(θ)), Float32.(first(points)))
+        @test isconcretetype(eltype(batch))
     end
 end
 
