@@ -1339,6 +1339,19 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [1.1, 1.3, 0.7], obs
     )
+    # With the methods of a delay beside a window for a vector, and without.
+    tails(d, x) = sum(abs2, ccdf(d, x)) + sum(logcdf(d, x)) + sum(logccdf(d, x))
+    _push!(
+        "Batches of points of the tails of a delay and a window",
+        (θ, obs) -> begin
+            window = Uniform(0.0, θ[3])
+            both = MixtureModel([Gamma(θ[1], θ[2]), Gamma(2.0, 1.0)], [0.4, 0.6])
+            return tails(convolved(Gamma(θ[1], θ[2]), window), obs) +
+                tails(convolved(LogNormal(θ[1], θ[2]), window), obs) +
+                tails(convolved(both, window), obs)
+        end,
+        [1.1, 1.3, 0.7], obs
+    )
     # Past the end `exp` keeps the value finite, and a `NaN` slope stays one.
     _push!(
         "Logs of a table and a delay past the end and far out",

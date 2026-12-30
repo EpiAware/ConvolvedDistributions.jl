@@ -640,7 +640,10 @@ end
 # `f(d, x, rest...)` at each of `xs`. A loop, as strict Enzyme refuses a closure
 # over a law that holds constant arrays next to live parameters, as a mixture
 # does with its weights.
-function _at_each(f::F, d, xs, rest...) where {F}
+# Julia does not compile a loop for a function that is one of its trailing
+# arguments, so they are passed on as a tuple.
+@inline _at_each(f::F, d, xs, rest...) where {F} = _loop_points(f, d, xs, rest)
+function _loop_points(f::F, d, xs, rest::R) where {F, R <: Tuple}
     isempty(xs) && return map(x -> f(d, x, rest...), xs)
     first_value = f(d, first(xs), rest...)
     out = similar(xs, typeof(first_value))

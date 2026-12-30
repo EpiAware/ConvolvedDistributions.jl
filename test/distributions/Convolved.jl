@@ -472,3 +472,30 @@ end
     # Eight bytes a point for the result, and a little for the larger array.
     @test used(d, many) - used(d, few) < 1000 * 8 + 200
 end
+
+@testitem "tails of a sum at a vector of points match each point" begin
+    using ConvolvedDistributions: ExponentiallyTilted
+    using Distributions
+
+    window = Uniform(0.0, 1.0)
+    points = [-1.0, 0.0, 0.3, 1.0, 1.0, 2.5, 7.0, 60.0, Inf]
+    sums = (
+        # A method for a vector, and none as the mean is infinite.
+        convolved(Gamma(2.0, 1.5), window), convolved(window, Weibull(1.5, 3.0)),
+        convolved(truncated(LogNormal(1.5, 0.7); upper = 10.0), window),
+        convolved(InverseGamma(0.8, 3.0), window),
+        # A method for one point.
+        convolved(MixtureModel([Gamma(2.0, 1.0), Gamma(4.0, 1.0)]), window),
+        convolved(Gamma(2.0, 1.5), ExponentiallyTilted(0.0, 1.0, 0.2)),
+        # A closed form, quadrature, Fourier and counts.
+        convolved(Normal(), Normal(1.0, 2.0)),
+        convolved(Gamma(2.0, 1.0), LogNormal(1.0, 0.5)),
+        convolved(Gamma(2.0, 1.0), window; method = NumericSolver()),
+        convolved(Gamma(2.0, 1.0), LogNormal(); method = FourierSolver()),
+        convolved(Poisson(2.0), Binomial(5, 0.3)),
+    )
+    for d in sums, f in (ccdf, logcdf, logccdf)
+        @test isequal(f(d, points), [f(d, x) for x in points])
+        @test isempty(f(d, Float64[]))
+    end
+end

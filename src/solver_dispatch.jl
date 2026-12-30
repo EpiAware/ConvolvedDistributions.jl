@@ -421,18 +421,11 @@ _closed_pair(::Product, parts) = product_pair(parts...)
 _closed_pair(::Ratio, parts) = ratio_pair(parts...)
 _closed_pair(::Compound, parts) = compound_pair(parts...)
 
-# `direct` of a closed form at a point. A type, as Julia does not compile the
-# loop over points for a function among its trailing arguments, and each point
-# then allocates.
-struct _ClosedAt{F}
-    direct::F
-end
-(at::_ClosedAt)(d, x, law) = _evaluate(at.direct, d, law, x)
-
 # `direct` of the closed form `law` of `d`.
 _closed(direct::F, d, law, x::Real) where {F} = _evaluate(direct, d, law, x)
 _closed(direct::F, d, law, xs) where {F} =
-    _at_each(_ClosedAt(direct), d, xs, law)
+    _at_each(_closed_at, d, xs, direct, law)
+_closed_at(d, x, direct::F, law) where {F} = _evaluate(direct, d, law, x)
 
 # The `AnalyticalSolver` method of `generic`: the closed form of the pair where
 # it has one, and otherwise the numeric route.
@@ -573,12 +566,14 @@ See also: [`ccdf`](@ref), [`logcdf`](@ref), [`quantile`](@ref)
 """ cdf(::AbstractConvolvedDistribution, ::Real)
 
 @doc raw"""
-The log of the [`cdf`](@ref), which stays finite where the `cdf` underflows.
+The log of the [`cdf`](@ref) at `x`, a number or a vector of numbers, which
+stays finite where the `cdf` underflows.
 """ logcdf(::AbstractConvolvedDistribution, ::Real)
 
 @doc raw"""
 The probability that a sum, difference, product, ratio or random sum is above
-`x`, which is `1 - cdf(d, x)` without the loss of digits.
+`x`, a number or a vector of numbers.
+This is `1 - cdf(d, x)` without the loss of digits.
 
 A law that may never occur counts that as the event `X = Inf`, so
 `ccdf(d, Inf)` is `1 - occurrence_probability(d)` and not zero.
@@ -588,7 +583,8 @@ See also: [`cdf`](@ref), [`logccdf`](@ref), [`occurrence_probability`](@ref)
 """ ccdf(::AbstractConvolvedDistribution, ::Real)
 
 @doc raw"""
-The log of the [`ccdf`](@ref), which stays finite where the `ccdf` underflows.
+The log of the [`ccdf`](@ref) at `x`, a number or a vector of numbers, which
+stays finite where the `ccdf` underflows.
 """ logccdf(::AbstractConvolvedDistribution, ::Real)
 
 @doc raw"""
@@ -669,6 +665,20 @@ for (quantity, words, batch, direct, route, fourier, kind) in _QUANTITIES
         # of a law that shares no work.
         shares &&
             @eval $quantity(d::$L, x::AbstractVector{<:Real}) = $answer
+    end
+
+    # A sum has no way to share this one between points, unless its laws have a
+    # method for a vector.
+    batch || quantity === :quantile || @eval begin
+        $generic(
+            d::Convolved, parts::Tuple, xs::AbstractVector{<:Real},
+            method::AnalyticalSolver
+        ) = _at_each(_by_point_form, d, xs, $generic, parts, method)
+        $generic(
+            d::Convolved, ::Tuple, xs::AbstractVector{<:Real}, ::NumericSolver
+        ) = _at_each($route, d, xs)
+        $quantity(d::Convolved, xs::AbstractVector{<:Real}) =
+            _answer($generic, d, xs)
     end
 
     # The points of a vector share one set of Fourier coefficients.
