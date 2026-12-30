@@ -16,8 +16,12 @@ what is left does not count, which is far out where the tail is heavy. A moment
 that is infinite gives `Inf` or `-Inf`, and one that the tail does not settle
 gives `NaN`.
 
-A truncated random sum of delays gives an `ArgumentError`, as does a truncated
-sum, difference, product or ratio of counts that are not all whole numbers.
+A truncated random sum of delays gives an `ArgumentError`. Average draws from it
+with `rand` instead.
+
+A truncated sum, difference, product or ratio of counts that are not all whole
+numbers gives one too. Where the values are on a grid, such as halves, add them
+in whole steps, scale the sum by the step and truncate that.
 
 # Arguments
 - `d`: a law from `truncated`.
