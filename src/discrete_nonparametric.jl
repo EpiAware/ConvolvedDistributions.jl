@@ -217,7 +217,7 @@ function pdf(d::_AtomMixture, z::Real)
     end
     return acc
 end
-logpdf(d::_AtomMixture, z::Real) = log(pdf(d, z))
+logpdf(d::_AtomMixture, z::Real) = _log_at(logpdf_ad_safe, d, z, pdf(d, z))
 
 # The mass of one copy below or above `z`: a tail of the base at the mapped
 # point, the other one when the scale reflects, and the saturated value when the
@@ -243,8 +243,9 @@ function _atom_mass(q::_Quantity, d::_AtomMixture, z)
 end
 cdf(d::_AtomMixture, z::Real) = _atom_mass(_Below(), d, z)
 ccdf(d::_AtomMixture, z::Real) = _atom_mass(_Above(), d, z)
-logcdf(d::_AtomMixture, z::Real) = log(cdf(d, z))
-logccdf(d::_AtomMixture, z::Real) = log(ccdf(d, z))
+logcdf(d::_AtomMixture, z::Real) = _log_at(logcdf_ad_safe, d, z, cdf(d, z))
+logccdf(d::_AtomMixture, z::Real) =
+    _log_at(logccdf_ad_safe, d, z, ccdf(d, z))
 
 # Exact moments from the affine copies.
 function mean(d::_AtomMixture)

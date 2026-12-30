@@ -507,3 +507,24 @@ end
         @test batch ≈ each
     end
 end
+
+@testitem "a log of a table beside a law that is -Inf has a zero gradient" begin
+    using Distributions
+    using ForwardDiff: gradient
+
+    table(θ) = DiscreteNonParametric([0.5, θ[1]], [0.4, 0.6])
+    delay(θ) = Gamma(θ[2], 1.0)
+    # Past the end of the support, and so far out that the value underflows.
+    cases = (
+        (θ -> logccdf(difference(table(θ), delay(θ)), 3.1)),
+        (θ -> logcdf(convolved(table(θ), delay(θ)), 0.2)),
+        (θ -> logpdf(convolved(table(θ), delay(θ)), 0.2)),
+        (θ -> logpdf(convolved(table(θ), delay(θ)), 900.0)),
+        (θ -> logccdf(convolved(table(θ), delay(θ)), 900.0)),
+        (θ -> logcdf(difference(table(θ), delay(θ)), -900.0)),
+    )
+    for f in cases
+        @test f([1.3, 2.0]) == -Inf
+        @test gradient(f, [1.3, 2.0]) == zeros(2)
+    end
+end
