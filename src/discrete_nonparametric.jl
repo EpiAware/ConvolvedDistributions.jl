@@ -74,8 +74,6 @@ function _evaluate(f::F, d, law::DiscreteNonParametric, z::Real) where {F}
     T = float(promote_type(typeof(z), eltype(support(law)), eltype(probs(law))))
     return convert(T, f(law, _nearby_atom(law, z, _largest_operand(d, z))))
 end
-_evaluate(f::F, d, law::DiscreteNonParametric, z::AbstractVector) where {F} =
-    f(law, map(v -> _nearby_atom(law, v, _largest_operand(d, v)), z))
 
 # The largest number that can have gone into the value `z` of `d`.
 _largest_operand(d, z) = abs(z)
