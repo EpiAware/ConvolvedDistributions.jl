@@ -1330,6 +1330,15 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [1.1, 1.3, 0.2], obs
     )
+    _push!(
+        "Batches of points of a closed form",
+        (θ, obs) -> begin
+            total = convolved(Normal(θ[1], θ[2]), Normal(1.0, θ[3]))
+            waits = convolved(Gamma(θ[2], θ[3]), Gamma(2.0, θ[3]))
+            return sum(logpdf(total, obs)) + sum(cdf(waits, obs))
+        end,
+        [1.1, 1.3, 0.7], obs
+    )
     # Past the end `exp` keeps the value finite, and a `NaN` slope stays one.
     _push!(
         "Logs of a table and a delay past the end and far out",

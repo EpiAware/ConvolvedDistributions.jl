@@ -459,3 +459,16 @@ end
         @test cdf(nested, x) ≈ cdf(flat, x) rtol = 1.0e-6
     end
 end
+
+@testitem "a vector of points of a closed form does not allocate at each" begin
+    using Distributions
+
+    function used(d, xs)
+        logpdf(d, xs)
+        return @allocated logpdf(d, xs)
+    end
+    d = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0))
+    few, many = collect(range(0.0, 5.0, 10)), collect(range(0.0, 5.0, 1010))
+    # Eight bytes a point for the result, and a little for the larger array.
+    @test used(d, many) - used(d, few) < 1000 * 8 + 200
+end
