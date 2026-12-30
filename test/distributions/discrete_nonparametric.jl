@@ -484,3 +484,26 @@ end
     )
     @test gh ≈ ref
 end
+
+@testitem "a batch of a table has one type, also outside the support" begin
+    using Distributions
+    using ForwardDiff: gradient
+
+    table = DiscreteNonParametric([1.1f0, 4.0f0], [0.5f0, 0.5f0])
+    for other in (table, Gamma(2.0f0, 1.0f0)), f in (pdf, logpdf, cdf)
+        d = convolved(table, other)
+        # Below the support, inside it and past an atom.
+        points = [0.5, 2.2, 5.1]
+        batch = f(d, points)
+        @test isconcretetype(eltype(batch))
+        @test batch == [f(d, x) for x in points]
+    end
+    law(θ) = convolved(
+        DiscreteNonParametric([θ[1], 4.0], [0.5, 0.5]), Gamma(2.0, θ[2])
+    )
+    for f in (pdf, cdf), points in ([0.5, 2.5], [2.5, 0.5])
+        batch = gradient(θ -> sum(f(law(θ), points)), [1.1, 1.3])
+        each = gradient(θ -> sum(x -> f(law(θ), x), points), [1.1, 1.3])
+        @test batch ≈ each
+    end
+end

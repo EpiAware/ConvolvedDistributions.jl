@@ -425,7 +425,12 @@ _closed_pair(::Compound, parts) = compound_pair(parts...)
 _closed(direct::F, d, law, x::Real) where {F} = _evaluate(direct, d, law, x)
 _closed(direct::F, d, law, xs) where {F} =
     _at_each(_closed_at, d, xs, direct, law)
-_closed_at(d, x, direct::F, law) where {F} = _evaluate(direct, d, law, x)
+# Outside the support a law can give a plain zero, and the first point sets the
+# type of the rest.
+function _closed_at(d, x, direct::F, law) where {F}
+    y = _evaluate(direct, d, law, x)
+    return convert(promote_type(typeof(y), _quad_eltype(d, x)), y)
+end
 
 # The `AnalyticalSolver` method of `generic`: the closed form of the pair where
 # it has one, and otherwise the numeric route.
