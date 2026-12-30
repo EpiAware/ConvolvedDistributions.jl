@@ -315,8 +315,7 @@ end
     g = Gamma(2.0, 1.0)
     u = Uniform(0.0, 1.0)
 
-    # Positive-scale mixture over a bounded base exercises both support-end
-    # saturation arms (`yp < lo` and `yp > hi`), bounds, and log quantities.
+    # Shifted copies of a bounded law, inside and outside the support.
     d_pos = convolved(half, u)
     m_pos = ConvolvedDistributions._maybe_analytic(d_pos)
     @test minimum(m_pos) == 0.0
@@ -333,9 +332,7 @@ end
     @test logccdf(m_pos, 0.75) ≈ log(ccdf(m_pos, 0.75))
     @test std(m_pos) ≈ sqrt(var(m_pos))
 
-    # Negative-scale mixture over a bounded base exercises the reflected
-    # support swap, both reflected saturation arms, and negative-scale
-    # quantile bisection.
+    # Reflected copies of a bounded law, inside and outside the support.
     d_neg = difference(half, u)
     m_neg = ConvolvedDistributions._maybe_analytic(d_neg)
     @test minimum(m_neg) == -1.0
@@ -350,8 +347,7 @@ end
     @test_throws ArgumentError quantile(m_neg, -0.1)
     @test_throws ArgumentError quantile(m_neg, 1.1)
 
-    # Single-atom mixture hits the degenerate bracket (`lo == hi`) in
-    # `quantile` directly.
+    # A table of one value.
     single = DiscreteNonParametric([1.5], [1.0])
     m_single = ConvolvedDistributions._maybe_analytic(convolved(single, g))
     @test quantile(m_single, 0.5) ≈ 1.5 + quantile(g, 0.5)

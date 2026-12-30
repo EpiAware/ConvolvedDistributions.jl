@@ -21,9 +21,8 @@
 # A finite atom set next to a CONTINUOUS component is exact in closed
 # form too: `D + Y` is the finite mixture of the shifted laws `Y + s_i`
 # with weights `p_i` (and `s_i - Y`, `Y - s_i`, `s_i * Y`, `Y / s_i` for
-# the other members), which `_AtomMixture` below evaluates exactly. A finite
-# atom set next to an INTEGER-LATTICE
-# discrete component stays on the mixed fold (`_mixed_pdf` and
+# the other members), a `MixtureModel`. A finite atom set next to an
+# INTEGER-LATTICE discrete component stays on the mixed fold (`_mixed_pdf` and
 # its `Difference`/`Product` twins), which evaluates the atom set's pmf
 # pointwise and is exact for it; a `MixtureModel` of discrete laws has
 # no `quantile`, so a closed form there would take a route away.
