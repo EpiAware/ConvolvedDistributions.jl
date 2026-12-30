@@ -81,6 +81,8 @@ _computed(d) = has_native_law(d) === true ? native_law(d) : d
 _both(a::Bool, b::Bool) = a & b
 _both(::Nothing, b) = b
 _both(a::Bool, ::Nothing) = a
+_both(a) = a
+_both(a, b, c, rest...) = _both(_both(a, b), c, rest...)
 
 has_native_law(d::Truncated) = has_native_law(d.untruncated)
 native_law(d::Truncated) = Truncated(
@@ -99,7 +101,8 @@ has_native_law(d::UnivariateMixture) =
     mapfoldl(has_native_law, _both, components(d)) : nothing
 native_law(d::Distributions.MixtureModel) =
     Distributions.MixtureModel(map(native_law, components(d)), d.prior)
-has_native_law(d::_Combination) = mapfoldl(has_native_law, _both, _parts(d))
+has_native_law(d::_Combination) =
+    _over_parts(_both, has_native_law, _parts(d))
 native_law(d::_Combination) = _rebuild(native_law, d)
 has_native_law(d::ChainSize) = has_native_law(d.law)
 native_law(d::ChainSize) = ChainSize(native_law(d.law), d.seeds)
