@@ -18,7 +18,7 @@ ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 ADFixtures = {path = "../test/ADFixtures"}
 ConvolvedDistributions = {path = ".."}
 EpiAwareADTools = {rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b", url = "https://github.com/EpiAware/EpiAwareADTools.jl"}
-EpiAwarePackageTools = {rev = "c305d473a3c412222a0a4c5373c186d112782cd4", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
+EpiAwarePackageTools = {rev = "efbcf714ee9505acb2c7d0b4def32c350ccbe2a3", url = "https://github.com/EpiAware/EpiAwarePackageTools.jl"}
 
 [compat]
 BenchmarkTools = "1"
