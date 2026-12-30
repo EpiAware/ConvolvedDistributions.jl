@@ -475,7 +475,8 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Convolved Uniform+gated delay log masses of several days",
         (θ, xs) -> sum(xs) do x
             gated = _GatedExponential(θ[1], θ[2], θ[3])
-            return logmass(convolved(Uniform(0.0, 1.0), gated), x, x + 1)
+            d = convolved(Uniform(0.0, 1.0), gated)
+            return logmass(d, x, x + 1) + logmass(d, x, Inf)
         end,
         [2.0, 1.0, 3.0], [1.5, 2.2]
     )
