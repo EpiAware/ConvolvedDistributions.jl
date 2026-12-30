@@ -60,9 +60,10 @@ end
 
 Assert that a combination reporting the analytic evaluation path does not
 touch the quadrature machinery: `pdf`/`logpdf`/`cdf`/`logcdf` at `x` match
-the values of the underlying closed-form distribution exactly (`===`, not
+the package's evaluation of the closed-form distribution exactly (`===`, not
 just `≈`), rather than merely agreeing with it to within a numerical
-tolerance a quadrature computation could also hit by coincidence.
+tolerance a quadrature computation could also hit by coincidence. They also
+agree (`≈`) with the `pdf`, `logpdf`, `cdf` and `logcdf` of that distribution.
 
 A no-op when `d` has no closed form (nothing is asserted), so it can be
 called unconditionally in a sweep over both analytic and numeric cases.
@@ -91,6 +92,9 @@ function test_analytic_skips_quadrature(
             @test logpdf(d, x) === _evaluate(logpdf_ad_safe, d, analytic, x)
             @test cdf(d, x) === _evaluate(cdf_ad_safe, d, analytic, x)
             @test logcdf(d, x) === _evaluate(logcdf_ad_safe, d, analytic, x)
+            for f in (pdf, logpdf, cdf, logcdf)
+                @test f(d, x) ≈ f(analytic, x)
+            end
         end
     end
 end
