@@ -481,7 +481,8 @@ end
     points = [-1.0, 0.0, 0.3, 1.0, 1.0, 2.5, 7.0, 60.0, Inf]
     sums = (
         # A method for a vector, and none as the mean is infinite.
-        convolved(Gamma(2.0, 1.5), window), convolved(window, Weibull(1.5, 3.0)),
+        convolved(Gamma(2.0, 1.5), window),
+        convolved(window, Weibull(1.5, 3.0)),
         convolved(truncated(LogNormal(1.5, 0.7); upper = 10.0), window),
         convolved(InverseGamma(0.8, 3.0), window),
         # A method for one point.

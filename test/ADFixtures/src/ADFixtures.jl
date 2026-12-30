@@ -1345,8 +1345,9 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         "Batches of points of the tails of a delay and a window",
         (θ, obs) -> begin
             window = Uniform(0.0, θ[3])
-            both = MixtureModel([Gamma(θ[1], θ[2]), Gamma(2.0, 1.0)], [0.4, 0.6])
-            return tails(convolved(Gamma(θ[1], θ[2]), window), obs) +
+            delay = Gamma(θ[1], θ[2])
+            both = MixtureModel([delay, Gamma(2.0, 1.0)], [0.4, 0.6])
+            return tails(convolved(delay, window), obs) +
                 tails(convolved(LogNormal(θ[1], θ[2]), window), obs) +
                 tails(convolved(both, window), obs)
         end,
