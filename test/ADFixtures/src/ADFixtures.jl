@@ -1303,6 +1303,20 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.2, 0.3, 0.5], [1.0, 2.0, 3.0]
     )
+    # In the values of the table, by which an infinite end is scaled.
+    four(d, x) = cdf(d, x) + ccdf(d, x)^2 + pdf(d, x) + logpdf(d, x)
+    _push!(
+        "Products and ratios of a table and an unbounded law",
+        θ -> begin
+            table = DiscreteNonParametric([θ[1], θ[2], 4.0], [0.2, 0.3, 0.5])
+            mixed = DiscreteNonParametric(Real[θ[1], θ[2]], [0.4, 0.6])
+            return four(product(table, Gamma(θ[3], 1.0)), 2.5) +
+                four(product(table, θ[3] * Gamma(2.0, 1.0)), 2.5) +
+                four(product(mixed, LogNormal(θ[3], 1.0)), 2.5) +
+                four(ratio(Normal(θ[3], 1.0), table), 0.5)
+        end,
+        [1.1, 1.3, 1.7]
+    )
     _push!(
         "Convolved DiscreteNonParametric+Gamma shift mixture",
         (θ, obs) -> begin

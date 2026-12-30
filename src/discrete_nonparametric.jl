@@ -188,8 +188,8 @@ end
 # Each copy's ends, with a negative scale swapping them; the mixture's
 # support is their hull.
 function _atom_ends(d::_AtomMixture, i)
-    lo = d.mu[i] + d.sigma[i] * minimum(d.base)
-    hi = d.mu[i] + d.sigma[i] * maximum(d.base)
+    lo = d.mu[i] + _end_product(d.sigma[i], _lower(d.base))
+    hi = d.mu[i] + _end_product(d.sigma[i], _upper(d.base))
     return _min2(lo, hi), _max2(lo, hi)
 end
 function minimum(d::_AtomMixture)
