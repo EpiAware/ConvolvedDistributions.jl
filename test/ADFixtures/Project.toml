@@ -20,7 +20,7 @@ EpiAwareADTools = "908e2895-a690-4874-a954-ca006cb9734d"
 
 [sources]
 ConvolvedDistributions = {path = "../.."}
-EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "a86c2d625f596aa5c1ce34a2812d2cd71fc99a2b"}
+EpiAwareADTools = {url = "https://github.com/EpiAware/EpiAwareADTools.jl", rev = "5a93474bd87ce414ba406162b4599641018da33b"}
 
 [compat]
 ADTypes = "1.24.0"
