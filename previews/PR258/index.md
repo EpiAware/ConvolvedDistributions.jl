@@ -71,7 +71,7 @@ Quantiles, moments and samples work as for any other distribution:
 ```
 
 ```ansi
-(4.714680219156295, 5.080216848918031, [7.608070195076366, 5.629336905166757, 4.80959662726368])
+(4.714680219156295, 5.080216848918031, [1.684548011236863, 1.8117446317291988, 1.4876133889434886])
 ```
 
 A fixed delay of two days is added with `+`:
@@ -107,7 +107,7 @@ draw(
 )
 ```
 
-![](jzkzsga.png){width=600px height=450px}
+![](kxmhhdd.png){width=600px height=450px}
 
 ## Relationship to Distributions.jl
 

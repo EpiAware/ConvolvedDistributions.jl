@@ -289,9 +289,9 @@ rand(truncated(d, 0.0, 8.0), 3)
 
 ```ansi
 3-element Vector{Float64}:
- 6.8316102629630695
- 2.1605586288553793
- 3.010833623153763
+ 2.560424388377461
+ 3.740537037384963
+ 5.939254823090822
 ```
 
 `rand` on a bare `Convolved`, `Difference`, `Product`, or `Ratio` samples the components directly.
