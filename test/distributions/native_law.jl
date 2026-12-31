@@ -156,3 +156,21 @@ end
     end
     @test native_law(Gamma(2.0, 1.5)) === Gamma(2.0, 1.5)
 end
+
+@testitem "a sum asks each of its laws for its other form" setup = [
+    GammaByMean,
+] begin
+    using ConvolvedDistributions: convolved, has_native_law
+    using Distributions
+
+    valid, broken = ByMean(2.0, 1.0), ByMean(-2.0, 1.0)
+    other = Weibull(2.0, 1.0)
+    laws = (valid, broken, other)
+    for a in laws, b in laws, c in laws
+        d = convolved(a, b, c; strict = false)
+        parts = (a, b, c)
+        expected = all(==(other), parts) ? nothing : !(broken in parts)
+        @test has_native_law(d) === expected
+        @test has_native_law(convolved(convolved(a, b), c)) === expected
+    end
+end

@@ -1220,6 +1220,18 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [80.0, 2.5, 1.2], [70.3, 95.0]
     )
+    # A law that is a count only while its shift and scale are whole numbers.
+    _push!(
+        "Shifted and scaled counts beside a delay",
+        θ -> begin
+            delay = Gamma(θ[2], 1.0)
+            shifted = convolved(3 + Poisson(θ[1]), delay)
+            scaled = convolved(2 * Poisson(θ[1]), delay)
+            return logpdf(shifted, 5.0) + cdf(scaled, 5.0) +
+                logccdf(convolved(3 + Binomial(6, θ[1] / 5), delay), 5.0)
+        end,
+        [2.0, 1.5]
+    )
     _push!(
         "Difference and Product of a Poisson+Exponential numerical",
         (θ, xs) -> sum(xs) do x
