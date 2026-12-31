@@ -1,0 +1,56 @@
+# ConvolvedDistributions.jl
+
+> Raw-distribution convolution and shared numeric quadrature for any `Distributions.jl` distribution.
+
+Base URL: https://convolveddistributions.epiaware.org/previews/PR361/
+
+Repository: https://github.com/EpiAware/ConvolvedDistributions.jl. Load only the individual `.md` pages needed for your task, or query live installed docstrings with `@doc ConvolvedDistributions.<symbol>`.
+
+### Public API
+
+Full signatures and docstrings live in [Public API](lib/public.md) or via `@doc ConvolvedDistributions.<symbol>`.
+
+Public symbols (84): `AbstractConvolvedDistribution`, `AbstractSolverMethod`, `AnalyticalSolver`, `Compound`, `Convolved`, `Difference`, `FourierSolver`, `GaussLegendre`, `Mixed`, `NumericSolver`, `Product`, `Ratio`, `cdf_bracket_quantile`, `compound`, `compound_ccdf`, `compound_cdf`, `compound_logccdf`, `compound_logcdf`, `compound_logpdf`, `compound_pair`, `compound_pdf`, `compound_quantile`, `convolve_pair`, `convolve_power`, `convolved`, `convolved_ccdf`, `convolved_cdf`, `convolved_logccdf`, `convolved_logcdf`, `convolved_logpdf`, `convolved_minimum`, `convolved_pdf`, `convolved_quantile`, `difference`, `difference_ccdf`, `difference_cdf`, `difference_logccdf`, `difference_logcdf`, `difference_logpdf`, `difference_pair`, `difference_pdf`, `difference_quantile`, `evaluation_path`, `exponential_moment_transform`, `get_dist`, `get_dist_recursive`, `gl_integrate`, `has_closed_form`, `integrate`, `is_default_payload`, `is_exact`, `mixed`, `observed_distribution`, `occurrence_probability`, `partial_expectation`, `pgf`, `product`, `product_ccdf`, `product_cdf`, `product_logccdf`, `product_logcdf`, `product_logpdf`, `product_pair`, `product_pdf`, `product_power`, `product_quantile`, `quantile_by_optimisation`, `quantile_initial_guess`, `ratio`, `ratio_ccdf`, `ratio_cdf`, `ratio_logccdf`, `ratio_logcdf`, `ratio_logpdf`, `ratio_pair`, `ratio_pdf`, `ratio_quantile`, `tilted_window_ccdf`, `tilted_window_cdf`, `tilted_window_logcdf`, `tilted_window_pdf`, `uniform_window_ccdf`, `uniform_window_cdf`, `upper_partial_expectation`.
+
+## Overview
+
+- [Home](index.md): Raw-distribution convolution and shared numeric quadrature for any `Distributions.jl` distribution.
+- [Release notes](release-notes.md): Every release of this package is published as a GitHub release.
+
+## Tutorials
+
+- [Overview](tutorials/index.md): `ConvolvedDistributions` builds the distribution of a sum (`X + Y`, a convolution), a signed gap (`X - Y`), a product (`X * Y`), a ratio (`X / Y`), or a random sum (`X_1 + ...
+- [Convolving distributions](tutorials/convolving-distributions.md): This tutorial shows what [`convolved`](/lib/public#ConvolvedDistributions.convolved) does by plotting it.
+- [The difference of two delays](tutorials/difference-distributions.md): A [`Difference`](/lib/public#ConvolvedDistributions.Difference) is the signed gap between two events, so its support runs on both sides of zero — unlike [`Convolved`](/lib/public#ConvolvedDistributions.Convolved) (see [Convolving distributions](/tutorials/convolving-distributions#convolving-distributions)) or [`product`](/lib/public#ConvolvedDistributions.product), whose supports only ever run in one direction.
+- [The product of two delays](tutorials/product-distributions.md): A [`Product`](/benchmarks/over-time#Product) is the multiplicative member of the family: it builds `Z = X * Y` for independent `X` and `Y`, as when a delay is stretched by an independent multiplicative factor.
+- [The ratio of two delays](tutorials/ratio-distributions.md): A [`Ratio`](/lib/public#ConvolvedDistributions.Ratio) is the quotient member of the family: it builds `Z = X / Y` for independent `X` and `Y`, as when a rate, a proportion, or a normalised measurement is formed from two independent uncertain quantities.
+- [Compound distributions](tutorials/compound-distributions.md): A [`Compound`](/lib/public#ConvolvedDistributions.Compound) is the random-length member of the family: it builds `Z = X_1 + ...
+
+## How-to guides
+
+- [Installation](how-to/installation.md): `ConvolvedDistributions` is registered in the Julia General Registry; install it with:
+- [FAQ](how-to/faq.md): This page answers common questions about ConvolvedDistributions.jl.
+
+## Reference
+
+- [Public API](lib/public.md): Full public API reference for ConvolvedDistributions.jl.
+- [Internal API](lib/internals.md): Internal implementation documentation for ConvolvedDistributions.jl.
+- [ChainRulesCore](extensions/chain-rules-core.md): `ConvolvedDistributionsChainRulesCoreExt` is loaded automatically when ChainRulesCore is available alongside ConvolvedDistributions.
+- [ChainRulesCore + Mooncake](extensions/mooncake.md): `ConvolvedDistributionsMooncakeExt` is loaded automatically when ChainRulesCore + Mooncake is available alongside ConvolvedDistributions.
+- [Enzyme](extensions/enzyme.md): `ConvolvedDistributionsEnzymeExt` is loaded automatically when Enzyme is available alongside ConvolvedDistributions.
+- [Integrals](extensions/integrals.md): `ConvolvedDistributionsIntegralsExt` is loaded automatically when Integrals is available alongside ConvolvedDistributions.
+- [Optimization + OptimizationOptimJL](extensions/optimization.md): `ConvolvedDistributionsOptimizationExt` is loaded automatically when Optimization + OptimizationOptimJL is available alongside ConvolvedDistributions.
+
+## Benchmarks
+
+- [Performance over time](benchmarks/over-time.md): How `ConvolvedDistributions`'s benchmark suites have moved across recent revisions: an overall summary across the package first, then one section per suite.
+- [AD comparison](benchmarks/ad-comparison.md): What each AD backend costs on ConvolvedDistributions.jl's shared AD scenario set.
+
+## Development
+
+- [Overview](developer/index.md): This section is the developer documentation for ConvolvedDistributions.jl.
+- [Contributing](developer/contributing.md): This page is for anyone opening an issue or pull request on `ConvolvedDistributions`.
+- [Adding a new combination](developer/extending.md): A combined distribution is a type built from two or more base distributions joined by an algebraic operation.
+- [Release process](developer/release-process.md): This page is for maintainers releasing a new version of `ConvolvedDistributions`.
+- [Developer FAQ](developer/faq.md): This page answers common questions for developers and contributors to ConvolvedDistributions.jl.
+
