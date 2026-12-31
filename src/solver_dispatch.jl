@@ -421,10 +421,18 @@ _closed_pair(::Product, parts) = product_pair(parts...)
 _closed_pair(::Ratio, parts) = ratio_pair(parts...)
 _closed_pair(::Compound, parts) = compound_pair(parts...)
 
+# `direct` of a closed form at a point. A type, as Julia does not compile the
+# loop over points for a function among its trailing arguments, and each point
+# then allocates.
+struct _ClosedAt{F}
+    direct::F
+end
+(at::_ClosedAt)(d, x, law) = _evaluate(at.direct, d, law, x)
+
 # `direct` of the closed form `law` of `d`.
 _closed(direct::F, d, law, x::Real) where {F} = _evaluate(direct, d, law, x)
 _closed(direct::F, d, law, xs) where {F} =
-    map(x -> _evaluate(direct, d, law, x), xs)
+    _at_each(_ClosedAt(direct), d, xs, law)
 
 # The `AnalyticalSolver` method of `generic`: the closed form of the pair where
 # it has one, and otherwise the numeric route.

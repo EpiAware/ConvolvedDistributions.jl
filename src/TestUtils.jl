@@ -30,7 +30,7 @@ using Distributions: Distributions, Discrete, cdf, insupport, logcdf, logpdf,
 
 using EpiAwareADTools: cdf_ad_safe, logcdf_ad_safe, logpdf_ad_safe, pdf_ad_safe
 using ..ConvolvedDistributions: AbstractConvolvedDistribution, Convolved,
-    Difference, Product, Ratio, Compound, _maybe_analytic,
+    Difference, Product, Ratio, Compound, _evaluate, _maybe_analytic,
     is_exact
 
 @doc raw"""
@@ -58,11 +58,16 @@ end
 
 @doc raw"""
 
-Assert that a combination reporting the analytic evaluation path does not
-touch the quadrature machinery: `pdf`/`logpdf`/`cdf`/`logcdf` at `x` match
-the values of the underlying closed-form distribution exactly (`===`, not
-just `≈`), rather than merely agreeing with it to within a numerical
-tolerance a quadrature computation could also hit by coincidence.
+Check that a combination `d` with a closed form answers from it, without
+quadrature. Use it to test a closed form of your own.
+
+`pdf`, `logpdf`, `cdf` and `logcdf` of `d` at `x` are compared twice:
+
+- With what the package evaluates from the closed form. These must be
+  identical (`===`), which a number from quadrature would not be.
+- With the same function of the closed form itself. These must agree (`≈`).
+  They can differ in the last digit, as the package uses versions that have
+  gradients, and can take the log of a value where a law sums logs.
 
 A no-op when `d` has no closed form (nothing is asserted), so it can be
 called unconditionally in a sweep over both analytic and numeric cases.
@@ -85,12 +90,15 @@ function test_analytic_skips_quadrature(
     return @testset "analytic path skips quadrature: $name" begin
         analytic = _maybe_analytic(d)
         if analytic !== nothing
-            # A combination answers with the versions that have gradients,
-            # which can round differently from `pdf` and `cdf`.
-            @test pdf(d, x) === pdf_ad_safe(analytic, x)
-            @test logpdf(d, x) === logpdf_ad_safe(analytic, x)
-            @test cdf(d, x) === cdf_ad_safe(analytic, x)
-            @test logcdf(d, x) === logcdf_ad_safe(analytic, x)
+            # A combination answers with the versions that have gradients, and
+            # not always with the log of a law's own, which round differently.
+            @test pdf(d, x) === _evaluate(pdf_ad_safe, d, analytic, x)
+            @test logpdf(d, x) === _evaluate(logpdf_ad_safe, d, analytic, x)
+            @test cdf(d, x) === _evaluate(cdf_ad_safe, d, analytic, x)
+            @test logcdf(d, x) === _evaluate(logcdf_ad_safe, d, analytic, x)
+            for f in (pdf, logpdf, cdf, logcdf)
+                @test f(d, x) ≈ f(analytic, x)
+            end
         end
     end
 end
