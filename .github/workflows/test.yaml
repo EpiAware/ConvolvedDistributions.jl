@@ -3,21 +3,20 @@ name: Test
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 
 concurrency:
-  # A pull request keeps one group, so a new push cancels its superseded
-  # run. Every other run (each merge to `main`) gets its own group and
-  # completes.
+  # A new push cancels the older run on the same pull request. Every other run
+  # (each merge to `main`, a tag, a release) gets its own group and completes.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   test:
-    uses: EpiAware/.github/.github/workflows/tests.yml@bc6b889f15e952ddd6b2effdb1f5608f0b9465c6
+    uses: EpiAware/.github/.github/workflows/tests.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     # lts (1.10) excluded: the package floors julia at 1.11.
     with:
       julia_versions: '["1", "pre"]'
@@ -28,19 +27,17 @@ jobs:
       # with silently missing coverage; that is org policy and is left at
       # the default rather than restated here.
       upload_coverage: true
+      timeout_minutes: 90
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-
-  downgrade-compat:
-    uses: EpiAware/.github/.github/workflows/downgrade.yml@d1d68e0713803f18e06a40b3de2d7db8a30df9d2
-    # '1' not '1.11': on a Dependabot-authored PR, julia-runtest force-latests
-    # every un-floored compat entry (downgrade.yml's `mode: deps` only floors
-    # the root Project.toml, not test/Project.toml, where JET lives). JET's
-    # wide "0.9, 0.10, 0.11" compat then force-latests to 0.11, whose
-    # PrecompileTools >=1.3.2 requirement needs a newer Julia than 1.11 --
-    # still >= 1.11 so [sources] resolution keeps working
-    # (EpiAwarePackageTools#115). Mirrors ModifiedDistributions.jl#92 and
-    # DistributionsInference.jl's downgrade-compat config.
+  # The oldest Julia that `[compat] julia` allows, read from Project.toml, on
+  # Linux only.
+  minimum:
+    uses: EpiAware/.github/.github/workflows/tests.yml@221c2a744d46cf23f81ca3e93f96e3e7a06cb49c
     with:
-      julia_version: '1'
-    secrets: inherit  # pragma: allowlist secret
+      julia_versions: '["min"]'
+      os: '["ubuntu-latest"]'
+      os_pull_request: ''
+      timeout_minutes: 90
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

@@ -3,9 +3,10 @@
 This page answers common questions about ConvolvedDistributions.jl.
 If your question is not answered here, ask on the [Julia Discourse](https://discourse.julialang.org) or the [epinowcast community forum](https://community.epinowcast.org).
 
-## How do I build a convolved, difference, product, or ratio distribution?
+## How do I build a convolved, difference, product, ratio, or compound distribution?
 
-Each constructor takes distributions and returns a distribution:
+Each constructor takes distributions and returns a distribution.
+The examples below also use Distributions.
 
 ```@example faq
 using ConvolvedDistributions, Distributions
@@ -18,26 +19,37 @@ r = ratio(Gamma(3.0, 1.0), LogNormal(0.5, 0.4))
 cdf(d, 5.0), cdf(z, 0.0), cdf(w, 5.0), cdf(r, 5.0)
 ```
 
-`convolved` accepts two or more components as varargs, a tuple, or a vector.
-`product` requires both components to have non-negative support (sign-crossing supports are future work).
-`ratio` requires only that the denominator carry no probability mass at zero; either component may otherwise be two-sided.
+The function `convolved` accepts two or more components as varargs, a tuple, or a vector.
+The function `product` requires both components to have non-negative support.
+The function `ratio` requires only that the denominator carry no probability mass at zero, and either component may otherwise be two-sided.
+The function `compound` builds the random sum `X_1 + ... + X_N` from a count law on the non-negative integers and a non-negative summand law.
+It evaluates the sum exactly, with the Panjer recursion for a lattice summand and a mixture of `convolve_power` closed forms for a `Gamma` or `Exponential` summand.
+A continuous summand outside those families is rejected rather than approximated.
+
+```@example faq
+c = compound(Poisson(3.0), Poisson(2.0))
+mean(c), pdf(c, 4)
+```
 
 ## Can I nest combinations?
 
 Yes.
-The results are `UnivariateDistribution`s, so the combinations nest across sums, differences, and products: a `Convolved` can itself be a component of another `convolved` call, one side of a `difference`, or (with non-negative support) a factor in a `product`, and a nested convolution evaluates the same integral as its flat equivalent:
+The results are `UnivariateDistribution`s, so the combinations nest across sums, differences, and products.
+A `Convolved` can itself be a component of another `convolved` call, one side of a `difference`, or a factor in a `product` when it has non-negative support.
+A nested convolution is the same distribution as passing every component to one call:
 
 ```@example faq
 nested = convolved(d, Exponential(2.0))
-flat = convolved(Gamma(2.0, 1.0), LogNormal(0.5, 0.4), Exponential(2.0))
 gap = difference(d, Gamma(2.5, 1.0))
 
-mean(nested) ≈ mean(flat), cdf(nested, 8.0) ≈ cdf(flat, 8.0), mean(gap)
+cdf(nested, 8.0), cdf(gap, 0.0)
 ```
 
-A `Ratio` nests too, but only when both its numerator and its denominator are non-negative (this includes the `Gamma`/`Gamma` and `Chisq`/`Chisq` analytic pairs, and any non-negative numeric pair, but not the two-sided `Normal`/`Normal` pair): a ratio that can run negative on either side has Cauchy-like tails with no cheap effective-support bound, so nesting one throws rather than silently narrowing the outer window.
+A [`Ratio`](@ref) nests only when both its parts are non-negative.
+A [`Compound`](@ref) of continuous values nests only when its count cannot be zero.
+Otherwise nesting gives an error, and the docstrings say why.
 
-The [Getting started](@ref getting-started) walkthrough and the [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions), and [The product of two delays](@ref product-distributions) tutorials show nesting in more detail.
+The [Getting started](@ref getting-started) walkthrough and the [Convolving distributions](@ref convolving-distributions), [The difference of two delays](@ref difference-distributions), [The product of two delays](@ref product-distributions), and [Compound distributions](@ref compound-distributions) tutorials show nesting in more detail.
 
 ## Can I combine discretised delays, such as a `DiscreteNonParametric`?
 
@@ -53,81 +65,104 @@ ConvolvedDistributions.evaluation_path(both), pdf(both, 4.5)
 ```
 
 The grids need not match or be regular, and three or more atom sets fold pairwise.
-As on a `DiscreteNonParametric` itself, `pdf` is an exact lookup: evaluate it at values formed the same way as the atoms (`x + y` for atoms `x` and `y`), since a value that differs by one ulp reads as zero mass.
+Rounding is allowed for, so `pdf` finds the mass at `0.3` of an atom that was added up as `0.1 + 0.2`.
 The same holds for `difference`, `product`, and `ratio` of two atom sets.
 An atom set next to a continuous component is a finite mixture of shifted (or scaled) copies of that component, again a closed form; next to an integer-lattice count such as a `Poisson` it evaluates on the exact mixed fold.
-Note that `Distributions.value_support` still reports such a combination as `Continuous`, because the value-support type parameter is derived from the component types and an atom set's grid is a runtime value; consult [`is_exact`](@ref ConvolvedDistributions.is_exact) instead.
+`Distributions.value_support` calls such a combination `Continuous`, so ask [`is_exact`](@ref ConvolvedDistributions.is_exact) instead.
 
-A discrete component that no exact route can take, for example a shifted count such as `Poisson(3.0) + 0.5` next to a `Gamma`, or a `ratio` of two counts, is refused at construction: quadrature integrates densities and cannot see point masses, so the alternative would be a density of zero returned silently.
+A discrete component that no exact route can take is refused at construction.
+Examples are a shifted count such as `Poisson(3.0) + 0.5` next to a `Gamma`, or a `ratio` of two counts.
+Quadrature integrates densities and cannot see point masses, so the alternative would be a density of zero returned silently.
+
+A delay clamped with `Distributions.censored` has point masses too, at its bounds, and so has a mixture with such a part.
+Each of these is added as a term of its own beside the integral.
+A sum of two such delays works on its own and with more delays added, but is refused inside a `difference`, `product` or `ratio`.
 
 ## Why is the package called ConvolvedDistributions when it also has `difference` and `product`?
 
-Every member is a convolution in the generalised sense: the distribution of `X op Y` for independent variables is the classical convolution for sums, the reflected convolution for differences, the Mellin convolution for products, and the corresponding generalised convolution for other operations (maxima).
+Every member is a convolution in the generalised sense.
+The distribution of `X op Y` for independent variables is the classical convolution for sums and the reflected convolution for differences.
+It is the Mellin convolution for products, and the corresponding generalised convolution for other operations such as maxima.
 The family supertype is [`AbstractConvolvedDistribution`](@ref ConvolvedDistributions.AbstractConvolvedDistribution) to match.
 
 ## When should I use `convolved` rather than `Distributions.convolve`?
 
-`Distributions.convolve` only handles pairs with a closed-form result (for example `Normal` + `Normal`, or two `Gamma`s with equal scale) and errors on anything else.
-`convolved` works for any pair of univariate distributions: it delegates to the closed form when one exists and falls back to AD-safe numeric quadrature otherwise.
+The function `Distributions.convolve` only handles pairs with a closed-form result, for example `Normal` + `Normal`, or two `Gamma`s with equal scale.
+It errors on anything else.
+The function `convolved` works for any pair of univariate distributions.
+It delegates to the closed form when one exists and falls back to AD-safe numeric quadrature otherwise.
 It also takes more than two components, keeps exact analytic moments, and stays differentiable with respect to the component parameters.
 If you only ever combine an analytic pair and want the closed-form type back directly, `Distributions.convolve` is fine; for anything else use `convolved`.
 
-## Why does `quantile` need the Optimization extension?
+## [How is `quantile` computed?](@id faq-quantile)
 
-There is no closed-form inverse CDF for a generic convolution or difference, so the quantile is found by numerically inverting `cdf` with a Nelder-Mead solve.
-That solver stack is a deliberate weak dependency: `cdf`, `pdf`, `logpdf`, moments, sampling, and `truncated` scoring never need it, so the core package stays dependency-light.
-Load both trigger packages to activate it:
-
-```julia
-using Optimization, OptimizationOptimJL
-
-quantile(d, 0.5)
-```
-
-Loading the extension also enables `rand` on `truncated` wrappers of `Convolved`, `Difference`, `Product`, and `Ratio`, which routes through the base `quantile`.
-`rand` on a bare `Convolved`, `Difference`, `Product`, or `Ratio` samples the components directly and needs no extension.
+There is no closed-form inverse CDF for a generic convolution or difference, so `quantile` brackets the `cdf` and solves for the level.
+It needs no extra package, and `rand` on a `truncated` wrapper routes through it.
+A `Discrete`-typed combination has an integer `quantile`.
+Calling `rand` on a bare `Convolved`, `Difference`, `Product`, `Ratio`, or `Compound` samples the components directly.
+To invert the `cdf` of your own distribution the same way, call [`ConvolvedDistributions.cdf_bracket_quantile`](@ref).
 
 ## What is the difference between `AnalyticalSolver` and `NumericSolver`?
 
-Both constructors take a `method` keyword.
-The default `AnalyticalSolver()` uses the closed form when `Distributions.convolve` applies to every component pair (for `difference`, when both components are `Normal`; for `product`, when both are `LogNormal`; for `ratio`, when both are zero-mean `Normal`, both `Gamma`, or both `Chisq`) and falls back to Gauss-Legendre quadrature otherwise.
-`NumericSolver()` forces the quadrature path even when a closed form exists.
-Results agree to quadrature accuracy, so forcing the numeric path is mainly useful for testing, debugging, and comparing the two:
+Each constructor takes a `method` keyword.
+The default, [`AnalyticalSolver`](@ref), uses a closed form where there is one:
 
-```@example faq
-da = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0))
-dn = convolved(Normal(0.0, 1.0), Normal(1.0, 2.0);
-    method = NumericSolver())
-cdf(da, 2.0), cdf(dn, 2.0)
-```
+- for a sum, where `Distributions.convolve` has one for a pair of the parts, for many delays beside a `Uniform` window, and beside a `DiscreteNonParametric`
+- for a `difference` of two `Normal`s, and for a `product` of two `LogNormal`s
+- for a `ratio` of two `Normal`s with mean zero, two `Gamma`s or two `Chisq`s
+- for a `compound` of `Bernoulli` values, where the count is `Poisson`, `Binomial`, `NegativeBinomial` or `Geometric`
 
-Both constructors also accept a custom solver payload that the numeric path honours: a `NumericSolver(GaussLegendre(; n = 256))` (or `AnalyticalSolver(…)`) raises the nodal accuracy of the quadrature, and — once [`Integrals.jl`](https://github.com/SciML/Integrals.jl) is loaded — an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`. The same holds for [`difference`](@ref), [`product`](@ref), and [`ratio`](@ref), each of which accepts the same `method` payload.
+Anything else is integrated by Gauss-Legendre quadrature, or found by an exact sum where a part is a count.
+A smooth sum of three or more delays may use [`FourierSolver`](@ref) instead, where that is faster.
 
+[`NumericSolver`](@ref) skips the closed forms.
+The default quadrature is within about `1e-6` in a CDF or a density, so this is mainly useful for testing and for comparing the two.
+[`ConvolvedDistributions.evaluation_path`](@ref) says which way a distribution is computed.
+
+A solver also takes a quadrature rule.
+`NumericSolver(ConvolvedDistributions.GaussLegendre(; n = 256))`, or the same in an `AnalyticalSolver`, uses more nodes.
+Once [`Integrals.jl`](https://github.com/SciML/Integrals.jl) is loaded, an Integrals.jl algorithm such as `NumericSolver(Integrals.QuadGKJL())` routes the integration window through `IntegralProblem`/`solve`.
+For `QuadGKJL` on a finite window the adaptive pass only chooses the segment edges, and a fixed-node rule integrates each segment, so every AD backend differentiates it.
 ## Do batched and scalar log densities agree?
 
 Yes, to machine precision.
-Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates every point over the same window the scalar path picks, on a composite quadrature grid whose panel nodes and integration-component density are shared across the batch (plus small per-point end corrections), which is what makes the batched path cheap.
-Since the quantile-panelled quadrature landed ([issue #49](https://github.com/EpiAware/ConvolvedDistributions.jl/issues/49)) the widest measured batched-vs-scalar `logpdf` gap is below `4e-15`, for batches spanning 16-fold up to a thousand-fold point ranges and including heavy-tailed integration components.
-Earlier versions shared one quadrature window across the whole batch and could drift from the scalar path by around `2e-3` in the tails of wide batches; the per-point-window construction ([issue #29](https://github.com/EpiAware/ConvolvedDistributions.jl/issues/29)) cut that to below `1e-8` (around `2e-5` at extreme spans), and the quantile panels removed the remaining span dependence.
+Evaluating `cdf`, `pdf`, or `logpdf` over a vector integrates each point as the scalar method does.
+The batch is cheaper because the components' quantiles, which place the quadrature panels, are found once.
 
-## How do I convolve a numeric timeseries?
+## [How do I convolve a numeric timeseries?](@id faq-timeseries)
 
 `ConvolvedDistributions.jl` combines random variables into distributions (`convolved`, `difference`, `product`, `ratio`), rather than convolving numeric vectors.
 For timeseries convolution and time-varying delays, use [`ComposableRecurrences.jl`](https://github.com/EpiAware/ComposableRecurrences.jl) (`Convolution` and `Recurrence`) together with [`CensoredDistributions.jl`](https://github.com/EpiAware/CensoredDistributions.jl) (`interval_censored` and `double_interval_censored`) when discretising continuous delay distributions onto a discrete lag grid.
 
-## Can I use this with automatic differentiation?
+## [Can I use this with automatic differentiation?](@id faq-ad)
 
 Yes.
-The `cdf`, `pdf`, and `logpdf` paths are AD-safe by construction: the quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules (supplied by [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family wrapper packages extend).
+The `cdf`, `pdf`, `logpdf` and `quantile` paths are AD-safe by construction.
+The quadrature uses fixed nodes, the integration window is shielded from the tape, and the gamma CDF carries analytic derivative rules.
+Those rules come from [EpiAwareADTools.jl](https://github.com/EpiAware/EpiAwareADTools.jl), which also hosts the `cdf_ad_safe` hook family that wrapper packages extend.
 Gradients with respect to the component parameters are tested on ForwardDiff, ReverseDiff, Enzyme (forward and reverse), and Mooncake (forward and reverse) on every CI run.
 The per-backend badges in the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#readme) track their status.
-Note that `quantile` (via the Optimization extension) is a numeric root-find and is not intended to sit on an AD path.
+A `quantile` with no closed form is found by a search, and its gradient comes from the `cdf` and density at the answer.
+The quantile of a sum of counts is an integer, so its gradient is zero.
+
+## [Can I shorten precompilation?](@id faq-precompile)
+
+Yes.
+Precompilation runs a few densities, and a gradient if Enzyme or Mooncake is installed, so that the first ones in each session are quicker.
+Continuous integration, which installs the package afresh and may use little of it, can do without.
+Put this in a `LocalPreferences.toml` file beside the `Project.toml` of your environment:
+
+```toml
+[ConvolvedDistributions]
+precompile_workload = false
+```
 
 ## How does this relate to CensoredDistributions.jl and ComposedDistributions.jl?
 
-ConvolvedDistributions.jl is the raw-distribution convolution layer of the EpiAware distribution-operations stack, ported from the corresponding machinery in [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl).
-It operates on plain `Distributions.jl` univariate distributions and knows nothing about censoring; CensoredDistributions.jl owns primary and interval censoring.
-[ComposedDistributions.jl](https://github.com/EpiAware/ComposedDistributions.jl) composes these operations into chains and re-exports this package's public surface, so in a composed model you usually reach the convolution through it rather than directly.
+This package combines plain `Distributions.jl` distributions and knows nothing about censoring.
+[CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl) uses it for event times that are only known to the day or to a range.
+[ComposedDistributions.jl](https://github.com/EpiAware/ComposedDistributions.jl) uses it to add up the delays along a chain of events.
+Load this package too if you call `convolved` yourself.
 
 ## How can I run the tutorial notebooks?
 
@@ -139,26 +174,20 @@ You have two options:
 - Paste into your Julia REPL or script
 
 **Option 2: Run the tutorial scripts directly**
-1. Clone the repository: `git clone https://github.com/EpiAware/ConvolvedDistributions.jl.git`
-2. Start Julia in the docs environment: `julia --project=docs`
-3. `include` the tutorial's `.jl` source from `docs/src/tutorials/`
+1. Install the packages named at the top of the tutorial
+2. Download its `.jl` script from the [tutorials folder](https://github.com/EpiAware/ConvolvedDistributions.jl/tree/main/docs/src/tutorials)
+3. `include` the script
 
 The tutorial `.jl` files are plain Julia scripts that can be run top-to-bottom in the REPL.
 
 ## I get "Package not found" errors
 
-Make sure you are in the right environment; the registered release installs with `Pkg.add("ConvolvedDistributions")`, and the development version by URL:
-
-```julia
-using Pkg
-Pkg.activate(".")           # Activate current directory
-Pkg.instantiate()           # Install dependencies
-Pkg.add(url = "https://github.com/EpiAware/ConvolvedDistributions.jl")
-```
+Make sure you are in the right environment, then follow the [Installation](@ref installation) page.
+For a development checkout, see the [Developer FAQ](@ref developer-faq).
 
 ## How do I cite ConvolvedDistributions?
 
-See the citation section of the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#supporting-and-citing).
+See the citation section of the [README](https://github.com/EpiAware/ConvolvedDistributions.jl#how-to-cite).
 
 ## I want to contribute to development
 

@@ -1,34 +1,39 @@
 module ConvolvedDistributionsEnzymeExt
 
-using ConvolvedDistributions: _window_quantile, _lattice_quantile,
-    _check_atoms_visible
+using ConvolvedDistributions: ConvolvedDistributions, _NO_DERIVATIVE,
+    _PairPoints, _SplitPoints, _check_components, _check_route, _check_strict,
+    _components_support, _first_gradient, _has_masses, _hides_masses,
+    PrecompileTools
 using Enzyme: Enzyme
 using Enzyme.EnzymeRules: EnzymeRules
+using ForwardDiff: Dual
 
-# `_window_quantile(comp, p)` returns a quadrature-window endpoint — the
-# *location* at which to clamp an infinite integration limit
-# (`_finite_window` in `src/Convolved.jl`). It is a non-differentiable
-# hyperparameter of the quadrature (like the node count), so it is marked
-# `EnzymeRules.inactive`: Enzyme runs the primal unchanged and treats the
-# returned endpoint as a constant, contributing no tangent / no cotangent in
-# either mode. Crucially this stops Enzyme tracing into the function at all, so
-# it never reaches `quantile(::Gamma)` →
-# `SpecialFunctions.gamma_inc_inv_qsmall`, which it cannot differentiate
-# (`IllegalTypeAnalysisException`). `inactive` covers every activity /
-# batch-width / mode permutation uniformly. Other backends get the same
-# treatment via the ChainRules `@non_differentiable` mark on
-# `_window_quantile` (this package) and on EpiAwareADTools' `primal`, plus
-# the Mooncake `@zero_derivative` rule in the Mooncake extension. The
-# gamma-CDF Enzyme rules that used to live here now ship in
-# EpiAwareADTools' Enzyme extension.
-EnzymeRules.inactive(::typeof(_window_quantile), args...) = nothing
+ConvolvedDistributions._hidden_orders(::Dual) = Int(Enzyme.within_autodiff())
+ConvolvedDistributions._may_be_nested(::AbstractFloat) =
+    Enzyme.within_autodiff()
 
-# `_lattice_quantile` is the same kind of non-differentiable step
-# function: an `Int` lattice point from a summation scan.
-EnzymeRules.inactive(::typeof(_lattice_quantile), args...) = nothing
+for f in _NO_DERIVATIVE
+    @eval EnzymeRules.inactive(::typeof($f), args...) = nothing
+end
+# Enzyme alone needs these as well: more checks and questions about the types of
+# the laws, which it would compile on every call that builds one.
+for f in (
+        _check_components, _check_route, _check_strict, _components_support,
+        _has_masses, _hides_masses,
+    )
+    @eval EnzymeRules.inactive(::typeof($f), args...) = nothing
+end
+# These hold a mesh. A vector of them would otherwise need runtime activity.
+EnzymeRules.inactive_type(::Type{<:Union{_PairPoints, _SplitPoints}}) = true
 
-# `_check_atoms_visible` is a construction-time guard that throws or
-# returns `nothing`; no value flows out of it.
-EnzymeRules.inactive(::typeof(_check_atoms_visible), args...) = nothing
+include("enzyme_forward_rule.jl")
+
+# Enzyme crashes when a session calls a gradient that was saved here, so this is
+# of a function no session can name. The rest of what it compiles is safe.
+if PrecompileTools.workload_enabled(ConvolvedDistributions)
+    PrecompileTools.@compile_workload let hidden = t -> _first_gradient(t)
+        Enzyme.gradient(Enzyme.Reverse, hidden, [2.0, 3.0, 0.5])
+    end
+end
 
 end

@@ -1,27 +1,18 @@
-# Solver-method dispatch (#77) for `Convolved`, generalised to any number
-# of components (#80 review A): the components travel together as a
-# TUPLE, e.g. `convolved_cdf(d, components, x, method)`, so a pair
-# closed form is just a method on a two-element tuple TYPE
-# (`Tuple{Gamma, Uniform}`, plus its mirrored order) and nothing in the
-# public surface is restricted to exactly two components. The
-# `AnalyticalSolver` generic itself implements pairwise analytic
-# collapse for any `n`: it looks for one component pair `convolve_pair`
-# resolves analytically, collapses it into a reduced `Convolved`, and
-# recurses (`_collapse_analytic_pair`/`_convolved_analytic_arm` below);
-# when no pair collapses, it falls through to the `NumericSolver` arm,
-# which routes to the exact discrete lattice fold or Gauss-Legendre
-# quadrature via `_convolved_cdf_route`/`_convolved_pdf_route`
-# (Convolved.jl, #85). A registered pair-specific closed form (e.g. the
-# Gamma+Uniform uniform-window forms in `src/uniform_window.jl`) is
-# simply a more specific method on that pair's tuple type, so ordinary
-# multiple dispatch prefers it over the generic `Tuple` fallback -- no
-# route lookup needed for evaluation itself.
+# The solver functions, one for each quantity, which serve all five laws. Each
+# takes the law, a tuple of the laws it combines, the point and the solver, as
+# in `convolved_cdf(d, parts, x, method)`. A closed form is a method for a more
+# specific type of law and tuple, such as `Convolved` and
+# `Tuple{Gamma, Uniform}`, so multiple dispatch prefers it.
 #
-# `cdf`/`pdf`/`logpdf` repeat the skeleton for `x::AbstractVector{<:Real}`
-# (S1.4), so a batched call also collapses/dispatches per component
-# tuple rather than falling back to per-point scalar solves.
+# The `AnalyticalSolver` method of a sum takes any number of parts: it looks for
+# a pair that `convolve_pair` adds up, replaces the pair by its sum, and starts
+# again. The other laws have two parts and ask their own `*_pair` function. With
+# no closed form, the numeric route is an exact sum over counts or quadrature.
+#
+# A vector of points goes the same way for the laws that share work between
+# them, which are a sum and a random sum.
 
-@doc "
+@doc raw"""
 
     convolve_pair(a, b)
 
@@ -34,8 +25,8 @@ the path differentiable under every AD backend, and returning
 to pairwise collapse or numeric quadrature instead.
 
 For the built-in families, `Gamma` and `Exponential` additionally need
-matching scale/rate, `Binomial` and `NegativeBinomial` matching success
-probability, else `Distributions.convolve` throws.
+matching scales, and `Binomial` and `NegativeBinomial` matching success
+probabilities.
 
 # Examples
 ```julia
@@ -48,30 +39,49 @@ end
 ```
 
 See also: [`convolve_power`](@ref)
-"
+"""
 convolve_pair(a, b) = nothing
 
-convolve_pair(a::Normal, b::Normal) = Distributions.convolve(a, b)
+convolve_pair(a::Normal, b::Normal) =
+    Normal(a.μ + b.μ, sqrt(a.σ^2 + b.σ^2); check_args = false)
+
+# Two laws whose scales, or success probabilities, agree sum to one with that
+# parameter. When they are separate parameters that only happen to agree, each
+# must still get its own derivative. The log of the characteristic function is
+# linear in the shape (or count), so the mean of the two weighted by shape
+# matches the sum to first order in their difference.
+_shared_parameter(n, p, m, q) = (n * p + m * q) / (n + m)
 
 function convolve_pair(a::Exponential, b::Exponential)
-    return scale(a) ≈ scale(b) ? Distributions.convolve(a, b) : nothing
+    scale(a) ≈ scale(b) || return nothing
+    return Gamma(2, (scale(a) + scale(b)) / 2; check_args = false)
 end
 
 function convolve_pair(a::Gamma, b::Gamma)
-    return scale(a) ≈ scale(b) ? Distributions.convolve(a, b) : nothing
+    scale(a) ≈ scale(b) || return nothing
+    θ = _shared_parameter(shape(a), scale(a), shape(b), scale(b))
+    return Gamma(shape(a) + shape(b), θ; check_args = false)
 end
 
-convolve_pair(a::Poisson, b::Poisson) = Distributions.convolve(a, b)
+convolve_pair(a::Poisson, b::Poisson) =
+    Poisson(a.λ + b.λ; check_args = false)
 
 function convolve_pair(a::Binomial, b::Binomial)
-    return succprob(a) ≈ succprob(b) ? Distributions.convolve(a, b) : nothing
+    succprob(a) ≈ succprob(b) || return nothing
+    n, m = ntrials(a), ntrials(b)
+    n + m == 0 && return a
+    p = _shared_parameter(n, succprob(a), m, succprob(b))
+    return Binomial(n + m, p; check_args = false)
 end
 
 function convolve_pair(a::NegativeBinomial, b::NegativeBinomial)
-    return succprob(a) ≈ succprob(b) ? Distributions.convolve(a, b) : nothing
+    succprob(a) ≈ succprob(b) || return nothing
+    r, s = params(a)[1], params(b)[1]
+    p = _shared_parameter(r, succprob(a), s, succprob(b))
+    return NegativeBinomial(r + s, p; check_args = false)
 end
 
-@doc "
+@doc raw"""
 
     convolve_power(d, k)
 
@@ -101,38 +111,45 @@ end
 ```
 
 See also: [`convolve_pair`](@ref)
-"
+"""
 convolve_power(d::UnivariateDistribution, k::Integer) = nothing
 
 function convolve_power(d::Normal, k::Integer)
     μ, σ = params(d)
-    return Normal(k * μ, sqrt(k) * σ)
+    return Normal(k * μ, sqrt(k) * σ; check_args = false)
 end
 
-convolve_power(d::Exponential, k::Integer) = Gamma(k, scale(d))
+convolve_power(d::Exponential, k::Integer) =
+    Gamma(k, scale(d); check_args = false)
 
 function convolve_power(d::Gamma, k::Integer)
     α, θ = params(d)
-    return Gamma(k * α, θ)
+    return Gamma(k * α, θ; check_args = false)
 end
 
-convolve_power(d::Poisson, k::Integer) = Poisson(k * params(d)[1])
+convolve_power(d::Poisson, k::Integer) =
+    Poisson(k * params(d)[1]; check_args = false)
 
 function convolve_power(d::Binomial, k::Integer)
     n, p = params(d)
-    return Binomial(k * n, p)
+    return Binomial(k * n, p; check_args = false)
 end
 
 function convolve_power(d::NegativeBinomial, k::Integer)
     r, p = params(d)
-    return NegativeBinomial(k * r, p)
+    return NegativeBinomial(k * r, p; check_args = false)
 end
 
+convolve_power(d::Geometric, k::Integer) =
+    NegativeBinomial(k, succprob(d); check_args = false)
+convolve_power(d::Bernoulli, k::Integer) =
+    Binomial(k, succprob(d); check_args = false)
+
 # ---------------------------------------------------------------------------
-# Pairwise analytic collapse (review A): the n-component fold
+# Pairwise analytic collapse: the n-component fold
 # ---------------------------------------------------------------------------
 
-@doc "
+@doc raw"""
 
     _collapse_analytic_pair(components::Tuple)
 
@@ -145,7 +162,7 @@ on the empty- and single-element base cases below), rather than
 building the result through a mutable `Vector`, so it stays
 `@inferred`-stable for the common small-`n` case instead of widening to
 `Any`.
-"
+"""
 _collapse_analytic_pair(::Tuple{}) = nothing
 _collapse_analytic_pair(::Tuple{Any}) = nothing
 
@@ -174,10 +191,7 @@ function _collapse_with_head(head, rest::Tuple)
 end
 
 # Fold `components` down to a single analytic distribution by repeated
-# pairwise collapse, or `nothing` when the fold gets stuck. Used both for
-# `_maybe_analytic(d::Convolved)` (TestUtils' generic "is `d` fully
-# analytic" check) and, at construction time only, to help resolve
-# `evaluation_path` (see `_resolve_closed_form` below).
+# pairwise collapse, or `nothing` when the fold gets stuck.
 function _fully_collapse(components::Tuple)
     remaining = components
     while length(remaining) > 1
@@ -188,512 +202,490 @@ function _fully_collapse(components::Tuple)
     return remaining[1]
 end
 
-@doc "
+@doc raw"""
 
-Shared `AnalyticalSolver` arm for a `convolved_*` quantity generic
-(review A): a single remaining component evaluates directly
-(`direct`); otherwise collapse one analytic pair
-([`_collapse_analytic_pair`](@ref)) and recurse `generic` on the
-reduced `Convolved`, or -- when no pair collapses -- fall through to
-`generic`'s `NumericSolver` arm. No step is restricted to exactly two
-components: this same arm handles a two-component pair (collapsing it
-in one step) and a three-or-more fold (collapsing repeatedly, taking
-whichever pair resolves first) uniformly.
-"
-function _convolved_analytic_arm(
-        generic::F, direct::G,
-        d::Convolved, components::Tuple, x, method::AnalyticalSolver
-    ) where {
-        F, G,
-    }
-    length(components) == 1 && return direct(components[1], x)
-    reduced = _collapse_analytic_pair(components)
-    if reduced === nothing
-        if generic !== convolved_quantile && _should_auto_fourier(d, method)
-            return generic(d, components, x, FourierSolver())
-        end
-        return generic(d, components, x, NumericSolver(method.solver))
-    end
-    length(reduced) == 1 && return direct(reduced[1], x)
-    # `Convolved(reduced, method)` -- the two-positional-argument form --
-    # skips `_resolve_closed_form`'s which() probe: `d2` is transient,
-    # discarded once this call returns, and its `_closed_form` is never
-    # read (only `generic` continuing the fold on `reduced` matters).
-    d2 = Convolved(reduced, method)
-    return generic(d2, reduced, x, method)
+    difference_pair(x, y)
+
+The analytic distribution for `x - y`, or `nothing` when no closed form
+is registered for the pair. This is the extension point a downstream
+package adds a method to, to teach `difference` a closed form for its own
+distribution type: dispatch (not `try`/`catch`) keeps the path
+differentiable under every AD backend, and returning `nothing` (rather
+than throwing) is what tells the caller to fall back to numeric
+quadrature instead.
+
+# Examples
+```julia
+using ConvolvedDistributions, Distributions
+
+struct MyDiffDelay <: ContinuousUnivariateDistribution end
+function ConvolvedDistributions.difference_pair(::MyDiffDelay, ::MyDiffDelay)
+    return Normal(0.0, 1.0)
+end
+```
+
+See also: [`convolve_pair`](@ref)
+"""
+difference_pair(x, y) = nothing
+
+function difference_pair(x::Normal, y::Normal)
+    return Normal(
+        mean(x) - mean(y), sqrt(var(x) + var(y)); check_args = false
+    )
 end
 
-@doc "
-    convolved_cdf(d, components, x, method)
+@doc raw"""
 
-The CDF of the sum of `components` at `x`, dispatched on the solver
-method `method`. `d` is the `Convolved` `components` came from (used by
-the `NumericSolver` arm directly, instead of rebuilding it). Public,
-alongside its `logcdf`/`ccdf`/`logccdf`/`pdf`/`logpdf`/`quantile`
-siblings, so a downstream package adds its own analytic pair by
-defining a method on a two-element tuple TYPE more specific than
-`(Convolved, Tuple, Real, AnalyticalSolver)` -- no registration call
-needed, plain dispatch picks it up.
+    product_pair(x, y)
+
+The analytic distribution for `x * y`, or `nothing` when no closed form
+is registered for the pair. This is the extension point a downstream
+package adds a method to, to teach `product` a closed form for its own
+distribution type: dispatch (not `try`/`catch`) keeps the path
+differentiable under every AD backend, and returning `nothing` (rather
+than throwing) is what tells the caller to fall back to numeric
+quadrature instead.
+
+# Examples
+```julia
+using ConvolvedDistributions, Distributions
+
+struct MyProdDelay <: ContinuousUnivariateDistribution end
+function ConvolvedDistributions.product_pair(::MyProdDelay, ::MyProdDelay)
+    return LogNormal(0.0, 1.0)
+end
+```
+
+See also: [`convolve_pair`](@ref)
+"""
+product_pair(x, y) = nothing
+
+function product_pair(x::LogNormal, y::LogNormal)
+    μx, σx = params(x)
+    μy, σy = params(y)
+    return LogNormal(μx + μy, sqrt(σx^2 + σy^2); check_args = false)
+end
+
+@doc raw"""
+
+    ratio_pair(x, y)
+
+The analytic distribution for `x / y`, or `nothing` when no closed form
+is registered for the pair. This is the extension point a downstream
+package adds a method to, to teach `ratio` a closed form for its own
+distribution type: dispatch (not `try`/`catch`) keeps the path
+differentiable under every AD backend, and returning `nothing` (rather
+than throwing) is what tells the caller to fall back to numeric
+quadrature instead.
+
+# Examples
+```julia
+using ConvolvedDistributions, Distributions
+
+struct MyRatioDelay <: ContinuousUnivariateDistribution end
+function ConvolvedDistributions.ratio_pair(::MyRatioDelay, ::MyRatioDelay)
+    return Cauchy(0.0, 1.0)
+end
+```
+
+See also: [`convolve_pair`](@ref)
+"""
+ratio_pair(x, y) = nothing
+
+# Normal(0, σx) / Normal(0, σy) ~ Cauchy(0, σx / σy). Only the zero-mean
+# case is analytic: the general Marsaglia-Hinkley density has no
+# elementary closed form and no `Distributions.jl` type, so non-zero
+# means stay on the numeric path. The gradient in a mean is zero there by
+# symmetry; the `Ratio` docstring has what that leaves out.
+function ratio_pair(x::Normal, y::Normal)
+    μx, σx = params(x)
+    μy, σy = params(y)
+    (iszero(μx) && iszero(μy)) || return nothing
+    return Cauchy(zero(σx / σy), σx / σy)
+end
+
+# Gamma(αx, θx) / Gamma(αy, θy) ~ (θx / θy) * BetaPrime(αx, αy). Unequal
+# scales are supported (unlike `convolve_pair(::Gamma, ::Gamma)`, which
+# needs equal scales) since the scale ratio simply factors out. The
+# affine wrapper is returned even when θx == θy so the return type stays
+# value-independent.
+function ratio_pair(x::Gamma, y::Gamma)
+    αx, θx = params(x)
+    αy, θy = params(y)
+    return (θx / θy) * BetaPrime(αx, αy)
+end
+
+# Chisq(ν1) / Chisq(ν2) ~ (ν1 / ν2) * FDist(ν1, ν2). Registered
+# separately from the Gamma rule because Chisq is its own Distributions.jl
+# type; equivalent to it since Chisq(ν) == Gamma(ν / 2, 2) and the scales
+# cancel in the Gamma rule above.
+function ratio_pair(x::Chisq, y::Chisq)
+    νx, = params(x)
+    νy, = params(y)
+    return (νx / νy) * FDist(νx, νy)
+end
+
+@doc raw"""
+
+    compound_pair(count, summand)
+
+The analytic distribution of the random sum `X_1 + ... + X_N` with
+`N ~ count` and i.i.d. `X_i ~ summand`, or `nothing` when no closed
+form is registered for the pair. This is the extension point a
+downstream package adds a method to, to teach `compound` a closed form
+for its own count or summand type: dispatch (not `try`/`catch`) keeps
+the path differentiable under every AD backend, and returning
+`nothing` (rather than throwing) is what tells the caller to fall back
+to the exact recursion instead.
+
+The built-in pairs are the Bernoulli-thinning identities, verified
+through the generating-function composition
+``\mathrm{pgf}_Z(s) = \mathrm{pgf}_N(\mathrm{pgf}_X(s))``: a
+`Bernoulli(q)` summand thins `Poisson(λ)` to `Poisson(λ q)`,
+`Binomial(n, p)` to `Binomial(n, p q)`, and `NegativeBinomial(r, p)`
+or `Geometric(p)` to the same family with success probability
+`p / (1 - (1 - p)(1 - q))`.
+
+# Arguments
+- `count`: The distribution of the number of terms `N`.
+- `summand`: The distribution of each term `X_i`.
+
+# Examples
+```julia
+using ConvolvedDistributions, Distributions
+
+struct MyCount <: DiscreteUnivariateDistribution end
+function ConvolvedDistributions.compound_pair(::MyCount, ::Bernoulli)
+    return Poisson(1.0)
+end
+```
+
+See also: [`convolve_pair`](@ref), [`pgf`](@ref)
+"""
+compound_pair(count, summand) = nothing
+
+# Poisson(λ) thinned by Bernoulli(q): pgf exp(λ (1 - q + q s - 1)) =
+# exp(λ q (s - 1)).
+function compound_pair(count::Poisson, summand::Bernoulli)
+    λ, = params(count)
+    q, = params(summand)
+    return Poisson(λ * q)
+end
+
+# Binomial(n, p) thinned by Bernoulli(q): pgf (1 - p + p (1 - q + q s))^n
+# = (1 - p q + p q s)^n.
+function compound_pair(count::Binomial, summand::Bernoulli)
+    n, p = params(count)
+    q, = params(summand)
+    return Binomial(n, p * q)
+end
+
+# NegativeBinomial(r, p) thinned by Bernoulli(q): with
+# c = 1 - (1 - p)(1 - q), the pgf (p / (1 - (1 - p)(1 - q + q s)))^r
+# rearranges to ((p / c) / (1 - ((1 - p) q / c) s))^r, and
+# 1 - p / c = (1 - p) q / c, so the result is NegativeBinomial(r, p / c).
+function compound_pair(count::NegativeBinomial, summand::Bernoulli)
+    r, p = params(count)
+    q, = params(summand)
+    return NegativeBinomial(r, _thinned_succprob(p, q))
+end
+
+# Geometric(p) is NegativeBinomial(1, p): the same identity.
+function compound_pair(count::Geometric, summand::Bernoulli)
+    p, = params(count)
+    q, = params(summand)
+    thinned = _thinned_succprob(p, q)
+    # `Geometric(1)` is a point mass at zero, but Distributions evaluates its
+    # density there as `0 * log1p(-1)`, a `NaN`. The same law as a
+    # `NegativeBinomial(1, 1)` is exact.
+    return thinned == 1 ? NegativeBinomial(one(thinned), thinned) :
+        Geometric(thinned)
+end
+
+# `p / (1 - (1 - p)(1 - q))` written as `p / (p + q (1 - p))`: the same value,
+# but exactly `1` at `q = 0`, where the first form rounds above one and
+# `NegativeBinomial`/`Geometric` reject it.
+_thinned_succprob(p, q) = p / (p + q * (1 - p))
+
+# ---------------------------------------------------------------------------
+# One function for each quantity
+# ---------------------------------------------------------------------------
+
+# One point or a batch.
+const _Points = Union{Real, AbstractVector{<:Real}}
+
+# The closed form of a pair, or `nothing`.
+_closed_pair(::Convolved, parts) = _fully_collapse(parts)
+_closed_pair(::Difference, parts) = difference_pair(parts...)
+_closed_pair(::Product, parts) = product_pair(parts...)
+_closed_pair(::Ratio, parts) = ratio_pair(parts...)
+_closed_pair(::Compound, parts) = compound_pair(parts...)
+
+# `direct` of the closed form `law` of `d`.
+_closed(direct::F, d, law, x::Real) where {F} = _evaluate(direct, d, law, x)
+_closed(direct::F, d, law, xs) where {F} =
+    map(x -> _evaluate(direct, d, law, x), xs)
+
+# The `AnalyticalSolver` method of `generic`: the closed form of the pair where
+# it has one, and otherwise the numeric route.
+function _analytic(
+        generic::F, direct::G, d, parts::Tuple, x, method
+    ) where {F, G}
+    law = _closed_pair(d, parts)
+    law === nothing && return _no_closed_form(generic, d, parts, x, method)
+    return _closed(direct, d, law, x)
+end
+# A sum collapses one pair at a time, so any number of components works.
+function _analytic(
+        generic::F, direct::G, d::Convolved, parts::Tuple, x, method
+    ) where {F, G}
+    length(parts) == 1 && return _closed(direct, d, parts[1], x)
+    x isa AbstractVector && has_point_method(generic, parts) &&
+        return _at_each(_by_point_form, d, x, generic, parts, method)
+    terms = _sum_terms(parts...)
+    length(terms) > length(parts) &&
+        return generic(Convolved(terms, method), terms, x, method)
+    reduced = _collapse_analytic_pair(parts)
+    reduced === nothing && return _no_closed_form(generic, d, parts, x, method)
+    length(reduced) == 1 && return _closed(direct, d, reduced[1], x)
+    return generic(Convolved(reduced, method), reduced, x, method)
+end
+
+@doc raw"""
+    has_point_method(quantity, components)
+
+Whether `quantity`, such as [`convolved_cdf`](@ref), has a method for one point
+of these `components` that a vector of points should use at each point.
+
+Set it to `true` for a pair of your own that you give such a method.
+Leave it for a pair that also has a method for a vector.
+
+# Arguments
+- `quantity`: the function with the method.
+- `components`: the tuple of laws that are added.
 
 # Examples
 ```jldoctest
 using ConvolvedDistributions, Distributions
+using ConvolvedDistributions: Convolved, convolved_cdf, has_point_method
 
-d = convolved(Gamma(2.0, 1.5), Uniform(0.0, 2.0))
+const WindowedRayleigh = Tuple{Uniform, Rayleigh}
 ConvolvedDistributions.convolved_cdf(
-    d, (Gamma(2.0, 1.5), Uniform(0.0, 2.0)), 3.0, AnalyticalSolver())
+    d::Convolved, (u, r)::WindowedRayleigh, x::Real, ::AnalyticalSolver
+) = cdf(convolved(r, u), x)
+ConvolvedDistributions.has_point_method(
+    ::typeof(convolved_cdf), ::WindowedRayleigh
+) = true
+
+d = convolved(Uniform(0.0, 1.0), Rayleigh(2.0))
+cdf(d, [1.0, 3.0]) == [cdf(d, 1.0), cdf(d, 3.0)]
 
 # output
 
-0.3791716116446539
+true
 ```
+"""
+has_point_method(quantity, components) = false
+_by_point_form(d, x, generic::F, parts, method) where {F} =
+    generic(d, parts, x, method)
 
-See also: [`Convolved`](@ref)
-"
-function convolved_cdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::Real, method::AbstractSolverMethod
-    )
-    error("convolved_cdf not implemented for method type $(typeof(method))")
+function _no_closed_form(generic::F, d, parts, x, method) where {F}
+    if _inverts(generic) || !_is_additive(d)
+        return generic(d, parts, x, NumericSolver(method.solver))
+    end
+    windowed = _windowed_sum(d, parts, method)
+    windowed === nothing ||
+        return generic(windowed, windowed.components, x, windowed.method)
+    _is_fourier_faster(d, x) &&
+        _should_auto_fourier(d, method, first(_quantity(generic))) &&
+        return _auto_fourier(generic, d, parts, x, method)
+    return generic(d, parts, x, NumericSolver(method.solver))
 end
+_inverts(generic) = false
+_is_additive(d) = false
+_is_additive(d::Difference) = true
+_is_additive(d::Convolved) = _mixed_slot(d) === nothing
+_windowed_sum(d, parts, method) = nothing
+_windowed_sum(::Convolved, parts, method) = _windowed_sum(parts, method)
 
-function convolved_cdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::AnalyticalSolver
-    )
-    return _convolved_analytic_arm(
-        convolved_cdf, cdf, d, components, x,
-        method
-    )
+function _route_logpdf(d, x)
+    p = _pdf_route(d, x)
+    return _logpdf_point(d, x, p, typeof(p))
 end
+_route_logpdf(d::Convolved, xs::AbstractVector) = _batched_numeric_logpdf(d, xs)
+_route_logpdf(d::Compound, x) =
+    map(p -> p > 0 ? log(p) : oftype(p, -Inf), _pdf_route(d, x))
 
-function convolved_cdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::NumericSolver
-    )
-    # `_convolved_cdf_route` dispatches on `d`'s derived value-support
-    # type parameter: the exact lattice fold for an all-discrete-integer
-    # pair with no named closed form (e.g. Poisson+Geometric), quadrature
-    # otherwise (#85).
-    return _convolved_cdf_route(d, x)
+# Each quantity: what it is called in the docs, whether a sum takes a batch of
+# points, its function for a closed form, its numeric route, and its Fourier
+# route, with the number of derivatives of the `cdf` it takes and whether it is
+# a log.
+const _QUANTITIES = (
+    (
+        :cdf, "CDF", true, :cdf_ad_safe, :_cdf_route, :_fourier_cdf,
+        (0, false),
+    ),
+    (
+        :logcdf, "log CDF", false, :logcdf_ad_safe, :_route_logcdf,
+        :_fourier_logcdf, (0, true),
+    ),
+    (
+        :ccdf, "complementary CDF", false, :ccdf_ad_safe, :_route_ccdf,
+        :_fourier_ccdf, (0, false),
+    ),
+    (
+        :logccdf, "log complementary CDF", false, :logccdf_ad_safe,
+        :_route_logccdf, :_fourier_logccdf, (0, true),
+    ),
+    (
+        :pdf, "density", true, :pdf_ad_safe, :_pdf_route, :_fourier_pdf,
+        (1, false),
+    ),
+    (
+        :logpdf, "log density", true, :logpdf_ad_safe, :_route_logpdf,
+        :_fourier_logpdf, (1, true),
+    ),
+    (
+        :quantile, "quantile", false, :quantile, :_numeric_quantile,
+        :_fourier_quantile, nothing,
+    ),
+)
+_fourier_quantile(d, n, p) = _numeric_quantile(d, p)
+
+@doc raw"""
+The probability that a sum, difference, product, ratio or random sum is at most
+`x`, a number or a vector of numbers.
+
+A closed form is used where the laws have one, and otherwise an exact sum over
+counts or numerical integration; [`evaluation_path`](@ref) says which.
+A sum, and a random sum of counts, shares work between the points of a vector,
+so one call is quicker than one for each point.
+
+See also: [`ccdf`](@ref), [`logcdf`](@ref), [`quantile`](@ref)
+""" cdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc raw"""
+The log of the [`cdf`](@ref), which stays finite where the `cdf` underflows.
+""" logcdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc raw"""
+The probability that a sum, difference, product, ratio or random sum is above
+`x`, which is `1 - cdf(d, x)` without the loss of digits.
+
+A law that may never occur counts that as the event `X = Inf`, so
+`ccdf(d, Inf)` is `1 - occurrence_probability(d)` and not zero.
+The survival of what does occur is `1 - cdf(d, x) / occurrence_probability(d)`.
+
+See also: [`cdf`](@ref), [`logccdf`](@ref), [`occurrence_probability`](@ref)
+""" ccdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc raw"""
+The log of the [`ccdf`](@ref), which stays finite where the `ccdf` underflows.
+""" logccdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc raw"""
+The density of a sum, difference, product, ratio or random sum at `x`, a number
+or a vector of numbers, or its probability at `x` if it is a count.
+
+It is found in the same way as the [`cdf`](@ref).
+A random sum of continuous values has a point mass at zero, where no event
+happens, and `pdf(d, 0)` is that mass.
+
+See also: [`logpdf`](@ref)
+""" pdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc raw"""
+The log of the [`pdf`](@ref), which stays finite where the `pdf` underflows.
+""" logpdf(::AbstractConvolvedDistribution, ::Real)
+
+@doc raw"""
+The smallest value whose [`cdf`](@ref) reaches `p`, for a sum, difference,
+product, ratio or random sum.
+
+It is exact where the laws have a closed form.
+Otherwise the `cdf` is inverted with [`cdf_bracket_quantile`](@ref).
+It is an integer for a count.
+""" quantile(::AbstractConvolvedDistribution, ::Real)
+
+# The laws whose own solver is `FourierSolver`.
+const _ByFourier = Union{
+    Convolved{<:Tuple, <:FourierSolver},
+    Difference{<:Any, <:Any, <:FourierSolver},
+}
+
+for (quantity, words, batch, direct, route, fourier, kind) in _QUANTITIES
+    generic = Symbol(:convolved_, quantity)
+    x, X = quantity === :quantile ? ("probability `x`", Real) : ("`x`", _Points)
+    points = batch ?
+        "\nFor a sum, set [`has_point_method`](@ref) as well for a vector of " *
+        "points to use\nthat method at each point." : ""
+    doc = """
+        $generic(d, parts, x, method)
+
+    The $words of `d` at $x, by the solver `method`.
+    `d` is a sum, difference, product, ratio or random sum, and `parts` is the
+    tuple of the laws it combines.
+
+    To add a closed form for laws of your own, add a method for the type of `d`,
+    the type of `parts` and an `AnalyticalSolver`, as in
+    [Closed forms of your own](@ref own-closed-forms).$points
+
+    See also: [`$quantity`](@ref), [`AnalyticalSolver`](@ref)
+    """
+    @eval @doc $doc function $generic(
+            d::AbstractConvolvedDistribution, ::Tuple, x::$X,
+            method::AbstractSolverMethod
+        )
+        error(
+            $(string(generic)), " not implemented for a ", nameof(typeof(d)),
+            ", a ", typeof(x), " and a ", nameof(typeof(method))
+        )
+    end
+    kind === nothing ? @eval(_inverts(::typeof($generic)) = true) :
+        @eval(_quantity(::typeof($generic)) = $kind)
+    answer = quantity === :quantile ?
+        :(_replayed(_direct_quantile, d, x, $generic)) :
+        :(_answer($generic, d, x))
+
+    for L in (:Convolved, :Difference, :Product, :Ratio, :Compound)
+        # The other laws take one point of a batch at a time.
+        shares = batch && L in (:Convolved, :Compound)
+        XL = shares ? _Points : Real
+        @eval begin
+            $generic(d::$L, parts::Tuple, x::$XL, method::AnalyticalSolver) =
+                _analytic($generic, $direct, d, parts, x, method)
+            $generic(d::$L, ::Tuple, x::$XL, ::NumericSolver) = $route(d, x)
+        end
+        @eval $quantity(d::$L, x::Real) = $answer
+        # Two methods, as one for both would be ambiguous with the vector method
+        # of a law that shares no work.
+        shares &&
+            @eval $quantity(d::$L, x::AbstractVector{<:Real}) = $answer
+    end
+
+    # The points of a vector share one set of Fourier coefficients.
+    @eval $generic(
+        d::Union{Convolved, Difference}, ::Tuple, x::$X, method::FourierSolver
+    ) = $fourier(d, method.n, x)
+    X === Real ||
+        @eval $quantity(d::_ByFourier, x::AbstractVector{<:Real}) = $answer
 end
-
-function convolved_cdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::FourierSolver
-    )
-    return _fourier_cdf(d, method.n, x)
-end
-
-# Vector-`x` skeleton (S1.4): `Convolved`'s batched `cdf` uses this so a
-# pair-specific analytic method batches via its own vector method (only
-# the uniform-window pairs ship one) rather than losing the
-# composite-quadrature batch (`_convolved_numeric_cdf_batched`) that the
-# `NumericSolver` arm shares across points.
-function convolved_cdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::AbstractVector{<:Real},
-        method::AbstractSolverMethod
-    )
-    error("convolved_cdf not implemented for method type $(typeof(method))")
-end
-
-function convolved_cdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::AnalyticalSolver
-    )
-    direct(c, xv) = map(xi -> cdf(c, xi), xv)
-    return _convolved_analytic_arm(
-        convolved_cdf, direct, d, components, x,
-        method
-    )
-end
-
-function convolved_cdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::NumericSolver
-    )
-    return _convolved_cdf_route(d, x)
-end
-
-function convolved_cdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::FourierSolver
-    )
-    return _fourier_cdf(d, method.n, x)
-end
-
-@doc "
-    convolved_logcdf(d, components, x, method)
-
-The log CDF of the sum of `components` at `x`. See
-[`convolved_cdf`](@ref).
-"
-function convolved_logcdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::Real, method::AbstractSolverMethod
-    )
-    error("convolved_logcdf not implemented for method type $(typeof(method))")
-end
-
-function convolved_logcdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::AnalyticalSolver
-    )
-    return _convolved_analytic_arm(
-        convolved_logcdf, logcdf, d, components,
-        x, method
-    )
-end
-
-function convolved_logcdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::NumericSolver
-    )
-    c = convolved_cdf(d, components, x, method)
-    return c <= 0 ? oftype(float(c), -Inf) : log(c)
-end
-
-function convolved_logcdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::FourierSolver
-    )
-    return _fourier_logcdf(d, method.n, x)
-end
-
-@doc "
-    convolved_ccdf(d, components, x, method)
-
-The complementary CDF of the sum of `components` at `x`. See
-[`convolved_cdf`](@ref).
-"
-function convolved_ccdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::Real, method::AbstractSolverMethod
-    )
-    error("convolved_ccdf not implemented for method type $(typeof(method))")
-end
-
-function convolved_ccdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::AnalyticalSolver
-    )
-    return _convolved_analytic_arm(
-        convolved_ccdf, ccdf, d, components, x,
-        method
-    )
-end
-
-function convolved_ccdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::NumericSolver
-    )
-    return 1 - convolved_cdf(d, components, x, method)
-end
-
-function convolved_ccdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::FourierSolver
-    )
-    return _fourier_ccdf(d, method.n, x)
-end
-
-@doc "
-    convolved_logccdf(d, components, x, method)
-
-The log complementary CDF of the sum of `components` at `x`. See
-[`convolved_cdf`](@ref).
-"
-function convolved_logccdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::Real, method::AbstractSolverMethod
-    )
-    error(
-        "convolved_logccdf not implemented for method type $(typeof(method))"
-    )
-end
-
-function convolved_logccdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::AnalyticalSolver
-    )
-    return _convolved_analytic_arm(
-        convolved_logccdf, logccdf, d, components,
-        x, method
-    )
-end
-
-function convolved_logccdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::NumericSolver
-    )
-    l = convolved_logcdf(d, components, x, method)
-    l == -Inf && return zero(l)
-    l >= 0 && return oftype(l, -Inf)
-    return log1mexp(l)
-end
-
-function convolved_logccdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::FourierSolver
-    )
-    return _fourier_logccdf(d, method.n, x)
-end
-
-@doc "
-    convolved_pdf(d, components, x, method)
-
-The density of the sum of `components` at `x`. See
-[`convolved_cdf`](@ref).
-"
-function convolved_pdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::Real, method::AbstractSolverMethod
-    )
-    error("convolved_pdf not implemented for method type $(typeof(method))")
-end
-
-function convolved_pdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::AnalyticalSolver
-    )
-    return _convolved_analytic_arm(
-        convolved_pdf, pdf, d, components, x,
-        method
-    )
-end
-
-function convolved_pdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::NumericSolver
-    )
-    # See `convolved_cdf`'s `NumericSolver` arm: `_convolved_pdf_route`
-    # picks the exact lattice fold or quadrature by `d`'s derived
-    # value-support type parameter (#85).
-    return _convolved_pdf_route(d, x)
-end
-
-function convolved_pdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::FourierSolver
-    )
-    return _fourier_pdf(d, method.n, x)
-end
-
-# Vector-`x` skeleton (S1.4): see `convolved_cdf`'s.
-function convolved_pdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::AbstractVector{<:Real},
-        method::AbstractSolverMethod
-    )
-    error("convolved_pdf not implemented for method type $(typeof(method))")
-end
-
-function convolved_pdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::AnalyticalSolver
-    )
-    direct(c, xv) = map(xi -> pdf(c, xi), xv)
-    return _convolved_analytic_arm(
-        convolved_pdf, direct, d, components, x,
-        method
-    )
-end
-
-function convolved_pdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::NumericSolver
-    )
-    return _convolved_pdf_route(d, x)
-end
-
-function convolved_pdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::FourierSolver
-    )
-    return _fourier_pdf(d, method.n, x)
-end
-
-@doc "
-    convolved_logpdf(d, components, x, method)
-
-The log density of the sum of `components` at `x`. See
-[`convolved_cdf`](@ref).
-"
-function convolved_logpdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::Real, method::AbstractSolverMethod
-    )
-    error("convolved_logpdf not implemented for method type $(typeof(method))")
-end
-
-function convolved_logpdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::AnalyticalSolver
-    )
-    return _convolved_analytic_arm(
-        convolved_logpdf, logpdf, d, components,
-        x, method
-    )
-end
-
-function convolved_logpdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::NumericSolver
-    )
-    insupport(d, x) || return oftype(float(x), -Inf)
-    p = _convolved_pdf_route(d, x)
-    return p <= 0 ? oftype(float(x), -Inf) : log(p)
-end
-
-function convolved_logpdf(
-        d::Convolved, components::Tuple,
-        x::Real, method::FourierSolver
-    )
-    return _fourier_logpdf(d, method.n, x)
-end
-
-# Vector-`x` skeleton (S1.4): see `convolved_cdf`'s. The `NumericSolver`
-# arm reuses `_batched_numeric_logpdf` (Convolved.jl), the same
-# insupport-aware log of the shared composite-quadrature/lattice pdf
-# batch.
-function convolved_logpdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, x::AbstractVector{<:Real},
-        method::AbstractSolverMethod
-    )
-    error("convolved_logpdf not implemented for method type $(typeof(method))")
-end
-
-function convolved_logpdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::AnalyticalSolver
-    )
-    direct(c, xv) = map(xi -> logpdf(c, xi), xv)
-    return _convolved_analytic_arm(
-        convolved_logpdf, direct, d, components,
-        x, method
-    )
-end
-
-function convolved_logpdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::NumericSolver
-    )
-    return _batched_numeric_logpdf(d, x)
-end
-
-function convolved_logpdf(
-        d::Convolved, components::Tuple,
-        x::AbstractVector{<:Real}, method::FourierSolver
-    )
-    return _fourier_logpdf(d, method.n, x)
-end
-
-@doc "
-    convolved_quantile(d, components, p, method)
-
-The quantile of the sum of `components` at probability `p`. Skeleton and
-`AnalyticalSolver` arm only: the `NumericSolver` arm needs a nonlinear
-solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension, so a non-analytic fold's quantile is unavailable until
-Optimization.jl is loaded, while a fully analytic one
-([`_collapse_analytic_pair`](@ref)) works without it.
-
-See also: [`convolved_cdf`](@ref)
-"
-function convolved_quantile(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, p::Real, method::AbstractSolverMethod
-    )
-    error(
-        "convolved_quantile not implemented for method type $(typeof(method))"
-    )
-end
-
-function convolved_quantile(
-        d::Convolved, components::Tuple,
-        p::Real, method::AnalyticalSolver
-    )
-    return _convolved_analytic_arm(
-        convolved_quantile, quantile, d,
-        components, p, method
-    )
-end
-
-@doc "
-    convolved_minimum(d, components, method)
-
-The minimum of the sum of `components`. A quantity with no evaluation
-point takes no `x`/`p` argument at all. Not wired into `minimum`, which
-is already exact by summation; only the unimplemented-method-type error
-exists, demonstrating the shape compiles for a future zero-argument
-quantity.
-"
-function convolved_minimum(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, method::AbstractSolverMethod
-    )
-    error(
-        "convolved_minimum not implemented for method type $(typeof(method))"
-    )
-end
-
-# `convolved_quantile`'s `NumericSolver` arm has no method in core: the
-# Optimization extension supplies the Nelder-Mead implementation, for
-# whatever fold the `AnalyticalSolver` arm's pairwise collapse gets
-# stuck on -- see `ConvolvedDistributionsOptimizationExt`. There is no
-# separate three-or-more-components quantile function any more (review
-# A): one skeleton covers every component count.
 
 # ---------------------------------------------------------------------------
-# Construction-time closed-form resolution
+# Closed-form resolution
 # ---------------------------------------------------------------------------
 #
-# `evaluation_path`/`has_closed_form`/`is_exact` must answer without a
-# method-table probe on every `pdf`/`cdf` call -- the actual evaluation
-# above never runs one; it is plain dispatch, falling back to the
-# `NumericSolver` arm exactly like CensoredDistributions'
-# `primarycensored_cdf`. A `which()` comparison against the generic
-# `Tuple` fallback IS still how the family-specific pair closed forms
-# (uncollapsible via `convolve_pair`, e.g. the Gamma+Uniform
-# uniform-window forms) get detected for `evaluation_path`'s per-quantity
-# report, but it runs only from the *public* inner constructor (the
-# one-positional-plus-`method`-keyword form), and the six-quantity
-# answer is cached on `Convolved._closed_form`. Every later
-# `evaluation_path`/`has_closed_form` query is then a plain field read.
-# The transient `Convolved` wrappers `_convolved_analytic_arm` builds
-# mid pairwise-collapse recursion use the *other* inner constructor (the
-# two-positional-argument form, no closed-form probe) instead, precisely
-# because their `_closed_form` is never queried -- so a `pdf`/`cdf` call
-# on a 3-or-more-component `Convolved` never runs `which()` at all, only
-# the outer, user-facing construction does.
+# `evaluation_path`, `has_closed_form` and `is_exact` ask these functions which
+# quantities of a sum have a closed form. Building and evaluating a law never
+# do: they rely on plain dispatch.
 
-# Whether `generic`'s `AnalyticalSolver` method for `components` resolves
-# to something more specific than the untyped-`Tuple` fallback -- i.e. a
-# registered pair-specific closed form rather than the collapse-or-numeric
-# fallback itself. Called only from `_resolve_closed_form`, at
-# construction.
+# Whether `generic` has a method for these `components` that is more specific
+# than the one for any tuple, such as the closed form of a `Gamma` and a
+# `Uniform`.
 #
-# Type-keyed cache, not a per-call `which()` probe: the answer is
-# entirely a function of `typeof(generic)`/`typeof(components)`/
-# `typeof(method)`, so it is computed once per distinct type combination
-# and reused after that. A `Convolved` rebuilt on every gradient
-# evaluation inside a Turing model then only ever does a `Dict` lookup
-# and a cheap `Base.get_world_counter()` read, not a `which()` call --
-# `which()` is what was landing in the AD tape as a `foreigncall`
-# Mooncake forward mode has no `frule!!` for; `get_world_counter()`
-# traces through it cleanly. The lock guards concurrent first-touch
-# writes from a multi-threaded sampler (e.g. parallel NUTS chains); a
-# `Dict` read/write race, unlike a stale answer, would corrupt the cache
-# outright.
-#
-# Each entry is stamped with the world it was resolved in and
-# recomputed once the world has moved on, so a pair-specific method
-# defined after a type combination was first cached (e.g. a downstream
-# package loaded mid-session, or a new method added interactively) is
-# picked up on the next construction rather than staying invisible for
-# the rest of the process.
+# The answer depends only on the types, so it is kept for each combination of
+# them. It is found again once the world age has moved on, which picks up a
+# method defined since. The lock is for threads that ask at the same time.
 const _MORE_SPECIFIC_PAIR_CACHE = Dict{
     Tuple{DataType, DataType, DataType}, Tuple{UInt, Bool},
 }()
@@ -730,944 +722,30 @@ const _CONVOLVED_QUANTITY_GENERICS = (
     convolved_cdf, convolved_logcdf, convolved_ccdf, convolved_logccdf,
 )
 
-# Per-quantity closed-form answer for `components` under `method`,
-# resolved once at construction (see the section banner above).
-# `NumericSolver` always answers `false` for every quantity -- that
-# method explicitly requests the numeric path. Under `AnalyticalSolver`,
-# a quantity is analytic when the whole tuple collapses to one
-# distribution via pairwise `convolve_pair` (every quantity is then
-# analytic, since a genuine `Distributions.jl` object answers all of
-# them) OR a pair-specific method is registered for that particular
-# quantity (checked per quantity: a pair may register a closed form for
-# some quantities and not others).
+# Whether each quantity of a sum of `components` has a closed form. All do when
+# the components collapse to one distribution, and otherwise those with a method
+# for these components.
 function _resolve_closed_form(::Tuple, ::AbstractSolverMethod)
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(ntuple(_ -> false, 6))
 end
 
 function _resolve_closed_form(components::Tuple, method::AnalyticalSolver)
     collapses = _fully_collapse(components) !== nothing
-    cdf_ok = length(components) != 2 ||
-        _uniform_window_cdf_supported(components[1], components[2])
+    cdf_ok = _uniform_window_cdf_supported(components)
     flags = map(_CONVOLVED_QUANTITY_KEYS, _CONVOLVED_QUANTITY_GENERICS) do k, g
         is_cdf_q = k === :cdf || k === :logcdf || k === :ccdf || k === :logccdf
-        collapses || ((is_cdf_q ? cdf_ok : true) && _more_specific_pair_method(g, components, method))
+        collapses || is_cdf_q && _has_partial_mean(components) ||
+            (
+            (is_cdf_q ? cdf_ok : true) &&
+                _more_specific_pair_method(g, components, method)
+        )
     end
     return NamedTuple{_CONVOLVED_QUANTITY_KEYS}(flags)
 end
 
-# `Convolved`'s `evaluation_path` route check (#92): a plain field read
-# against the answer `_resolve_closed_form` computed once at
-# construction -- never a per-call probe. Three-or-more components,
-# `Difference`, `Product`, and `Ratio` answer via
-# `interface.jl`'s generic `_maybe_analytic`-based fallback instead,
-# unaffected by this override.
+# The other laws use the general method in `interface.jl`.
 function _is_analytic(d::Convolved, f::F) where {F}
     i = findfirst(==(nameof(f)), _CONVOLVED_QUANTITY_KEYS)
     i === nothing && return _maybe_analytic(d) !== nothing
-    return d._closed_form[i]
-end
-
-# ---------------------------------------------------------------------------
-# `Difference`: the same per-quantity dispatch shape as `Convolved`
-# above, simplified for a fixed X/Y pair. There is no n-ary fold to
-# collapse -- the `AnalyticalSolver` arm just asks whether the one
-# `(x, y)` pair resolves via `difference_pair`, and falls through to the
-# `NumericSolver` arm when it does not.
-# ---------------------------------------------------------------------------
-
-@doc "
-
-    difference_pair(x, y)
-
-The analytic distribution for `x - y`, or `nothing` when no closed form
-is registered for the pair. This is the extension point a downstream
-package adds a method to, to teach `difference` a closed form for its own
-distribution type: dispatch (not `try`/`catch`) keeps the path
-differentiable under every AD backend, and returning `nothing` (rather
-than throwing) is what tells the caller to fall back to numeric
-quadrature instead.
-
-# Examples
-```julia
-using ConvolvedDistributions, Distributions
-
-struct MyDiffDelay <: ContinuousUnivariateDistribution end
-function ConvolvedDistributions.difference_pair(::MyDiffDelay, ::MyDiffDelay)
-    return Normal(0.0, 1.0)
-end
-```
-
-See also: [`convolve_pair`](@ref)
-"
-difference_pair(x::UnivariateDistribution, y::UnivariateDistribution) = nothing
-
-function difference_pair(x::Normal, y::Normal)
-    return Normal(mean(x) - mean(y), sqrt(var(x) + var(y)))
-end
-
-@doc "
-
-Shared `AnalyticalSolver` arm for a `difference_*` quantity generic: when
-`(x, y)` resolves via [`difference_pair`](@ref), evaluate `direct` on the
-result; otherwise fall through to `generic`'s `NumericSolver` arm.
-"
-function _difference_analytic_arm(
-        generic::F, direct::G,
-        d::Difference, components::Tuple, x, method::AnalyticalSolver
-    ) where {
-        F, G,
-    }
-    resolved = difference_pair(components[1], components[2])
-    if resolved === nothing
-        if generic !== difference_quantile && _should_auto_fourier(d, method)
-            return generic(d, components, x, FourierSolver())
-        end
-        return generic(d, components, x, NumericSolver(method.solver))
-    end
-    return direct(resolved, x)
-end
-
-@doc "
-    difference_cdf(d, components, z, method)
-
-The CDF of `components[1] - components[2]` at `z`, dispatched on the
-solver method `method`. Mirrors [`convolved_cdf`](@ref): a downstream
-package adds its own analytic pair by defining a method on a
-two-element tuple TYPE more specific than
-`(Difference, Tuple, Real, AnalyticalSolver)`.
-
-See also: [`Difference`](@ref)
-"
-function difference_cdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("difference_cdf not implemented for method type $(typeof(method))")
-end
-
-function difference_cdf(
-        d::Difference, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _difference_analytic_arm(
-        difference_cdf, cdf, d, components, z,
-        method
-    )
-end
-
-function difference_cdf(
-        d::Difference, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return _difference_cdf_route(d, z)
-end
-
-function difference_cdf(
-        d::Difference, components::Tuple,
-        z::Real, method::FourierSolver
-    )
-    return _fourier_cdf(d, method.n, z)
-end
-
-@doc "
-    difference_logcdf(d, components, z, method)
-
-The log CDF of `components[1] - components[2]` at `z`. See
-[`difference_cdf`](@ref).
-"
-function difference_logcdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error(
-        "difference_logcdf not implemented for method type $(typeof(method))"
-    )
-end
-
-function difference_logcdf(
-        d::Difference, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _difference_analytic_arm(
-        difference_logcdf, logcdf, d, components,
-        z, method
-    )
-end
-
-function difference_logcdf(
-        d::Difference, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    c = difference_cdf(d, components, z, method)
-    return c <= 0 ? oftype(float(c), -Inf) : log(c)
-end
-
-function difference_logcdf(
-        d::Difference, components::Tuple,
-        z::Real, method::FourierSolver
-    )
-    return _fourier_logcdf(d, method.n, z)
-end
-
-@doc "
-    difference_ccdf(d, components, z, method)
-
-The complementary CDF of `components[1] - components[2]` at `z`. See
-[`difference_cdf`](@ref).
-"
-function difference_ccdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("difference_ccdf not implemented for method type $(typeof(method))")
-end
-
-function difference_ccdf(
-        d::Difference, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _difference_analytic_arm(
-        difference_ccdf, ccdf, d, components, z,
-        method
-    )
-end
-
-function difference_ccdf(
-        d::Difference, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return 1 - difference_cdf(d, components, z, method)
-end
-
-function difference_ccdf(
-        d::Difference, components::Tuple,
-        z::Real, method::FourierSolver
-    )
-    return _fourier_ccdf(d, method.n, z)
-end
-
-@doc "
-    difference_logccdf(d, components, z, method)
-
-The log complementary CDF of `components[1] - components[2]` at `z`. See
-[`difference_cdf`](@ref).
-"
-function difference_logccdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error(
-        "difference_logccdf not implemented for method type $(typeof(method))"
-    )
-end
-
-function difference_logccdf(
-        d::Difference, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _difference_analytic_arm(
-        difference_logccdf, logccdf, d,
-        components, z, method
-    )
-end
-
-function difference_logccdf(
-        d::Difference, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    l = difference_logcdf(d, components, z, method)
-    l == -Inf && return zero(l)
-    l >= 0 && return oftype(l, -Inf)
-    return log1mexp(l)
-end
-
-function difference_logccdf(
-        d::Difference, components::Tuple,
-        z::Real, method::FourierSolver
-    )
-    return _fourier_logccdf(d, method.n, z)
-end
-
-@doc "
-    difference_pdf(d, components, z, method)
-
-The density of `components[1] - components[2]` at `z`. See
-[`difference_cdf`](@ref).
-"
-function difference_pdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("difference_pdf not implemented for method type $(typeof(method))")
-end
-
-function difference_pdf(
-        d::Difference, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _difference_analytic_arm(
-        difference_pdf, pdf, d, components, z,
-        method
-    )
-end
-
-function difference_pdf(
-        d::Difference, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return _difference_pdf_route(d, z)
-end
-
-function difference_pdf(
-        d::Difference, components::Tuple,
-        z::Real, method::FourierSolver
-    )
-    return _fourier_pdf(d, method.n, z)
-end
-
-@doc "
-    difference_logpdf(d, components, z, method)
-
-The log density of `components[1] - components[2]` at `z`. See
-[`difference_cdf`](@ref).
-"
-function difference_logpdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error(
-        "difference_logpdf not implemented for method type $(typeof(method))"
-    )
-end
-
-function difference_logpdf(
-        d::Difference, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _difference_analytic_arm(
-        difference_logpdf, logpdf, d, components,
-        z, method
-    )
-end
-
-function difference_logpdf(
-        d::Difference, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    insupport(d, z) || return oftype(float(z), -Inf)
-    p = _difference_pdf_route(d, z)
-    return p <= 0 ? oftype(float(z), -Inf) : log(p)
-end
-
-function difference_logpdf(
-        d::Difference, components::Tuple,
-        z::Real, method::FourierSolver
-    )
-    return _fourier_logpdf(d, method.n, z)
-end
-
-@doc "
-    difference_quantile(d, components, p, method)
-
-The quantile of `components[1] - components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`convolved_quantile`](@ref): the `NumericSolver` arm needs a nonlinear
-solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
-
-See also: [`difference_cdf`](@ref)
-"
-function difference_quantile(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, p::Real, method::AbstractSolverMethod
-    )
-    error(
-        "difference_quantile not implemented for method type $(typeof(method))"
-    )
-end
-
-function difference_quantile(
-        d::Difference, components::Tuple,
-        p::Real, method::AnalyticalSolver
-    )
-    return _difference_analytic_arm(
-        difference_quantile, quantile, d,
-        components, p, method
-    )
-end
-
-# ---------------------------------------------------------------------------
-# `Product`: the same per-quantity dispatch shape as `Difference` above,
-# for the multiplicative pair `Z = X * Y`. The `NumericSolver` arms call
-# `_product_cdf_route`/`_product_pdf_route` (Product.jl), which already
-# dispatch on `d`'s discrete/mixed/continuous type parameter (#85, #115)
-# -- this generic layer adds nothing to that routing, it only decides
-# whether the `AnalyticalSolver` arm short-circuits to a closed form
-# first.
-# ---------------------------------------------------------------------------
-
-@doc "
-
-    product_pair(x, y)
-
-The analytic distribution for `x * y`, or `nothing` when no closed form
-is registered for the pair. This is the extension point a downstream
-package adds a method to, to teach `product` a closed form for its own
-distribution type: dispatch (not `try`/`catch`) keeps the path
-differentiable under every AD backend, and returning `nothing` (rather
-than throwing) is what tells the caller to fall back to numeric
-quadrature instead.
-
-# Examples
-```julia
-using ConvolvedDistributions, Distributions
-
-struct MyProdDelay <: ContinuousUnivariateDistribution end
-function ConvolvedDistributions.product_pair(::MyProdDelay, ::MyProdDelay)
-    return LogNormal(0.0, 1.0)
-end
-```
-
-See also: [`convolve_pair`](@ref)
-"
-product_pair(x::UnivariateDistribution, y::UnivariateDistribution) = nothing
-
-function product_pair(x::LogNormal, y::LogNormal)
-    μx, σx = params(x)
-    μy, σy = params(y)
-    return LogNormal(μx + μy, sqrt(σx^2 + σy^2))
-end
-
-@doc "
-
-Shared `AnalyticalSolver` arm for a `product_*` quantity generic: when
-`(x, y)` resolves via [`product_pair`](@ref), evaluate `direct` on the
-result; otherwise fall through to `generic`'s `NumericSolver` arm.
-"
-function _product_analytic_arm(
-        generic::F, direct::G,
-        d::Product, components::Tuple, x, method::AnalyticalSolver
-    ) where {
-        F, G,
-    }
-    resolved = product_pair(components[1], components[2])
-    resolved === nothing &&
-        return generic(d, components, x, NumericSolver(method.solver))
-    return direct(resolved, x)
-end
-
-@doc "
-    product_cdf(d, components, z, method)
-
-The CDF of `components[1] * components[2]` at `z`, dispatched on the
-solver method `method`. Mirrors [`difference_cdf`](@ref): a downstream
-package adds its own analytic pair by defining a method on a
-two-element tuple TYPE more specific than
-`(Product, Tuple, Real, AnalyticalSolver)`.
-
-See also: [`Product`](@ref)
-"
-function product_cdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("product_cdf not implemented for method type $(typeof(method))")
-end
-
-function product_cdf(
-        d::Product, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _product_analytic_arm(product_cdf, cdf, d, components, z, method)
-end
-
-function product_cdf(
-        d::Product, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return _product_cdf_route(d, z)
-end
-
-@doc "
-    product_logcdf(d, components, z, method)
-
-The log CDF of `components[1] * components[2]` at `z`. See
-[`product_cdf`](@ref).
-"
-function product_logcdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("product_logcdf not implemented for method type $(typeof(method))")
-end
-
-function product_logcdf(
-        d::Product, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _product_analytic_arm(
-        product_logcdf, logcdf, d, components, z,
-        method
-    )
-end
-
-function product_logcdf(
-        d::Product, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    c = product_cdf(d, components, z, method)
-    return c <= 0 ? oftype(float(c), -Inf) : log(c)
-end
-
-@doc "
-    product_ccdf(d, components, z, method)
-
-The complementary CDF of `components[1] * components[2]` at `z`. See
-[`product_cdf`](@ref).
-"
-function product_ccdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("product_ccdf not implemented for method type $(typeof(method))")
-end
-
-function product_ccdf(
-        d::Product, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _product_analytic_arm(
-        product_ccdf, ccdf, d, components, z,
-        method
-    )
-end
-
-function product_ccdf(
-        d::Product, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return 1 - product_cdf(d, components, z, method)
-end
-
-@doc "
-    product_logccdf(d, components, z, method)
-
-The log complementary CDF of `components[1] * components[2]` at `z`. See
-[`product_cdf`](@ref).
-"
-function product_logccdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error(
-        "product_logccdf not implemented for method type $(typeof(method))"
-    )
-end
-
-function product_logccdf(
-        d::Product, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _product_analytic_arm(
-        product_logccdf, logccdf, d, components, z,
-        method
-    )
-end
-
-function product_logccdf(
-        d::Product, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    l = product_logcdf(d, components, z, method)
-    l == -Inf && return zero(l)
-    l >= 0 && return oftype(l, -Inf)
-    return log1mexp(l)
-end
-
-@doc "
-    product_pdf(d, components, z, method)
-
-The density of `components[1] * components[2]` at `z`. See
-[`product_cdf`](@ref).
-"
-function product_pdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("product_pdf not implemented for method type $(typeof(method))")
-end
-
-function product_pdf(
-        d::Product, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _product_analytic_arm(product_pdf, pdf, d, components, z, method)
-end
-
-function product_pdf(
-        d::Product, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return _product_pdf_route(d, z)
-end
-
-@doc "
-    product_logpdf(d, components, z, method)
-
-The log density of `components[1] * components[2]` at `z`. See
-[`product_cdf`](@ref).
-"
-function product_logpdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("product_logpdf not implemented for method type $(typeof(method))")
-end
-
-function product_logpdf(
-        d::Product, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _product_analytic_arm(
-        product_logpdf, logpdf, d, components, z,
-        method
-    )
-end
-
-function product_logpdf(
-        d::Product, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    insupport(d, z) || return oftype(float(z), -Inf)
-    p = _product_pdf_route(d, z)
-    return p <= 0 ? oftype(float(z), -Inf) : log(p)
-end
-
-@doc "
-    product_quantile(d, components, p, method)
-
-The quantile of `components[1] * components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`difference_quantile`](@ref): the `NumericSolver` arm needs a
-nonlinear solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
-
-See also: [`product_cdf`](@ref)
-"
-function product_quantile(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, p::Real, method::AbstractSolverMethod
-    )
-    error(
-        "product_quantile not implemented for method type $(typeof(method))"
-    )
-end
-
-function product_quantile(
-        d::Product, components::Tuple,
-        p::Real, method::AnalyticalSolver
-    )
-    return _product_analytic_arm(
-        product_quantile, quantile, d,
-        components, p, method
-    )
-end
-
-# ---------------------------------------------------------------------------
-# `Ratio`: the same per-quantity dispatch shape as `Difference`/`Product`
-# above, for the quotient pair `Z = X / Y`. Unlike `Product`, `Ratio` has
-# no discrete lattice or mixed fold (its value support is `Continuous`
-# unconditionally -- see the `Ratio` docstring), so the `NumericSolver`
-# arms call `_ratio_numeric_cdf`/`_ratio_numeric_pdf` (Ratio.jl) directly
-# rather than through a route wrapper.
-# ---------------------------------------------------------------------------
-
-@doc "
-
-    ratio_pair(x, y)
-
-The analytic distribution for `x / y`, or `nothing` when no closed form
-is registered for the pair. This is the extension point a downstream
-package adds a method to, to teach `ratio` a closed form for its own
-distribution type: dispatch (not `try`/`catch`) keeps the path
-differentiable under every AD backend, and returning `nothing` (rather
-than throwing) is what tells the caller to fall back to numeric
-quadrature instead.
-
-# Examples
-```julia
-using ConvolvedDistributions, Distributions
-
-struct MyRatioDelay <: ContinuousUnivariateDistribution end
-function ConvolvedDistributions.ratio_pair(::MyRatioDelay, ::MyRatioDelay)
-    return Cauchy(0.0, 1.0)
-end
-```
-
-See also: [`convolve_pair`](@ref)
-"
-ratio_pair(x::UnivariateDistribution, y::UnivariateDistribution) = nothing
-
-# Normal(0, σx) / Normal(0, σy) ~ Cauchy(0, σx / σy). Only the zero-mean
-# case is analytic: the general Marsaglia-Hinkley density has no
-# elementary closed form and no `Distributions.jl` type, so non-zero
-# means stay on the numeric path. Branching on `iszero(μ)` is
-# parameter-value dependent; see the `Ratio` docstring for the resulting
-# AD hazard exactly at zero means.
-function ratio_pair(x::Normal, y::Normal)
-    μx, σx = params(x)
-    μy, σy = params(y)
-    (iszero(μx) && iszero(μy)) || return nothing
-    return Cauchy(zero(σx / σy), σx / σy)
-end
-
-# Gamma(αx, θx) / Gamma(αy, θy) ~ (θx / θy) * BetaPrime(αx, αy). Unequal
-# scales are supported (unlike `convolve_pair(::Gamma, ::Gamma)`, which
-# needs equal scales) since the scale ratio simply factors out. The
-# affine wrapper is returned even when θx == θy so the return type stays
-# value-independent.
-function ratio_pair(x::Gamma, y::Gamma)
-    αx, θx = params(x)
-    αy, θy = params(y)
-    return (θx / θy) * BetaPrime(αx, αy)
-end
-
-# Chisq(ν1) / Chisq(ν2) ~ (ν1 / ν2) * FDist(ν1, ν2). Registered
-# separately from the Gamma rule because Chisq is its own Distributions.jl
-# type; equivalent to it since Chisq(ν) == Gamma(ν / 2, 2) and the scales
-# cancel in the Gamma rule above.
-function ratio_pair(x::Chisq, y::Chisq)
-    νx, = params(x)
-    νy, = params(y)
-    return (νx / νy) * FDist(νx, νy)
-end
-
-@doc "
-
-Shared `AnalyticalSolver` arm for a `ratio_*` quantity generic: when
-`(x, y)` resolves via [`ratio_pair`](@ref), evaluate `direct` on the
-result; otherwise fall through to `generic`'s `NumericSolver` arm.
-"
-function _ratio_analytic_arm(
-        generic::F, direct::G,
-        d::Ratio, components::Tuple, x, method::AnalyticalSolver
-    ) where {
-        F, G,
-    }
-    resolved = ratio_pair(components[1], components[2])
-    resolved === nothing &&
-        return generic(d, components, x, NumericSolver(method.solver))
-    return direct(resolved, x)
-end
-
-@doc "
-    ratio_cdf(d, components, z, method)
-
-The CDF of `components[1] / components[2]` at `z`, dispatched on the
-solver method `method`. Mirrors [`difference_cdf`](@ref): a downstream
-package adds its own analytic pair by defining a method on a
-two-element tuple TYPE more specific than
-`(Ratio, Tuple, Real, AnalyticalSolver)`.
-
-See also: [`Ratio`](@ref)
-"
-function ratio_cdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("ratio_cdf not implemented for method type $(typeof(method))")
-end
-
-function ratio_cdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _ratio_analytic_arm(ratio_cdf, cdf, d, components, z, method)
-end
-
-function ratio_cdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return _ratio_numeric_cdf(d, z)
-end
-
-@doc "
-    ratio_logcdf(d, components, z, method)
-
-The log CDF of `components[1] / components[2]` at `z`. See
-[`ratio_cdf`](@ref).
-"
-function ratio_logcdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("ratio_logcdf not implemented for method type $(typeof(method))")
-end
-
-function ratio_logcdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _ratio_analytic_arm(
-        ratio_logcdf, logcdf, d, components, z,
-        method
-    )
-end
-
-function ratio_logcdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    c = ratio_cdf(d, components, z, method)
-    return c <= 0 ? oftype(float(c), -Inf) : log(c)
-end
-
-@doc "
-    ratio_ccdf(d, components, z, method)
-
-The complementary CDF of `components[1] / components[2]` at `z`. See
-[`ratio_cdf`](@ref).
-"
-function ratio_ccdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("ratio_ccdf not implemented for method type $(typeof(method))")
-end
-
-function ratio_ccdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _ratio_analytic_arm(ratio_ccdf, ccdf, d, components, z, method)
-end
-
-function ratio_ccdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return 1 - ratio_cdf(d, components, z, method)
-end
-
-@doc "
-    ratio_logccdf(d, components, z, method)
-
-The log complementary CDF of `components[1] / components[2]` at `z`. See
-[`ratio_cdf`](@ref).
-"
-function ratio_logccdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("ratio_logccdf not implemented for method type $(typeof(method))")
-end
-
-function ratio_logccdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _ratio_analytic_arm(
-        ratio_logccdf, logccdf, d, components, z,
-        method
-    )
-end
-
-function ratio_logccdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    l = ratio_logcdf(d, components, z, method)
-    l == -Inf && return zero(l)
-    l >= 0 && return oftype(l, -Inf)
-    return log1mexp(l)
-end
-
-@doc "
-    ratio_pdf(d, components, z, method)
-
-The density of `components[1] / components[2]` at `z`. See
-[`ratio_cdf`](@ref).
-"
-function ratio_pdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("ratio_pdf not implemented for method type $(typeof(method))")
-end
-
-function ratio_pdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _ratio_analytic_arm(ratio_pdf, pdf, d, components, z, method)
-end
-
-function ratio_pdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    return _ratio_numeric_pdf(d, z)
-end
-
-@doc "
-    ratio_logpdf(d, components, z, method)
-
-The log density of `components[1] / components[2]` at `z`. See
-[`ratio_cdf`](@ref).
-"
-function ratio_logpdf(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, z::Real, method::AbstractSolverMethod
-    )
-    error("ratio_logpdf not implemented for method type $(typeof(method))")
-end
-
-function ratio_logpdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::AnalyticalSolver
-    )
-    return _ratio_analytic_arm(
-        ratio_logpdf, logpdf, d, components, z,
-        method
-    )
-end
-
-function ratio_logpdf(
-        d::Ratio, components::Tuple,
-        z::Real, method::NumericSolver
-    )
-    insupport(d, z) || return oftype(float(z), -Inf)
-    p = _ratio_numeric_pdf(d, z)
-    return p <= 0 ? oftype(float(z), -Inf) : log(p)
-end
-
-@doc "
-    ratio_quantile(d, components, p, method)
-
-The quantile of `components[1] / components[2]` at probability `p`.
-Skeleton and `AnalyticalSolver` arm only, mirroring
-[`difference_quantile`](@ref): the `NumericSolver` arm needs a
-nonlinear solve and lives in the `ConvolvedDistributionsOptimizationExt`
-extension.
-
-See also: [`ratio_cdf`](@ref)
-"
-function ratio_quantile(
-        d::AbstractConvolvedDistribution,
-        components::Tuple, p::Real, method::AbstractSolverMethod
-    )
-    error(
-        "ratio_quantile not implemented for method type $(typeof(method))"
-    )
-end
-
-function ratio_quantile(
-        d::Ratio, components::Tuple,
-        p::Real, method::AnalyticalSolver
-    )
-    return _ratio_analytic_arm(
-        ratio_quantile, quantile, d,
-        components, p, method
-    )
+    return _resolve_closed_form(d.components, d.method)[i]
 end

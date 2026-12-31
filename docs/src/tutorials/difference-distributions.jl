@@ -11,7 +11,8 @@
 #
 # ### What might I need to know before starting
 #
-# This tutorial builds on the [Getting started](@ref getting-started) overview and uses AlgebraOfGraphics.jl and CairoMakie.jl for plotting.
+# This tutorial builds on the [Getting started](@ref getting-started) overview.
+# The examples below also use Distributions, CairoMakie, AlgebraOfGraphics and DataFramesMeta.
 # No fitting or MCMC is involved; every quantity is a direct evaluation.
 
 # ## Packages used
