@@ -1140,11 +1140,12 @@ end
         _mass_above(_primal_law(C), primal(t))
 )
 
-function _expectation(g::G, X, points::_MeshPoints{Float64}) where {G}
+function _expectation(
+        g::G, X, points::_MeshPoints{Float64}, lo = _lower(X), hi = _upper(X)
+    ) where {G}
     x = _expectation_points(X, points)
     return _pair_integral(
-        _Expected(g), _Sum(), _fine_rule, X, _Everywhere(), 0.0,
-        _lower(X), _upper(X), x
+        _Expected(g), _Sum(), _fine_rule, X, _Everywhere(), 0.0, lo, hi, x
     )
 end
 @noinline function _expectation_points(X, points)
@@ -1160,8 +1161,16 @@ function _whole_expectation_points(law, points)
     none = (Inf, Inf)
     return _PairPoints{Float64}(
         # The other component is `r = -t`.
-        x, map(-, reverse(points)), _mesh_powers(X, x), none,
+        x, map(-, reverse(points)), _cut_powers(X, _mesh_powers(X, x)), none,
         _peak_powers(X, x), none
     )
+end
+# The density does not stop short of a bound inside the support, so the power
+# there is one. Far out in a tail the quantiles have too few digits to show it.
+_cut_powers(d, powers) = powers
+function _cut_powers(d::Truncated, (lower, upper))
+    law = d.untruncated
+    return primal(minimum(law)) < primal(minimum(d)) ? one(lower) : lower,
+        primal(maximum(law)) > primal(maximum(d)) ? one(upper) : upper
 end
 const _NO_POINTS = map(_ -> NaN, _MESH_LEVELS)

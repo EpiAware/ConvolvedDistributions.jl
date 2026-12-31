@@ -204,6 +204,13 @@ td = truncated(d, 0.0, 8.0)
 logpdf(td, 5.0)
 ```
 
+A truncated delay can be a part of a sum too, and the mean, variance, skewness and kurtosis work for both.
+
+```@example getting-started
+seen = convolved(Gamma(2.0, 1.0), truncated(LogNormal(0.5, 0.4); upper = 4.0))
+mean(td), mean(seen), skewness(seen)
+```
+
 `Distributions.censored` composes the same way, clamping rather than renormalising: the kept region's density is unchanged and the trimmed tails become point masses at the bounds.
 This package adds no censoring machinery of its own — that stays [CensoredDistributions.jl](https://github.com/EpiAware/CensoredDistributions.jl)'s job — but the generic wrapper works out of the box because `Convolved`, `Difference`, `Product`, and `Ratio` implement the standard `UnivariateDistribution` interface.
 

@@ -159,7 +159,7 @@ end
 
     delay = Gamma(2.0, 1.0)
     late = LogNormal(1.0, 0.5)
-    cut = truncated(late; upper = 5.0)
+    cut = censored(late; upper = 5.0)
     laws = (
         convolved(delay, cut), convolved(delay, convolved(cut, late)),
         difference(cut, delay), product(delay, cut),
@@ -168,22 +168,16 @@ end
     )
     for d in laws, f in (mean, var, skewness, kurtosis)
         @test_throws ArgumentError f(d)
-        @test_throws "truncated LogNormal" f(d)
+        @test_throws "censored LogNormal" f(d)
     end
-    few = compound(truncated(Poisson(2.0); upper = 5), delay)
-    for f in (mean, var, skewness, kurtosis)
-        @test_throws "truncated Poisson" f(few)
-    end
-    seen = convolved(delay, censored(late; upper = 5.0))
-    @test_throws "`mean` for a censored LogNormal" mean(seen)
-    @test_throws "`var` for a truncated LogNormal" cumulants(cut)
-
-    # `Distributions` has these two of a truncated `Normal`, and no more.
-    d = convolved(delay, truncated(Normal(); lower = 0.0))
-    @test mean(d) ≈ 2 + sqrt(2 / π)
-    @test var(d) ≈ 3 - 2 / π
+    @test_throws "`mean` for a censored LogNormal" mean(first(laws))
+    @test_throws "`var` for a censored LogNormal" cumulants(cut)
+    # `Distributions` has these two of a `LogLogistic`, and no more.
+    d = convolved(delay, LogLogistic(1.0, 5.0))
+    @test mean(d) ≈ 2 + mean(LogLogistic(1.0, 5.0))
+    @test var(d) ≈ 2 + var(LogLogistic(1.0, 5.0))
     for f in (skewness, kurtosis)
-        @test_throws "`skewness` for a truncated Normal" f(d)
+        @test_throws "`skewness` for a LogLogistic" f(d)
         @test_throws ArgumentError f(ratio(delay, late))
     end
 
