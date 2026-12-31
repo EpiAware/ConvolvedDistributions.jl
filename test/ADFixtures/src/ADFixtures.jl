@@ -1815,6 +1815,63 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [0.1, 1.2, 0.8], [0.0, 0.1, 2.0, -5.0]
     )
+    # In the bounds as well as the parameters. `Distributions` cannot build a
+    # truncated `Poisson` from a rate that is differentiated.
+    sum_cut(d, lower, upper) =
+        sum(cumulants(truncated_ad_safe(d, lower, upper)))
+    _push!(
+        "Cumulants of delays truncated above",
+        θ -> sum_cut(Gamma(θ[1], θ[2]), nothing, θ[3]) +
+            sum_cut(Weibull(θ[4], θ[2]), nothing, θ[3]),
+        [2.3, 1.5, 6.0, 0.6]
+    )
+    _push!(
+        "Cumulants of a LogNormal truncated on both sides",
+        θ -> sum_cut(LogNormal(θ[1], θ[2]), θ[3], θ[4]),
+        [1.0, 0.5, 1.5, 7.0]
+    )
+    _push!(
+        "Cumulants of a LogNormal and a Normal with an open end",
+        θ -> sum_cut(LogNormal(θ[1], θ[2]), θ[3], nothing) +
+            sum_cut(Normal(θ[1], θ[2]), nothing, θ[3]),
+        [0.5, 0.4, 1.2]
+    )
+    _push!(
+        "Cumulants of truncated counts",
+        θ -> sum_cut(Poisson(θ[1]), 1, nothing) +
+            sum_cut(NegativeBinomial(θ[1], θ[2]), 1, 9),
+        [2.0, 0.4]
+    )
+    _push!(
+        "Cumulants of truncated mixtures and moved counts",
+        θ -> begin
+            mix = MixtureModel([Gamma(θ[1], 1.0), Gamma(3.0, θ[2])], [0.4, 0.6])
+            return sum_cut(mix, θ[3], nothing) +
+                sum_cut(convolved(mix, LogNormal(0.0, 0.5)), θ[3], nothing) +
+                sum_cut(θ[2] * Poisson(θ[1]) + 0.5, nothing, 6.0)
+        end,
+        [2.0, 0.8, 1.2]
+    )
+    _push!(
+        "Skewness and kurtosis of a sum with a truncated part",
+        θ -> shape_of(
+            convolved(
+                Gamma(θ[1], θ[2]),
+                truncated_ad_safe(LogNormal(θ[3], θ[4]); upper = θ[5])
+            )
+        ),
+        [2.0, 1.5, 1.0, 0.5, 8.0]
+    )
+    _push!(
+        "Skewness and kurtosis of a truncated sum",
+        θ -> shape_of(
+            truncated_ad_safe(
+                convolved(Gamma(θ[1], 1.0), LogNormal(θ[2], 0.4));
+                upper = θ[3]
+            )
+        ),
+        [2.0, 0.5, 6.0]
+    )
 
     return out
 end

@@ -13,10 +13,10 @@ kurtosis do not. With ``\kappa`` for the cumulants, the skewness is
 ``\kappa_3 / \kappa_2^{3/2}`` and the kurtosis ``\kappa_4 / \kappa_2^2``.
 
 They come from the `mean`, `var`, `skewness` and `kurtosis` of `d`, where it has
-them. A combination, a mixture, a shifted or scaled law, a `Dirac`, a
-`BetaPrime` and an [`ExponentiallyTilted`](@ref) have a rule here. Any other law
-gives an `ArgumentError` that names what is missing, as a truncated delay does.
-One that a law has but that does not exist is `NaN` or infinite.
+them. A combination, a mixture, a truncated law, a shifted or scaled law, a
+`Dirac`, a `BetaPrime` and an [`ExponentiallyTilted`](@ref) have a rule here.
+Any other law gives an `ArgumentError` that names what is missing, as a censored
+delay does. One that a law has but that does not exist is `NaN` or infinite.
 
 Add a method for a law of your own that lacks one of the four functions.
 
@@ -83,6 +83,8 @@ _law_name(d::Truncated) = "truncated " * _law_name(d.untruncated)
 _law_name(d::Distributions.Censored) = "censored " * _law_name(d.uncensored)
 
 const _Combination = Union{Convolved, Difference, Product, Ratio, Compound}
+# The truncated form of one has no moments in `Distributions`.
+const _AnyCombination = Union{_Combination, Truncated{<:_Combination}}
 
 @doc raw"""
 The skewness of a sum, difference, product, ratio or random sum, from that of
@@ -93,7 +95,7 @@ none.
 
 See also: [`kurtosis`](@ref), [`cumulants`](@ref)
 """
-function skewness(d::_Combination)
+function skewness(d::_AnyCombination)
     _, v, third, _ = cumulants(d)
     return third / (v * sqrt(v))
 end
@@ -107,7 +109,7 @@ none.
 
 See also: [`skewness`](@ref), [`cumulants`](@ref)
 """
-function kurtosis(d::_Combination)
+function kurtosis(d::_AnyCombination)
     _, v, _, fourth = cumulants(d)
     return fourth / v^2
 end
