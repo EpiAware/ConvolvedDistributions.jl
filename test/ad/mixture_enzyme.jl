@@ -151,3 +151,28 @@ end
         end
     end
 end
+
+# The parts are of different types, and the first has no mass below the bound.
+@testitem "Enzyme takes a truncated mixture with an empty part" tags = [
+    :ad, :enzyme, :enzyme_forward, :enzyme_reverse,
+] begin
+    using ConvolvedDistributions, Distributions
+    using ConvolvedDistributions: truncated_ad_safe
+    using Enzyme: Enzyme, Forward, Reverse, set_runtime_activity
+    import ForwardDiff
+
+    mix(x) = MixtureModel(
+        [Uniform(20.0, 21.0), Gamma(x[1], 1.3), LogNormal(1.0, 0.5)],
+        [0.1, x[2], 0.9 - x[2]]
+    )
+    f(x) = cdf(
+        convolved(truncated_ad_safe(mix(x), nothing, 9.0), LogNormal(0.3, 0.5)),
+        3.0
+    )
+    x = [1.1, 0.4]
+    expected = ForwardDiff.gradient(f, x)
+    for mode in map(set_runtime_activity, (Forward, Reverse))
+        slopes = Enzyme.gradient(mode, Enzyme.Const(f), x)[1]
+        @test collect(slopes) ≈ expected rtol = 1.0e-7
+    end
+end

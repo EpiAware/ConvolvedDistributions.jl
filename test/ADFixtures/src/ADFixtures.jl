@@ -889,6 +889,17 @@ function scenarios(; with_reference::Bool = false, category::Symbol = :marginal)
         end,
         [1.5, 1.0, 0.3]
     )
+    # A truncation that leaves nothing of the first part.
+    _push!(
+        "Convolved truncated mixture with an empty part+Gamma logpdf",
+        θ -> begin
+            parts = [LogNormal(20.0, 0.02), LogNormal(θ[1], 0.6)]
+            mixture = MixtureModel(parts, [θ[2], 1 - θ[2]])
+            held = truncated_ad_safe(mixture; upper = θ[3])
+            return sum(logpdf(convolved(held, Gamma(2.0, 1.5)), [5.0, 8.0]))
+        end,
+        [1.0, 0.3, 4.6]
+    )
     # Batches at given points, for a law that holds an array.
     _push!(
         "Mixture combinations logcdf and logccdf batches",
