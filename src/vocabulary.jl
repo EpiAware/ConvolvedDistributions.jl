@@ -393,11 +393,9 @@ _map_parts(f, d, parts) = map_parts(f, parts)
 _truncated_parts(d, ::Tuple{Any}) = ((1, d),)
 function _truncated_parts(d, parts)
     cut = map_parts(c -> truncated_ad_safe(c, d.lower, d.upper), parts)
-    kept = _Parts(
-        [p for (p, c) in cut if primal(c.tp) > 0],
-        [c for (_, c) in cut if primal(c.tp) > 0]
-    )
-    return _Parts([p * c.tp / d.tp for (p, c) in kept], kept.laws)
+    masses = [c.tp for c in cut.laws]
+    kept = findall(mass -> primal(mass) > 0, masses)
+    return _Parts(cut.weights[kept] .* masses[kept] ./ d.tp, cut.laws[kept])
 end
 
 # The parts of a mixture as pairs `(weight, law)`. A pair of a number and a law
